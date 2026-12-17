@@ -1,0 +1,43 @@
+{
+  "name": "FreshFarm — Local Farmer Marketplace",
+  "short_name": "FreshFarm",
+  "description": "Farmers marketplace with Telugu/English support, local first persistence and Razorpay test payments.",
+  "start_url": "/farmer/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#15803d",
+  "lang": "en",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Farmer Dashboard",
+      "short_name": "Dashboard",
+      "url": "/farmer/dashboard"
+    },
+    {
+      "name": "Orders",
+      "short_name": "Orders",
+      "url": "/farmer/orders"
+    },
+    {
+      "name": "My Products",
+      "short_name": "Products",
+      "url": "/farmer/products"
+    }
+  ]
+}
