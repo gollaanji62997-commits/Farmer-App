@@ -15,6 +15,8 @@ import ProductTraceabilityQR from '@/components/modules/ProductTraceabilityQR'
 import { formatCurrency } from '@/lib/utils'
 import { Product, ProductCategory } from '@/types'
 import { seedFarmer, seedProducts } from '@/stores/app-data-store'
+import { useAuthStore } from '@/stores/auth-store'
+import { createCrop } from '@/lib/crops'
 import { notify } from '@/lib/notify'
 import Image from 'next/image'
 
@@ -208,6 +210,7 @@ export default function FarmerProductsPage() {
   const t = useI18nStore((s) => s.t)
   const { lang } = useI18nStore()
   const { speakTelugu } = useTeluguSpeech()
+  const authUser = useAuthStore((s) => s.user)
   const [searchQuery, setSearchQuery] = useState('')
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingProduct, setEditingProduct] = useState<Product | null>(null)
@@ -215,6 +218,7 @@ export default function FarmerProductsPage() {
   const [formData, setFormData] = useState<ProductForm>(emptyForm)
   const [localProducts, setLocalProducts] = useState<Product[]>([])
   const [isPending, startTransition] = useTransition()
+  const [saving, setSaving] = useState(false)
   const [productsLoaded, setProductsLoaded] = useState(false)
   const [voiceListening, setVoiceListening] = useState(false)
   const [voiceError, setVoiceError] = useState<string | null>(null)
@@ -401,7 +405,7 @@ export default function FarmerProductsPage() {
     [formData.name, formData.price],
   )
 
-  const handleSubmit = useCallback(() => {
+  const handleSubmit = useCallback(async () => {
     const name = formData.name.trim()
     const description = formData.description.trim() || name
     const price = parseFloat(formData.price)
@@ -413,6 +417,29 @@ export default function FarmerProductsPage() {
         'warning',
       )
       return
+    }
+
+    if (!editingProduct) {
+      setSaving(true)
+      try {
+        await createCrop({
+          farmer_name: authUser?.name || seedFarmer.name,
+          crop_name: name,
+          price_per_kg: price,
+          quantity_kg: quantityStock,
+          location: authUser?.address || seedFarmer.address || 'Unknown',
+        })
+      } catch (err) {
+        console.error('crops insert error:', err)
+        notify(
+          lang === 'te' ? 'సేవ్ విఫలమైంది' : 'Could not save',
+          err instanceof Error ? err.message : 'Could not save the crop',
+          'error',
+        )
+        return
+      } finally {
+        setSaving(false)
+      }
     }
 
     startTransition(() => {
@@ -472,7 +499,7 @@ export default function FarmerProductsPage() {
       setVoiceTranscript(null)
       setVoiceError(null)
     })
-  }, [formData, editingProduct, lang])
+  }, [formData, editingProduct, lang, authUser])
 
   const handleDelete = useCallback(
     (product: Product) => {
@@ -746,8 +773,8 @@ export default function FarmerProductsPage() {
                   </div>
                 )}
 
-                <Button onClick={handleSubmit} className="w-full" disabled={isPending}>
-                  {isPending
+                <Button onClick={handleSubmit} className="w-full" disabled={isPending || saving}>
+                  {isPending || saving
                     ? lang === 'te' ? 'సమర్పించడం...' : t('submit')
                     : editingProduct
                     ? lang === 'te' ? 'ఉత్పత్తిని నవీకరించండి' : t('updateProduct')

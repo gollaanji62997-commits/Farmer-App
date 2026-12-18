@@ -189,6 +189,19 @@ export interface PlatformAnalytics {
   salesGrowth: { date: string; amount: number }[];
 }
 
+// Crop Listing Types
+export interface Crop {
+  id: string | number;
+  farmer_name: string;
+  crop_name: string;
+  price_per_kg: number;
+  quantity_kg: number;
+  location: string;
+  created_at: string;
+}
+
+export type NewCrop = Omit<Crop, 'id' | 'created_at'>;
+
 // API Response Types
 export interface ApiResponse<T> {
   data: T | null;

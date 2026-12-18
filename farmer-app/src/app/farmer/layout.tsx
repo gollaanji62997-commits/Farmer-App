@@ -101,6 +101,7 @@ export default function FarmerLayout({
     { name: 'Dashboard', href: '/farmer/dashboard', icon: LayoutDashboard, teName: 'డాష్‌బోర్డ్', teDesc: 'మీ ఫార్మ్ డాష్‌బోర్డ్‌ను వీక్షించండి' },
     { name: 'My Profile', href: '/farmer/profile', icon: User, teName: 'నా ప్రొఫైల్', teDesc: 'మీ ప్రొఫైల్ సమాచారాన్ని సవరించండి' },
     { name: 'My Products', href: '/farmer/products', icon: Package, teName: 'నా పంటలు', teDesc: 'మీ ఉత్పత్తులను నిర్వహించండి' },
+    { name: 'Crop Listings', href: '/farmer/crops', icon: Sprout, teName: 'పంట జాబితాలు', teDesc: 'మీ పంట జాబితాలను చూడండి మరియు జోడించండి' },
     { name: 'Orders', href: '/farmer/orders', icon: ShoppingBag, teName: 'ఆర్డర్లు', teDesc: 'కస్టమర్ ఆర్డర్లను చూడండి' },
     { name: 'Payments', href: '/farmer/payments', icon: CreditCard, teName: 'చెల్లింపులు', teDesc: 'మీ డిలివరీ రాబడిని చూడండి' },
     { name: 'Messages', href: '/farmer/messages', icon: MessageSquare, teName: 'సందేశాలు', teDesc: 'కస్టమర్లతో సంభాషించండి' },
