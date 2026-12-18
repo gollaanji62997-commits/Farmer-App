@@ -199,6 +199,7 @@ export interface Crop {
   quantity_kg: number;
   location: string;
   category?: string | null;
+  image_url?: string | null;
   created_at: string;
 }
 
@@ -209,6 +210,7 @@ export interface CropUpdate {
   price: number;
   quantity: number;
   category: string;
+  image_url?: string;
 }
 
 // API Response Types

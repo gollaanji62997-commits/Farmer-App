@@ -37,6 +37,7 @@ export function normalizeCrop(row: RawCrop): Crop {
     quantity_kg: Number(row.quantity_kg ?? row.quantity ?? 0),
     location: String(row.location ?? ''),
     category: row.category !== undefined && row.category !== null ? String(row.category) : '',
+    image_url: row.image_url !== undefined && row.image_url !== null ? String(row.image_url) : null,
     created_at: String(row.created_at ?? ''),
   }
 }
@@ -95,6 +96,14 @@ export async function updateCrop(id: string | number, updates: CropUpdate): Prom
 
   if ('category' in row) payload.category = updates.category
 
+  if (updates.image_url !== undefined) {
+    if ('image_url' in row) {
+      payload.image_url = updates.image_url
+    } else {
+      console.error('crops update skipped image_url: column does not exist in crops table')
+    }
+  }
+
   const { data, error } = await supabase
     .from('crops')
     .update(payload)
@@ -108,6 +117,25 @@ export async function updateCrop(id: string | number, updates: CropUpdate): Prom
   }
 
   return normalizeCrop((data ?? {}) as RawCrop)
+}
+
+export async function uploadCropImage(file: File): Promise<string> {
+  const fileName = `${Date.now()}-${file.name}`
+  const { error: uploadError } = await supabase.storage
+    .from('crop-images')
+    .upload(fileName, file)
+
+  if (uploadError) {
+    console.error('crop image upload error:', uploadError)
+    throw new Error(uploadError.message || 'Could not upload the crop image')
+  }
+
+  const { data } = supabase.storage.from('crop-images').getPublicUrl(fileName)
+  if (!data?.publicUrl) {
+    console.error('crop image public URL error: empty public URL')
+    throw new Error('Could not get the crop image URL')
+  }
+  return data.publicUrl
 }
 
 export async function deleteCrop(id: string | number): Promise<void> {
@@ -164,6 +192,7 @@ export async function fetchMarketplaceCrops(): Promise<MarketplaceCrop[]> {
       const profile = crop.farmer_id ? profiles.get(crop.farmer_id) : undefined
       return {
         ...crop,
+        image_url: crop.image_url || (typeof row.image === 'string' ? row.image : null),
         farmer_display_name: profile?.full_name || crop.farmer_name || 'Farmer',
         village: profile?.village || crop.location || '',
         category_key: inferCropCategory(crop.crop_name, crop.category),

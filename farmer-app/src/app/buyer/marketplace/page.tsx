@@ -224,9 +224,18 @@ export default function MarketplacePage() {
             return (
               <Card key={String(crop.id)} className="group hover:shadow-lg transition-all duration-200">
                 <div className="aspect-square bg-gray-100 rounded-t-lg overflow-hidden relative flex items-center justify-center">
-                  <span className="text-6xl" aria-hidden="true">
-                    {CATEGORY_EMOJI[crop.category_key]}
-                  </span>
+                  {crop.image_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={crop.image_url}
+                      alt={crop.crop_name}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <span className="text-6xl" aria-hidden="true">
+                      {CATEGORY_EMOJI[crop.category_key]}
+                    </span>
+                  )}
                   {categoryLabel && (
                     <Badge className="absolute top-2 left-2 bg-green-100 text-green-800">
                       {categoryLabel}

@@ -55,6 +55,7 @@ export async function POST(request: NextRequest) {
     }
     if (body?.farmer_id) newCrop.farmer_id = String(body.farmer_id)
     if (body?.category) newCrop.category = String(body.category)
+    if (body?.image_url) newCrop.image_url = String(body.image_url)
 
     let result = await supabase
       .from('crops')
@@ -63,9 +64,10 @@ export async function POST(request: NextRequest) {
       .single()
 
     // If optional columns do not exist in the table, retry with the core columns.
-    if (result.error && /farmer_id|category/i.test(result.error.message || '')) {
+    if (result.error && /farmer_id|category|image_url/i.test(result.error.message || '')) {
       delete newCrop.farmer_id
       delete newCrop.category
+      delete newCrop.image_url
       result = await supabase
         .from('crops')
         .insert([newCrop])

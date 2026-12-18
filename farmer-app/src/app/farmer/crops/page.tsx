@@ -13,10 +13,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { Plus, Search, RefreshCw, MapPin, Loader2, Edit, Trash2 } from 'lucide-react'
+import { Plus, Search, RefreshCw, MapPin, Loader2, Edit, Trash2, Upload, Sprout, X } from 'lucide-react'
 import { useI18nStore } from '@/stores/i18n-store'
 import { useAuthStore } from '@/stores/auth-store'
-import { fetchCrops, createCrop, updateCrop, deleteCrop } from '@/lib/crops'
+import { fetchCrops, createCrop, updateCrop, deleteCrop, uploadCropImage } from '@/lib/crops'
 import { notify } from '@/lib/notify'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import type { Crop } from '@/types'
@@ -39,8 +39,12 @@ export default function FarmerCropsPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState(emptyForm)
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [imagePreview, setImagePreview] = useState<string | null>(null)
   const [editingCrop, setEditingCrop] = useState<Crop | null>(null)
   const [editForm, setEditForm] = useState({ name: '', price: '', quantity: '', category: '' })
+  const [editImageFile, setEditImageFile] = useState<File | null>(null)
+  const [editImagePreview, setEditImagePreview] = useState<string | null>(null)
   const [savingEdit, setSavingEdit] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<Crop | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -79,7 +83,56 @@ export default function FarmerCropsPage() {
 
   const openAdd = () => {
     setForm({ ...emptyForm, farmer_name: user?.name ?? '' })
+    setImageFile(null)
+    setImagePreview(null)
     setDialogOpen(true)
+  }
+
+  const selectImage = (file: File | null, mode: 'add' | 'edit') => {
+    if (!file) {
+      if (mode === 'add') {
+        setImageFile(null)
+        setImagePreview(null)
+      } else {
+        setEditImageFile(null)
+        setEditImagePreview(editingCrop?.image_url ?? null)
+      }
+      return
+    }
+    if (!file.type.startsWith('image/')) {
+      notify(
+        lang === 'te' ? 'చిత్రం మాత్రమే' : 'Image only',
+        lang === 'te' ? 'దయచేసి ఒక చిత్రం ఫైల్ ఎంచుకోండి.' : 'Please choose an image file.',
+        'warning',
+      )
+      return
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      notify(
+        lang === 'te' ? 'ఫైల్ చాలా పెద్దది' : 'File too large',
+        lang === 'te' ? 'చిత్రం 10 MB కంటే చిన్నదిగా ఉండాలి.' : 'The image must be smaller than 10 MB.',
+        'warning',
+      )
+      return
+    }
+    const preview = URL.createObjectURL(file)
+    if (mode === 'add') {
+      setImageFile(file)
+      setImagePreview(preview)
+    } else {
+      setEditImageFile(file)
+      setEditImagePreview(preview)
+    }
+  }
+
+  const clearAddImage = () => {
+    setImageFile(null)
+    setImagePreview(null)
+  }
+
+  const clearEditImage = () => {
+    setEditImageFile(null)
+    setEditImagePreview(null)
   }
 
   const handleSubmit = async () => {
@@ -110,6 +163,7 @@ export default function FarmerCropsPage() {
 
     setSaving(true)
     try {
+      const imageUrl = imageFile ? await uploadCropImage(imageFile) : undefined
       const created = await createCrop({
         farmer_id: user?.id ?? null,
         farmer_name: farmerName,
@@ -117,6 +171,7 @@ export default function FarmerCropsPage() {
         price_per_kg: price,
         quantity_kg: quantity,
         location,
+        ...(imageUrl ? { image_url: imageUrl } : {}),
       })
       setCrops((prev) => [created, ...prev])
       notify(
@@ -126,6 +181,7 @@ export default function FarmerCropsPage() {
       )
       setDialogOpen(false)
       setForm(emptyForm)
+      clearAddImage()
     } catch (err) {
       notify(
         lang === 'te' ? 'సేవ్ విఫలమైంది' : 'Could not save',
@@ -145,6 +201,8 @@ export default function FarmerCropsPage() {
       quantity: String(crop.quantity_kg),
       category: crop.category ?? '',
     })
+    setEditImageFile(null)
+    setEditImagePreview(crop.image_url ?? null)
   }
 
   const handleEditSubmit = async () => {
@@ -167,7 +225,15 @@ export default function FarmerCropsPage() {
 
     setSavingEdit(true)
     try {
-      const updated = await updateCrop(editingCrop.id, { name, price, quantity, category })
+      const uploadedUrl = editImageFile ? await uploadCropImage(editImageFile) : undefined
+      const imageUrl = uploadedUrl ?? editingCrop.image_url ?? undefined
+      const updated = await updateCrop(editingCrop.id, {
+        name,
+        price,
+        quantity,
+        category,
+        ...(imageUrl !== undefined ? { image_url: imageUrl } : {}),
+      })
       setCrops((prev) => prev.map((c) => (String(c.id) === String(editingCrop.id) ? updated : c)))
       notify(
         lang === 'te' ? 'పంట నవీకరించబడింది' : 'Crop updated',
@@ -175,6 +241,8 @@ export default function FarmerCropsPage() {
         'success',
       )
       setEditingCrop(null)
+      setEditImageFile(null)
+      setEditImagePreview(null)
     } catch (err) {
       notify(
         lang === 'te' ? 'నవీకరణ విఫలమైంది' : 'Could not update',
@@ -289,6 +357,37 @@ export default function FarmerCropsPage() {
                     placeholder={lang === 'te' ? 'కృష్ణా జిల్లా' : 'Krishna District'}
                   />
                 </div>
+                <div className="space-y-2">
+                  <Label>{lang === 'te' ? 'పంట చిత్రం' : 'Crop image'}</Label>
+                  {imagePreview ? (
+                    <div className="relative rounded-lg overflow-hidden border bg-gray-50">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={imagePreview} alt="Crop preview" className="h-40 w-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={clearAddImage}
+                        className="absolute top-2 right-2 rounded-full bg-black/60 p-1 text-white hover:bg-black/80"
+                        aria-label={lang === 'te' ? 'చిత్రం తొలగించండి' : 'Remove image'}
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex h-32 w-full items-center justify-center rounded-lg border border-dashed bg-gray-50 text-gray-400">
+                      <Sprout className="h-8 w-8" />
+                    </div>
+                  )}
+                  <label className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                    <Upload className="h-4 w-4" />
+                    {lang === 'te' ? 'చిత్రం ఎంచుకోండి' : 'Choose image'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={(e) => selectImage(e.target.files?.[0] ?? null, 'add')}
+                    />
+                  </label>
+                </div>
                 <Button onClick={handleSubmit} className="w-full" disabled={saving}>
                   {saving
                     ? lang === 'te'
@@ -339,7 +438,17 @@ export default function FarmerCropsPage() {
       {!loading && !error && filteredCrops.length > 0 && (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {filteredCrops.map((crop) => (
-            <Card key={String(crop.id)}>
+            <Card key={String(crop.id)} className="overflow-hidden">
+              {crop.image_url ? (
+                <div className="h-40 w-full bg-gray-100">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={crop.image_url} alt={crop.crop_name} className="h-full w-full object-cover" />
+                </div>
+              ) : (
+                <div className="flex h-40 w-full items-center justify-center bg-gray-100 text-gray-400">
+                  <Sprout className="h-10 w-10" />
+                </div>
+              )}
               <CardContent className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -436,11 +545,46 @@ export default function FarmerCropsPage() {
                 placeholder={lang === 'te' ? 'కూరగాయలు' : 'Vegetables'}
               />
             </div>
+            <div className="space-y-2">
+              <Label>{lang === 'te' ? 'పంట చిత్రం' : 'Crop image'}</Label>
+              {editImagePreview ? (
+                <div className="relative rounded-lg overflow-hidden border bg-gray-50">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={editImagePreview} alt="Crop preview" className="h-40 w-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={clearEditImage}
+                    className="absolute top-2 right-2 rounded-full bg-black/60 p-1 text-white hover:bg-black/80"
+                    aria-label={lang === 'te' ? 'చిత్రం తొలగించండి' : 'Remove image'}
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex h-32 w-full items-center justify-center rounded-lg border border-dashed bg-gray-50 text-gray-400">
+                  <Sprout className="h-8 w-8" />
+                </div>
+              )}
+              <label className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                <Upload className="h-4 w-4" />
+                {lang === 'te' ? 'చిత్రం ఎంచుకోండి' : 'Choose image'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  onChange={(e) => selectImage(e.target.files?.[0] ?? null, 'edit')}
+                />
+              </label>
+            </div>
             <div className="flex gap-2">
               <Button
                 variant="outline"
                 className="flex-1"
-                onClick={() => setEditingCrop(null)}
+                onClick={() => {
+                  setEditingCrop(null)
+                  setEditImageFile(null)
+                  setEditImagePreview(null)
+                }}
                 disabled={savingEdit}
               >
                 {lang === 'te' ? 'రద్దు చేయండి' : 'Cancel'}
