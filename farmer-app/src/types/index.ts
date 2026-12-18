@@ -192,15 +192,24 @@ export interface PlatformAnalytics {
 // Crop Listing Types
 export interface Crop {
   id: string | number;
+  farmer_id?: string | null;
   farmer_name: string;
   crop_name: string;
   price_per_kg: number;
   quantity_kg: number;
   location: string;
+  category?: string | null;
   created_at: string;
 }
 
 export type NewCrop = Omit<Crop, 'id' | 'created_at'>;
+
+export interface CropUpdate {
+  name: string;
+  price: number;
+  quantity: number;
+  category: string;
+}
 
 // API Response Types
 export interface ApiResponse<T> {

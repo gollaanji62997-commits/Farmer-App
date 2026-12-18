@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 
-const CROP_COLUMNS = 'id, farmer_name, crop_name, price_per_kg, quantity_kg, location, created_at'
+const CROP_COLUMNS = '*'
 
 export async function GET() {
   try {
@@ -46,19 +46,34 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const { data, error } = await supabase
+    const newCrop: Record<string, unknown> = {
+      farmer_name: farmerName,
+      crop_name: cropName,
+      price_per_kg: pricePerKg,
+      quantity_kg: quantityKg,
+      location,
+    }
+    if (body?.farmer_id) newCrop.farmer_id = String(body.farmer_id)
+    if (body?.category) newCrop.category = String(body.category)
+
+    let result = await supabase
       .from('crops')
-      .insert([
-        {
-          farmer_name: farmerName,
-          crop_name: cropName,
-          price_per_kg: pricePerKg,
-          quantity_kg: quantityKg,
-          location,
-        },
-      ])
+      .insert([newCrop])
       .select(CROP_COLUMNS)
       .single()
+
+    // If optional columns do not exist in the table, retry with the core columns.
+    if (result.error && /farmer_id|category/i.test(result.error.message || '')) {
+      delete newCrop.farmer_id
+      delete newCrop.category
+      result = await supabase
+        .from('crops')
+        .insert([newCrop])
+        .select(CROP_COLUMNS)
+        .single()
+    }
+
+    const { data, error } = result
 
     if (error) {
       console.error('crops POST error:', error)

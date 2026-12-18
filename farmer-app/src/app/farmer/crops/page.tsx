@@ -13,10 +13,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { Plus, Search, RefreshCw, MapPin, Loader2 } from 'lucide-react'
+import { Plus, Search, RefreshCw, MapPin, Loader2, Edit, Trash2 } from 'lucide-react'
 import { useI18nStore } from '@/stores/i18n-store'
 import { useAuthStore } from '@/stores/auth-store'
-import { fetchCrops, createCrop } from '@/lib/crops'
+import { fetchCrops, createCrop, updateCrop, deleteCrop } from '@/lib/crops'
 import { notify } from '@/lib/notify'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import type { Crop } from '@/types'
@@ -39,6 +39,11 @@ export default function FarmerCropsPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState(emptyForm)
+  const [editingCrop, setEditingCrop] = useState<Crop | null>(null)
+  const [editForm, setEditForm] = useState({ name: '', price: '', quantity: '', category: '' })
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<Crop | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   const loadCrops = useCallback(async () => {
     setLoading(true)
@@ -57,16 +62,20 @@ export default function FarmerCropsPage() {
     loadCrops()
   }, [loadCrops])
 
+  const visibleCrops = useMemo(() => {
+    return crops.filter((c) => !c.farmer_id || c.farmer_id === user?.id)
+  }, [crops, user?.id])
+
   const filteredCrops = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
-    if (!q) return crops
-    return crops.filter(
+    if (!q) return visibleCrops
+    return visibleCrops.filter(
       (c) =>
         c.crop_name.toLowerCase().includes(q) ||
         c.farmer_name.toLowerCase().includes(q) ||
         c.location.toLowerCase().includes(q),
     )
-  }, [crops, searchQuery])
+  }, [visibleCrops, searchQuery])
 
   const openAdd = () => {
     setForm({ ...emptyForm, farmer_name: user?.name ?? '' })
@@ -102,6 +111,7 @@ export default function FarmerCropsPage() {
     setSaving(true)
     try {
       const created = await createCrop({
+        farmer_id: user?.id ?? null,
         farmer_name: farmerName,
         crop_name: cropName,
         price_per_kg: price,
@@ -124,6 +134,78 @@ export default function FarmerCropsPage() {
       )
     } finally {
       setSaving(false)
+    }
+  }
+
+  const openEdit = (crop: Crop) => {
+    setEditingCrop(crop)
+    setEditForm({
+      name: crop.crop_name,
+      price: String(crop.price_per_kg),
+      quantity: String(crop.quantity_kg),
+      category: crop.category ?? '',
+    })
+  }
+
+  const handleEditSubmit = async () => {
+    if (!editingCrop) return
+    const name = editForm.name.trim()
+    const price = parseFloat(editForm.price)
+    const quantity = parseFloat(editForm.quantity)
+    const category = editForm.category.trim()
+
+    if (!name || !Number.isFinite(price) || price <= 0 || !Number.isFinite(quantity) || quantity <= 0) {
+      notify(
+        lang === 'te' ? 'వివరాలు అసంపూర్ణం' : 'Incomplete details',
+        lang === 'te'
+          ? 'పంట పేరు, ధర మరియు పరిమాణం సరిగ్గా నింపండి.'
+          : 'Fill a valid crop name, price and quantity.',
+        'warning',
+      )
+      return
+    }
+
+    setSavingEdit(true)
+    try {
+      const updated = await updateCrop(editingCrop.id, { name, price, quantity, category })
+      setCrops((prev) => prev.map((c) => (String(c.id) === String(editingCrop.id) ? updated : c)))
+      notify(
+        lang === 'te' ? 'పంట నవీకరించబడింది' : 'Crop updated',
+        lang === 'te' ? `${name} నవీకరించబడింది.` : `${name} was updated.`,
+        'success',
+      )
+      setEditingCrop(null)
+    } catch (err) {
+      notify(
+        lang === 'te' ? 'నవీకరణ విఫలమైంది' : 'Could not update',
+        err instanceof Error ? err.message : 'Could not update the crop',
+        'error',
+      )
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return
+    setDeleting(true)
+    try {
+      await deleteCrop(deleteTarget.id)
+      setCrops((prev) => prev.filter((c) => String(c.id) !== String(deleteTarget.id)))
+      notify(
+        lang === 'te' ? 'పంట తొలగించబడింది' : 'Crop deleted',
+        lang === 'te' ? `${deleteTarget.crop_name} తొలగించబడింది.` : `${deleteTarget.crop_name} was deleted.`,
+        'success',
+      )
+      setDeleteTarget(null)
+    } catch (err) {
+      notify(
+        lang === 'te' ? 'తొలగింపు విఫలమైంది' : 'Could not delete',
+        err instanceof Error ? err.message : 'Could not delete the crop',
+        'error',
+      )
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -263,6 +345,11 @@ export default function FarmerCropsPage() {
                   <div>
                     <h3 className="font-semibold text-lg">{crop.crop_name}</h3>
                     <p className="text-sm text-muted-foreground">{crop.farmer_name}</p>
+                    {crop.category && (
+                      <Badge variant="outline" className="mt-1">
+                        {crop.category}
+                      </Badge>
+                    )}
                   </div>
                   <Badge variant="secondary">
                     {Number(crop.quantity_kg)} kg
@@ -279,11 +366,137 @@ export default function FarmerCropsPage() {
                   </span>
                   {crop.created_at && <span>{formatDate(new Date(crop.created_at))}</span>}
                 </div>
+                <div className="flex gap-2 pt-2 border-t">
+                  <Button variant="outline" size="sm" className="flex-1" onClick={() => openEdit(crop)}>
+                    <Edit className="h-3.5 w-3.5 mr-1" />
+                    {lang === 'te' ? 'సవరించండి' : 'Edit'}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1 text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700"
+                    onClick={() => setDeleteTarget(crop)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 mr-1" />
+                    {lang === 'te' ? 'తొలగించండి' : 'Delete'}
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           ))}
         </div>
       )}
+
+      {/* Edit crop dialog */}
+      <Dialog open={!!editingCrop} onOpenChange={(open) => !open && !savingEdit && setEditingCrop(null)}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>
+              {lang === 'te' ? 'పంటను సవరించండి' : 'Edit crop'}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>{lang === 'te' ? 'పంట పేరు' : 'Crop name'}</Label>
+              <Input
+                value={editForm.name}
+                onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                placeholder="Tomato"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>{lang === 'te' ? 'ధర (₹ / కిలో)' : 'Price (₹ / kg)'}</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={editForm.price}
+                  onChange={(e) => setEditForm({ ...editForm, price: e.target.value })}
+                  placeholder="32"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>{lang === 'te' ? 'పరిమాణం (కిలోలు)' : 'Quantity (kg)'}</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={editForm.quantity}
+                  onChange={(e) => setEditForm({ ...editForm, quantity: e.target.value })}
+                  placeholder="60"
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>{lang === 'te' ? 'వర్గం' : 'Category'}</Label>
+              <Input
+                value={editForm.category}
+                onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}
+                placeholder={lang === 'te' ? 'కూరగాయలు' : 'Vegetables'}
+              />
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                className="flex-1"
+                onClick={() => setEditingCrop(null)}
+                disabled={savingEdit}
+              >
+                {lang === 'te' ? 'రద్దు చేయండి' : 'Cancel'}
+              </Button>
+              <Button className="flex-1" onClick={handleEditSubmit} disabled={savingEdit}>
+                {savingEdit
+                  ? lang === 'te'
+                    ? 'సేవ్ చేస్తున్నాం...'
+                    : 'Saving...'
+                  : lang === 'te'
+                  ? 'నవీకరించండి'
+                  : 'Update crop'}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete confirmation dialog */}
+      <Dialog open={!!deleteTarget} onOpenChange={(open) => !open && !deleting && setDeleteTarget(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>
+              {lang === 'te' ? 'పంటను తొలగించాలా?' : 'Delete this crop?'}
+            </DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {lang === 'te'
+              ? `${deleteTarget?.crop_name ?? ''} శాశ్వతంగా తొలగించబడుతుంది. ఇది తిరిగి రాదు.`
+              : `${deleteTarget?.crop_name ?? ''} will be deleted permanently. This cannot be undone.`}
+          </p>
+          <div className="flex gap-2 pt-2">
+            <Button
+              variant="outline"
+              className="flex-1"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleting}
+            >
+              {lang === 'te' ? 'రద్దు చేయండి' : 'Cancel'}
+            </Button>
+            <Button
+              className="flex-1 bg-red-600 hover:bg-red-700 text-white"
+              onClick={handleDelete}
+              disabled={deleting}
+            >
+              {deleting
+                ? lang === 'te'
+                  ? 'తొలగిస్తున్నాం...'
+                  : 'Deleting...'
+                : lang === 'te'
+                ? 'తొలగించండి'
+                : 'Delete'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
