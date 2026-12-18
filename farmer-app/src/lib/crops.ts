@@ -9,6 +9,7 @@ export type CropCategoryKey = 'vegetables' | 'fruits' | 'grains' | 'spices' | 'o
 export interface MarketplaceCrop extends Crop {
   village: string
   farmer_display_name: string
+  farmer_phone?: string
   category_key: CropCategoryKey
   average_rating: number
   review_count: number
@@ -170,11 +171,11 @@ export async function fetchMarketplaceCrops(): Promise<MarketplaceCrop[]> {
     ),
   )
 
-  const profiles = new Map<string, { full_name?: string; village?: string }>()
+  const profiles = new Map<string, { full_name?: string; village?: string; phone?: string }>()
   if (farmerIds.length > 0) {
     const { data: profilesData, error: profilesError } = await supabase
       .from('profiles')
-      .select('id, full_name, village')
+      .select('id, full_name, village, phone')
       .in('id', farmerIds)
     if (profilesError) {
       console.error('marketplace profiles join fetch error:', profilesError)
@@ -183,6 +184,7 @@ export async function fetchMarketplaceCrops(): Promise<MarketplaceCrop[]> {
         profiles.set(String(profile.id), {
           full_name: profile.full_name ?? undefined,
           village: profile.village ?? undefined,
+          phone: profile.phone ?? undefined,
         })
       }
     }
@@ -198,6 +200,7 @@ export async function fetchMarketplaceCrops(): Promise<MarketplaceCrop[]> {
         image_url: crop.image_url || (typeof row.image === 'string' ? row.image : null),
         farmer_display_name: profile?.full_name || crop.farmer_name || 'Farmer',
         village: profile?.village || crop.location || '',
+        farmer_phone: profile?.phone || undefined,
         category_key: inferCropCategory(crop.crop_name, crop.category),
       }
     })

@@ -26,8 +26,10 @@ import {
   ShieldCheck,
   Loader2,
   RefreshCw,
+  Phone,
 } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils'
+import { buildTelUrl, buildWhatsAppUrl } from '@/lib/contact'
 import { Order, OrderStatus } from '@/types'
 import { useOrderStore, seedFarmer } from '@/stores/app-data-store'
 import { notify } from '@/lib/notify'
@@ -634,6 +636,42 @@ export default function FarmerOrdersPage() {
                       <span className="text-muted-foreground"> • {selectedOrder.buyer.phone}</span>
                     )}
                   </div>
+                  {(() => {
+                    const phone = selectedOrder.buyer?.phone
+                    const cropLabel = (selectedOrder as RemoteOrder).cropName || items[0]?.product?.name || 'Crop'
+                    const qty = items[0]?.quantity ?? 0
+                    const contactMessage =
+                      lang === 'te'
+                        ? `నమస్కారం, మీ ఆర్డర్ #${selectedOrder.id} — ${cropLabel} (${qty} కిలోలు) గురించి వివరాలు.`
+                        : `Hello, details about your order #${selectedOrder.id} for ${cropLabel} (${qty} kg).`
+                    const whatsappUrl = buildWhatsAppUrl(phone, contactMessage)
+                    const callUrl = buildTelUrl(phone)
+                    if (!whatsappUrl && !callUrl) return null
+                    return (
+                      <div className="grid grid-cols-2 gap-2">
+                        {whatsappUrl && (
+                          <a
+                            href={whatsappUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-green-200 bg-green-50 px-3 text-sm font-medium text-green-700 transition-colors hover:bg-green-100"
+                          >
+                            <MessageCircle className="h-4 w-4" />
+                            WhatsApp
+                          </a>
+                        )}
+                        {callUrl && (
+                          <a
+                            href={callUrl}
+                            className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-blue-200 bg-blue-50 px-3 text-sm font-medium text-blue-700 transition-colors hover:bg-blue-100"
+                          >
+                            <Phone className="h-4 w-4" />
+                            {lang === 'te' ? 'కాల్' : 'Call'}
+                          </a>
+                        )}
+                      </div>
+                    )
+                  })()}
 
                   <div>
                     <p className="text-sm font-semibold mb-1">{t('items')}</p>

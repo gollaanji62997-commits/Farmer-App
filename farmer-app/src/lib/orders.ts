@@ -29,6 +29,8 @@ export interface RemoteOrder extends Order {
   cropImage?: string
   buyerName?: string
   buyerPhone?: string
+  farmerName?: string
+  farmerPhone?: string
   deliveryAddressText?: string
 }
 
@@ -255,12 +257,38 @@ export async function fetchOrdersForBuyer(buyerId: string): Promise<RemoteOrder[
     }
   }
 
+  const farmerIds = Array.from(
+    new Set(
+      rows
+        .map((r) => (typeof r.farmer_id === 'string' && r.farmer_id ? r.farmer_id : null))
+        .filter((id): id is string => Boolean(id)),
+    ),
+  )
+  const farmers = new Map<string, { full_name?: string; phone?: string }>()
+  if (farmerIds.length > 0) {
+    const { data: farmerProfiles, error: farmerProfilesError } = await supabase
+      .from('profiles')
+      .select('id, full_name, phone')
+      .in('id', farmerIds)
+    if (farmerProfilesError) {
+      console.error('buyer orders farmer join fetch error:', farmerProfilesError)
+    } else {
+      for (const profile of farmerProfiles ?? []) {
+        farmers.set(String(profile.id), {
+          full_name: profile.full_name ?? undefined,
+          phone: profile.phone ?? undefined,
+        })
+      }
+    }
+  }
+
   return rows.map((row) => {
     const created = row.created_at ? new Date(row.created_at) : new Date()
     const cropId = row.crop_id === null || row.crop_id === undefined ? '' : String(row.crop_id)
     const crop = crops.get(cropId)
     const cropName = crop?.name || 'Crop'
     const cropImage = crop?.image || ''
+    const farmer = row.farmer_id ? farmers.get(String(row.farmer_id)) : undefined
     const quantity = Number(row.quantity) || 0
     const totalPrice = Number(row.total_price) || 0
     const pricePerUnit = quantity > 0 ? totalPrice / quantity : totalPrice
@@ -316,6 +344,8 @@ export async function fetchOrdersForBuyer(buyerId: string): Promise<RemoteOrder[
       isRemote: true,
       cropName,
       cropImage,
+      farmerName: farmer?.full_name,
+      farmerPhone: farmer?.phone,
       deliveryAddressText: deliveryText,
     }
   })

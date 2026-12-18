@@ -8,6 +8,7 @@ import { useCartStore } from '@/stores/cart-store'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
+import NotificationBell from '@/components/common/NotificationBell'
 import { 
   Sprout, 
   ShoppingCart, 
@@ -70,6 +71,7 @@ export default function BuyerLayout({
             </div>
 
             <div className="flex items-center gap-4">
+              <NotificationBell role="buyer" userId={user.id} href="/buyer/orders" />
               <Button variant="ghost" size="icon" className="relative" onClick={() => router.push('/buyer/cart')}>
                 <ShoppingCart className="h-5 w-5" />
                 {totalItems > 0 && (

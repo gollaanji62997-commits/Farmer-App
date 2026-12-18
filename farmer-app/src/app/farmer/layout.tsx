@@ -6,8 +6,8 @@ import Link from 'next/link'
 import { useAuthStore } from '@/stores/auth-store'
 import { useI18nStore } from '@/stores/i18n-store'
 import { useFarmerSettingsStore } from '@/stores/farmer-settings-store'
-import { useOrderStore, seedFarmer } from '@/stores/app-data-store'
 import { notify } from '@/lib/notify'
+import NotificationBell from '@/components/common/NotificationBell'
 import { Toaster } from '@/components/ui/toaster'
 import FarmerAssistant from '@/components/modules/FarmerAssistant'
 import { useTeluguSpeech } from '@/hooks/useTeluguSpeech'
@@ -30,7 +30,6 @@ import {
   LogOut,
   Menu,
   X,
-  Bell,
   ChevronUp,
   Sparkles,
   Volume2,
@@ -53,7 +52,6 @@ export default function FarmerLayout({
   const premiumPlan = useFarmerSettingsStore((s) => s.premiumPlan)
   const activatePremium = useFarmerSettingsStore((s) => s.activatePremium)
   const cancelPremium = useFarmerSettingsStore((s) => s.cancelPremium)
-  const orders = useOrderStore((s) => s.orders)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [isPremiumOpen, setIsPremiumOpen] = useState(false)
   const isPro = premiumPlan === 'pro'
@@ -296,31 +294,7 @@ export default function FarmerLayout({
 
               <div className="flex items-center gap-3">
                 {/* Notification Bell */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const farmerIds = new Set([seedFarmer.id, user.id].filter(Boolean) as string[])
-                    const safeOrders = Array.isArray(orders) ? orders : []
-                    const mine = safeOrders.filter((o: any) =>
-                      (Array.isArray(o?.items) ? o.items : []).some((i: any) => farmerIds.has(i?.farmerId)),
-                    )
-                    const pendingCount = mine.filter((o: any) => o?.status === 'PENDING').length
-                    notify(
-                      lang === 'te' ? 'నోటిఫికేషన్లు' : 'Notifications',
-                      lang === 'te'
-                        ? `మీకు ${pendingCount} కొత్త ఆర్డర్లు వేచి ఉన్నాయి. మొత్తం ఆర్డర్లు: ${mine.length}.`
-                        : `You have ${pendingCount} new order(s) waiting. Total orders: ${mine.length}.`,
-                      pendingCount > 0 ? 'info' : 'success',
-                    )
-                  }}
-                  className="relative p-2.5 rounded-xl hover:bg-gray-100 transition-colors"
-                  aria-label="Notifications"
-                >
-                  <Bell className="h-5 w-5 text-gray-600" />
-                  {orders.some((o: any) => o?.status === 'PENDING') && (
-                    <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white"></span>
-                  )}
-                </button>
+                <NotificationBell role="farmer" userId={user.id} href="/farmer/dashboard" />
 
                 {/* Profile Chip */}
                 <div className="flex items-center gap-3 pl-3 border-l border-gray-200">

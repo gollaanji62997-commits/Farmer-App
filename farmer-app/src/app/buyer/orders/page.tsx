@@ -11,8 +11,9 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
-import { Search, Package, Star, MapPin, Loader2, RefreshCw, XCircle, Calendar } from 'lucide-react'
+import { Search, Package, Star, MapPin, Loader2, RefreshCw, XCircle, Calendar, MessageCircle, Phone } from 'lucide-react'
 import { formatCurrency, formatDate } from '@/lib/utils'
+import { buildTelUrl, buildWhatsAppUrl } from '@/lib/contact'
 import { notify } from '@/lib/notify'
 import { supabase } from '@/lib/supabase'
 import {
@@ -287,6 +288,13 @@ export default function BuyerOrdersPage() {
             const item = order.items[0]
             const cropName = order.cropName || item?.product?.name || 'Crop'
             const addressText = order.deliveryAddressText || order.shippingAddress?.street || ''
+            const qty = item?.quantity ?? 0
+            const contactMessage =
+              lang === 'te'
+                ? `నమస్కారం, నా ఆర్డర్ #${order.id} — ${cropName} (${qty} కిలోలు) గురించి అడగాలనుకుంటున్నాను.`
+                : `Hello, I want to ask about my order #${order.id} for ${cropName} (${qty} kg).`
+            const whatsappUrl = buildWhatsAppUrl(order.farmerPhone, contactMessage)
+            const callUrl = buildTelUrl(order.farmerPhone)
             return (
               <Card
                 key={order.id}
@@ -331,6 +339,30 @@ export default function BuyerOrdersPage() {
                     </div>
                     <div className="text-right flex flex-col items-end gap-2">
                       <p className="font-bold text-lg">{formatCurrency(order.totalAmount)}</p>
+                      {(whatsappUrl || callUrl) && (
+                        <div className="flex gap-2" onClick={(e) => e.stopPropagation()}>
+                          {whatsappUrl && (
+                            <a
+                              href={whatsappUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-green-200 bg-green-50 px-2.5 text-xs font-medium text-green-700 transition-colors hover:bg-green-100"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              WhatsApp
+                            </a>
+                          )}
+                          {callUrl && (
+                            <a
+                              href={callUrl}
+                              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-2.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100"
+                            >
+                              <Phone className="h-3.5 w-3.5" />
+                              {lang === 'te' ? 'కాల్' : 'Call'}
+                            </a>
+                          )}
+                        </div>
+                      )}
                       {order.status === 'PENDING' && (
                         <Button
                           variant="outline"
@@ -444,6 +476,41 @@ export default function BuyerOrdersPage() {
                   <Calendar className="h-4 w-4" />
                   <span>{formatDate(selectedOrder.createdAt)}</span>
                 </div>
+
+                {(() => {
+                  const qty = item?.quantity ?? 0
+                  const contactMessage =
+                    lang === 'te'
+                      ? `నమస్కారం, నా ఆర్డర్ #${selectedOrder.id} — ${cropName} (${qty} కిలోలు) గురించి అడగాలనుకుంటున్నాను.`
+                      : `Hello, I want to ask about my order #${selectedOrder.id} for ${cropName} (${qty} kg).`
+                  const whatsappUrl = buildWhatsAppUrl(selectedOrder.farmerPhone, contactMessage)
+                  const callUrl = buildTelUrl(selectedOrder.farmerPhone)
+                  if (!whatsappUrl && !callUrl) return null
+                  return (
+                    <div className="grid grid-cols-2 gap-2">
+                      {whatsappUrl && (
+                        <a
+                          href={whatsappUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-green-200 bg-green-50 px-3 text-sm font-medium text-green-700 transition-colors hover:bg-green-100"
+                        >
+                          <MessageCircle className="h-4 w-4" />
+                          WhatsApp
+                        </a>
+                      )}
+                      {callUrl && (
+                        <a
+                          href={callUrl}
+                          className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-blue-200 bg-blue-50 px-3 text-sm font-medium text-blue-700 transition-colors hover:bg-blue-100"
+                        >
+                          <Phone className="h-4 w-4" />
+                          {lang === 'te' ? 'కాల్' : 'Call'}
+                        </a>
+                      )}
+                    </div>
+                  )
+                })()}
 
                 {selectedOrder.status === 'PENDING' && (
                   <Button

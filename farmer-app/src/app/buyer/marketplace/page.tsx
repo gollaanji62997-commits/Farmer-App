@@ -8,10 +8,12 @@ import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Search, Plus, Loader2, RefreshCw, Sprout, Star } from 'lucide-react'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Search, Plus, Loader2, RefreshCw, Sprout, Star, MessageCircle, Phone, MapPin } from 'lucide-react'
 import { Product, ProductCategory } from '@/types'
 import { formatCurrency } from '@/lib/utils'
 import { fetchMarketplaceCrops, type CropCategoryKey, type MarketplaceCrop } from '@/lib/crops'
+import { buildTelUrl, buildWhatsAppUrl } from '@/lib/contact'
 import { notify } from '@/lib/notify'
 
 const CATEGORY_OPTIONS: { value: 'all' | CropCategoryKey; en: string; te: string }[] = [
@@ -74,6 +76,7 @@ export default function MarketplacePage() {
   const [crops, setCrops] = useState<MarketplaceCrop[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [selectedCrop, setSelectedCrop] = useState<MarketplaceCrop | null>(null)
 
   const loadCrops = useCallback(async () => {
     setLoading(true)
@@ -134,6 +137,18 @@ export default function MarketplacePage() {
       lang === 'te' ? `${crop.crop_name} కార్టుకు చేర్చబడింది.` : `${crop.crop_name} was added to your cart.`,
       'success',
     )
+  }
+
+  const getContactLinks = (crop: MarketplaceCrop) => {
+    const qty = Number(crop.quantity_kg) || 0
+    const message =
+      lang === 'te'
+        ? `నమస్కారం, నేను ${crop.crop_name} (${qty} కిలోలు) కొనాలనుకుంటున్నాను.`
+        : `Hello, I want to buy ${crop.crop_name} (${qty} kg).`
+    return {
+      whatsapp: buildWhatsAppUrl(crop.farmer_phone, message),
+      call: buildTelUrl(crop.farmer_phone),
+    }
   }
 
   return (
@@ -223,7 +238,10 @@ export default function MarketplacePage() {
             const categoryLabel = category ? (lang === 'te' ? category.te : category.en) : ''
             return (
               <Card key={String(crop.id)} className="group hover:shadow-lg transition-all duration-200">
-                <div className="aspect-square bg-gray-100 rounded-t-lg overflow-hidden relative flex items-center justify-center">
+                <div
+                  className="aspect-square bg-gray-100 rounded-t-lg overflow-hidden relative flex items-center justify-center cursor-pointer"
+                  onClick={() => setSelectedCrop(crop)}
+                >
                   {crop.image_url ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -249,7 +267,12 @@ export default function MarketplacePage() {
                 </div>
                 <CardContent className="p-4">
                   <div className="flex items-center justify-between gap-2 mb-1">
-                    <h3 className="font-semibold text-lg line-clamp-1">{crop.crop_name}</h3>
+                    <h3
+                      className="font-semibold text-lg line-clamp-1 cursor-pointer hover:text-farmer-700"
+                      onClick={() => setSelectedCrop(crop)}
+                    >
+                      {crop.crop_name}
+                    </h3>
                     <span className="flex items-center gap-1 text-sm font-medium text-gray-700 shrink-0">
                       <Star className="h-4 w-4 fill-yellow-400 text-yellow-400" />
                       {Number(crop.average_rating || 0).toFixed(1)}
@@ -272,7 +295,7 @@ export default function MarketplacePage() {
                     </span>
                   </div>
                 </CardContent>
-                <CardFooter className="p-4 pt-0">
+                <CardFooter className="p-4 pt-0 flex flex-col gap-2">
                   <Button
                     className="w-full"
                     onClick={() => handleAddToCart(crop)}
@@ -281,6 +304,30 @@ export default function MarketplacePage() {
                     <Plus className="h-4 w-4 mr-2" />
                     {t('addToCart')}
                   </Button>
+                  {(() => {
+                    const { whatsapp, call } = getContactLinks(crop)
+                    if (!whatsapp || !call) return null
+                    return (
+                      <div className="grid w-full grid-cols-2 gap-2">
+                        <a
+                          href={whatsapp}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-green-200 bg-green-50 px-2 text-xs font-medium text-green-700 transition-colors hover:bg-green-100"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          WhatsApp
+                        </a>
+                        <a
+                          href={call}
+                          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-2 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100"
+                        >
+                          <Phone className="h-3.5 w-3.5" />
+                          {lang === 'te' ? 'కాల్' : 'Call'}
+                        </a>
+                      </div>
+                    )
+                  })()}
                 </CardFooter>
               </Card>
             )
@@ -325,6 +372,104 @@ export default function MarketplacePage() {
           )}
         </div>
       )}
+
+      {/* Crop detail dialog */}
+      <Dialog open={!!selectedCrop} onOpenChange={(open) => !open && setSelectedCrop(null)}>
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto p-0">
+          {selectedCrop && (() => {
+            const category = CATEGORY_OPTIONS.find((c) => c.value === selectedCrop.category_key)
+            const categoryLabel = category ? (lang === 'te' ? category.te : category.en) : ''
+            const { whatsapp, call } = getContactLinks(selectedCrop)
+            return (
+              <>
+                <div className="h-56 w-full bg-gray-100 flex items-center justify-center overflow-hidden rounded-t-lg relative">
+                  {selectedCrop.image_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={selectedCrop.image_url}
+                      alt={selectedCrop.crop_name}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <span className="text-7xl" aria-hidden="true">
+                      {CATEGORY_EMOJI[selectedCrop.category_key]}
+                    </span>
+                  )}
+                  {categoryLabel && (
+                    <Badge className="absolute top-3 left-3 bg-green-100 text-green-800">
+                      {categoryLabel}
+                    </Badge>
+                  )}
+                </div>
+                <div className="p-5 space-y-3">
+                  <DialogHeader>
+                    <DialogTitle className="flex items-center justify-between gap-2 pr-6">
+                      <span>{selectedCrop.crop_name}</span>
+                      <span className="flex items-center gap-1 text-sm font-medium text-gray-700">
+                        <Star className="h-4 w-4 fill-yellow-400 text-yellow-400" />
+                        {Number(selectedCrop.average_rating || 0).toFixed(1)} ({selectedCrop.review_count || 0})
+                      </span>
+                    </DialogTitle>
+                  </DialogHeader>
+                  <p className="text-sm text-muted-foreground">
+                    {selectedCrop.farmer_display_name}
+                    {selectedCrop.village ? ` — ${selectedCrop.village}` : ''}
+                  </p>
+                  {selectedCrop.village && (
+                    <p className="text-xs text-muted-foreground flex items-center gap-1">
+                      <MapPin className="h-3.5 w-3.5" />
+                      {selectedCrop.village}
+                    </p>
+                  )}
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-2xl font-bold text-farmer-600">
+                        {formatCurrency(Number(selectedCrop.price_per_kg))}
+                      </span>
+                      <span className="text-sm text-muted-foreground">/kg</span>
+                    </div>
+                    <span className="text-xs text-muted-foreground">
+                      {t('stockCount')} {Number(selectedCrop.quantity_kg)} kg
+                    </span>
+                  </div>
+                  <Button
+                    className="w-full"
+                    onClick={() => handleAddToCart(selectedCrop)}
+                    disabled={Number(selectedCrop.quantity_kg) === 0}
+                  >
+                    <Plus className="h-4 w-4 mr-2" />
+                    {t('addToCart')}
+                  </Button>
+                  {(whatsapp || call) && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {whatsapp && (
+                        <a
+                          href={whatsapp}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-green-200 bg-green-50 px-3 text-sm font-medium text-green-700 transition-colors hover:bg-green-100"
+                        >
+                          <MessageCircle className="h-4 w-4" />
+                          WhatsApp
+                        </a>
+                      )}
+                      {call && (
+                        <a
+                          href={call}
+                          className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-blue-200 bg-blue-50 px-3 text-sm font-medium text-blue-700 transition-colors hover:bg-blue-100"
+                        >
+                          <Phone className="h-4 w-4" />
+                          {lang === 'te' ? 'కాల్' : 'Call'}
+                        </a>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </>
+            )
+          })()}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
