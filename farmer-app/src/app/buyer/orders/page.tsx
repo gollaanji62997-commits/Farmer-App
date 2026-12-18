@@ -1,8 +1,9 @@
 'use client'
 
 import { Label } from '@/components/ui/label'
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect, useCallback } from 'react'
 import { useI18nStore } from '@/stores/i18n-store'
+import { useAuthStore } from '@/stores/auth-store'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -10,39 +11,88 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
-import { Search, Package, Truck, Star, MapPin } from 'lucide-react'
+import { Search, Package, Star, MapPin, Loader2, RefreshCw, XCircle, Calendar } from 'lucide-react'
 import { formatCurrency, formatDate } from '@/lib/utils'
-import { useOrderStore, seedBuyer } from '@/stores/app-data-store'
-import Image from 'next/image'
+import { notify } from '@/lib/notify'
+import { supabase } from '@/lib/supabase'
+import {
+  fetchOrdersForBuyer,
+  updateOrderStatusInSupabase,
+  type RemoteOrder,
+} from '@/lib/orders'
 
 const statusOptions = [
-  { value: 'all', label: 'All Status' },
-  { value: 'PENDING', label: 'Pending' },
-  { value: 'CONFIRMED', label: 'Confirmed' },
-  { value: 'DISPATCHED', label: 'Dispatched' },
-  { value: 'DELIVERED', label: 'Delivered' },
-  { value: 'CANCELLED', label: 'Cancelled' },
+  { value: 'all', en: 'All Status', te: 'అన్ని స్థితులు' },
+  { value: 'PENDING', en: 'Pending', te: 'పెండింగ్' },
+  { value: 'CONFIRMED', en: 'Confirmed', te: 'ధృవీకరించబడింది' },
+  { value: 'DISPATCHED', en: 'Dispatched', te: 'పంపిణీ అయ్యింది' },
+  { value: 'DELIVERED', en: 'Delivered', te: 'డెలివరీ అయ్యింది' },
+  { value: 'CANCELLED', en: 'Cancelled', te: 'రద్దు చేయబడింది' },
 ]
 
 export default function BuyerOrdersPage() {
   const t = useI18nStore((s) => s.t)
-  const { orders } = useOrderStore()
-  const buyerOrders = useMemo(() => (Array.isArray(orders) ? orders : []).filter((o) => o.buyerId === seedBuyer.id), [orders])
+  const lang = useI18nStore((s) => s.lang)
+  const user = useAuthStore((s) => s.user)
+  const [buyerOrders, setBuyerOrders] = useState<RemoteOrder[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
   const [reviewDialog, setReviewDialog] = useState(false)
+  const [cancellingId, setCancellingId] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    const loadOrders = async () => {
+      setLoading(true)
+      setError(null)
+      try {
+        let buyerId = user?.id
+        if (!buyerId) {
+          const { data: authData, error: authError } = await supabase.auth.getUser()
+          if (authError) {
+            console.error('Auth getUser error:', authError)
+          }
+          buyerId = authData.user?.id
+        }
+        if (!buyerId) {
+          if (active) setBuyerOrders([])
+          return
+        }
+        const list = await fetchOrdersForBuyer(buyerId)
+        if (active) setBuyerOrders(list)
+      } catch (err) {
+        console.error('Buyer orders fetch error:', err)
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Could not load orders')
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    loadOrders()
+    return () => {
+      active = false
+    }
+  }, [user?.id, reloadKey])
 
   const filteredOrders = useMemo(() => {
-    return (Array.isArray(buyerOrders) ? buyerOrders : []).filter((o) => {
-      const matchesSearch = o.id.toLowerCase().includes(searchQuery.toLowerCase())
+    const q = searchQuery.trim().toLowerCase()
+    return buyerOrders.filter((o) => {
+      const matchesSearch =
+        !q ||
+        o.id.toLowerCase().includes(q) ||
+        (o.cropName ?? '').toLowerCase().includes(q)
       const matchesStatus = statusFilter === 'all' || o.status === statusFilter
       return matchesSearch && matchesStatus
     })
   }, [buyerOrders, searchQuery, statusFilter])
 
   const selectedOrder = useMemo(
-    () => (Array.isArray(buyerOrders) ? buyerOrders : []).find((o) => o.id === selectedOrderId) ?? null,
+    () => buyerOrders.find((o) => o.id === selectedOrderId) ?? null,
     [buyerOrders, selectedOrderId],
   )
 
@@ -56,11 +106,65 @@ export default function BuyerOrdersPage() {
     SHIPPED: 'bg-purple-100 text-purple-800',
   }
 
+  const statusLabel = useCallback(
+    (status: string): string => {
+      const map: Record<string, { en: string; te: string }> = {
+        PENDING: { en: 'Pending', te: 'పెండింగ్' },
+        CONFIRMED: { en: 'Confirmed', te: 'ధృవీకరించబడింది' },
+        DISPATCHED: { en: 'Dispatched', te: 'పంపిణీ అయ్యింది' },
+        DELIVERED: { en: 'Delivered', te: 'డెలివరీ అయ్యింది' },
+        CANCELLED: { en: 'Cancelled', te: 'రద్దు చేయబడింది' },
+      }
+      const label = map[status]
+      if (!label) return status
+      return lang === 'te' ? label.te : label.en
+    },
+    [lang],
+  )
+
+  const handleCancelOrder = useCallback(
+    async (order: RemoteOrder) => {
+      if (order.status !== 'PENDING' || cancellingId) return
+      setCancellingId(order.id)
+      try {
+        await updateOrderStatusInSupabase(order.id, 'CANCELLED')
+        setBuyerOrders((prev) =>
+          prev.map((o) =>
+            o.id === order.id ? { ...o, status: 'CANCELLED', updatedAt: new Date() } : o,
+          ),
+        )
+        notify(
+          lang === 'te' ? 'ఆర్డర్ రద్దు చేయబడింది' : 'Order cancelled',
+          lang === 'te'
+            ? `ఆర్డర్ ${order.id} రద్దు చేయబడింది.`
+            : `Order ${order.id} was cancelled.`,
+          'success',
+        )
+      } catch (err) {
+        console.error('Cancel order error:', err)
+        notify(
+          lang === 'te' ? 'రద్దు విఫలమైంది' : 'Could not cancel',
+          err instanceof Error ? err.message : 'Could not cancel the order',
+          'error',
+        )
+      } finally {
+        setCancellingId(null)
+      }
+    },
+    [lang, cancellingId],
+  )
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">{t('myOrders')}</h1>
-        <p className="text-muted-foreground">{t('trackAndManageOrders')}</p>
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h1 className="text-3xl font-bold">{t('myOrders')}</h1>
+          <p className="text-muted-foreground">{t('trackAndManageOrders')}</p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => setReloadKey((k) => k + 1)} disabled={loading}>
+          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+          {lang === 'te' ? 'రిఫ్రెష్' : 'Refresh'}
+        </Button>
       </div>
 
       <div className="flex gap-4">
@@ -78,49 +182,136 @@ export default function BuyerOrdersPage() {
             <SelectValue placeholder={t('status')} />
           </SelectTrigger>
           <SelectContent>
-            {(Array.isArray(statusOptions) ? statusOptions : []).map((opt) => (
+            {statusOptions.map((opt) => (
               <SelectItem key={opt.value} value={opt.value}>
-                {opt.label}
+                {lang === 'te' ? opt.te : opt.en}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
       </div>
 
-      <div className="space-y-4">
-        {(Array.isArray(filteredOrders) ? filteredOrders : []).map((order) => (
-          <Card
-            key={order.id}
-            className="cursor-pointer hover:shadow-md transition-shadow"
-            onClick={() => setSelectedOrderId(order.id)}
-          >
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 bg-gray-100 rounded-lg flex items-center justify-center">
-                    <Package className="h-6 w-6 text-gray-500" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold">{order.id}</span>
-                      <Badge className={statusColor[order.status]}>{order.status}</Badge>
+      {loading && (
+        <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground">
+          <Loader2 className="h-5 w-5 animate-spin" />
+          <span>{lang === 'te' ? 'ఆర్డర్లు లోడ్ అవుతున్నాయి...' : 'Loading orders...'}</span>
+        </div>
+      )}
+
+      {!loading && error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 flex items-center justify-between gap-3 flex-wrap">
+          <span>{error}</span>
+          <Button variant="outline" size="sm" onClick={() => setReloadKey((k) => k + 1)}>
+            {lang === 'te' ? 'మళ్లీ ప్రయత్నించండి' : 'Try again'}
+          </Button>
+        </div>
+      )}
+
+      {!loading && !error && (
+        <div className="space-y-4">
+          {filteredOrders.map((order) => {
+            const item = order.items[0]
+            const cropName = order.cropName || item?.product?.name || 'Crop'
+            const addressText = order.deliveryAddressText || order.shippingAddress?.street || ''
+            return (
+              <Card
+                key={order.id}
+                className="cursor-pointer hover:shadow-md transition-shadow"
+                onClick={() => setSelectedOrderId(order.id)}
+              >
+                <CardContent className="p-4">
+                  <div className="flex items-center justify-between gap-4 flex-wrap">
+                    <div className="flex items-center gap-4">
+                      <div className="w-12 h-12 bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden">
+                        {order.cropImage ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={order.cropImage}
+                            alt={cropName}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Package className="h-6 w-6 text-gray-500" />
+                        )}
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold">{cropName}</span>
+                          <Badge className={statusColor[order.status] ?? 'bg-gray-100 text-gray-800'}>
+                            {statusLabel(order.status)}
+                          </Badge>
+                        </div>
+                        <p className="text-sm text-muted-foreground">
+                          {t('qty')} {item?.quantity ?? 0} • {formatDate(order.createdAt)}
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {lang === 'te' ? 'ఆర్డర్' : 'Order'} #{order.id}
+                        </p>
+                        {addressText && (
+                          <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
+                            <MapPin className="h-3.5 w-3.5" />
+                            {addressText}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                    <p className="text-sm text-muted-foreground">
-                      {formatDate(order.createdAt)} • {order.items.length} {t('itemQuantity')}
-                    </p>
+                    <div className="text-right flex flex-col items-end gap-2">
+                      <p className="font-bold text-lg">{formatCurrency(order.totalAmount)}</p>
+                      {order.status === 'PENDING' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700"
+                          disabled={cancellingId === order.id}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleCancelOrder(order)
+                          }}
+                        >
+                          <XCircle className="h-3.5 w-3.5 mr-1" />
+                          {cancellingId === order.id
+                            ? lang === 'te'
+                              ? 'రద్దు చేస్తున్నాం...'
+                              : 'Cancelling...'
+                            : lang === 'te'
+                            ? 'ఆర్డర్ రద్దు చేయండి'
+                            : 'Cancel order'}
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                </div>
-                <div className="text-right">
-                  <p className="font-bold text-lg">{formatCurrency(order.totalAmount)}</p>
-                  {order.trackingId && (
-                    <p className="text-xs text-muted-foreground font-mono">{order.trackingId}</p>
-                  )}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+                </CardContent>
+              </Card>
+            )
+          })}
+        </div>
+      )}
+
+      {!loading && !error && filteredOrders.length === 0 && (
+        <div className="text-center py-12">
+          <Package className="h-16 w-16 text-gray-300 mx-auto mb-4" />
+          <p className="text-muted-foreground">
+            {buyerOrders.length === 0
+              ? lang === 'te'
+                ? 'మీకు ఇంకా ఆర్డర్లు ఏమీ లేవు.'
+                : 'You have no orders yet.'
+              : t('noProductsMatching')}
+          </p>
+          {buyerOrders.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-4"
+              onClick={() => {
+                setSearchQuery('')
+                setStatusFilter('all')
+              }}
+            >
+              {lang === 'te' ? 'ఫిల్టర్లు క్లియర్ చేయండి' : 'Clear filters'}
+            </Button>
+          )}
+        </div>
+      )}
 
       {/* Order Detail Dialog */}
       <Dialog open={!!selectedOrderId} onOpenChange={() => setSelectedOrderId(null)}>
@@ -128,78 +319,91 @@ export default function BuyerOrdersPage() {
           <DialogHeader>
             <DialogTitle>{t('orderDetails')}</DialogTitle>
           </DialogHeader>
-          {selectedOrder && (
-            <div className="space-y-4">
-              <div className="flex justify-between">
-                <span className="font-medium">{selectedOrder.id}</span>
-                <Badge className={statusColor[selectedOrder.status]}>{selectedOrder.status}</Badge>
-              </div>
+          {selectedOrder && (() => {
+            const item = selectedOrder.items[0]
+            const cropName = selectedOrder.cropName || item?.product?.name || 'Crop'
+            const addressText =
+              selectedOrder.deliveryAddressText || selectedOrder.shippingAddress?.street || ''
+            return (
+              <div className="space-y-4">
+                <div className="flex justify-between items-center gap-2">
+                  <span className="font-medium">#{selectedOrder.id}</span>
+                  <Badge className={statusColor[selectedOrder.status] ?? 'bg-gray-100 text-gray-800'}>
+                    {statusLabel(selectedOrder.status)}
+                  </Badge>
+                </div>
 
-              {/* Product thumbnails */}
-              <div>
-                <p className="text-sm text-muted-foreground mb-2">{t('items')}</p>
-                {selectedOrder.items.map((item, i) => (
-                  <div key={i} className="flex items-start gap-3 text-sm">
-                    {item.product?.images[0] ? (
-                      <Image
-                        src={item.product.images[0]}
-                        alt={item.product.name}
-                        width={40}
-                        height={40}
-                        className="rounded object-cover flex-shrink-0"
-                      />
-                    ) : (
-                      <div className="w-10 h-10 rounded bg-gray-100 flex items-center justify-center">
-                        📦
-                      </div>
-                    )}
+                <div>
+                  <p className="text-sm text-muted-foreground mb-2">{t('items')}</p>
+                  <div className="flex items-start gap-3 text-sm">
+                    <div className="w-10 h-10 rounded bg-gray-100 flex items-center justify-center overflow-hidden flex-shrink-0">
+                      {selectedOrder.cropImage ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={selectedOrder.cropImage}
+                          alt={cropName}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span>📦</span>
+                      )}
+                    </div>
                     <div className="flex-1 min-w-0">
-                      <p className="font-medium truncate">{item.product?.name}</p>
+                      <p className="font-medium truncate">{cropName}</p>
                       <p className="text-muted-foreground">
-                        {t('qty')} {item.quantity} — {formatCurrency(item.price * item.quantity)}
+                        {t('qty')} {item?.quantity ?? 0} — {formatCurrency(selectedOrder.totalAmount)}
                       </p>
                     </div>
                   </div>
-                ))}
-                <div className="flex justify-between font-bold mt-2 pt-2 border-t">
-                  <span>{t('total')}</span>
-                  <span>{formatCurrency(selectedOrder.totalAmount)}</span>
+                  <div className="flex justify-between font-bold mt-2 pt-2 border-t">
+                    <span>{t('total')}</span>
+                    <span>{formatCurrency(selectedOrder.totalAmount)}</span>
+                  </div>
                 </div>
+
+                <div className="flex items-start gap-2 text-sm">
+                  <MapPin className="h-4 w-4 text-muted-foreground mt-0.5" />
+                  <span>{addressText || '—'}</span>
+                </div>
+
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Calendar className="h-4 w-4" />
+                  <span>{formatDate(selectedOrder.createdAt)}</span>
+                </div>
+
+                {selectedOrder.status === 'PENDING' && (
+                  <Button
+                    variant="outline"
+                    className="w-full text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700"
+                    disabled={cancellingId === selectedOrder.id}
+                    onClick={() => handleCancelOrder(selectedOrder)}
+                  >
+                    <XCircle className="h-4 w-4 mr-2" />
+                    {cancellingId === selectedOrder.id
+                      ? lang === 'te'
+                        ? 'రద్దు చేస్తున్నాం...'
+                        : 'Cancelling...'
+                      : lang === 'te'
+                      ? 'ఆర్డర్ రద్దు చేయండి'
+                      : 'Cancel order'}
+                  </Button>
+                )}
+
+                {selectedOrder.status === 'DELIVERED' && (
+                  <Button
+                    className="w-full"
+                    onClick={() => {
+                      setSelectedOrderId(null)
+                      setReviewDialog(true)
+                    }}
+                  >
+                    <Star className="h-4 w-4 mr-2" />
+                    {t('writeReview')}
+                  </Button>
+                )}
               </div>
-
-              <div className="flex items-center gap-2 text-sm">
-                <MapPin className="h-4 w-4 text-muted-foreground" />
-                <span>{selectedOrder.shippingAddress?.city}, {selectedOrder.shippingAddress?.state}</span>
-              </div>
-
-              {selectedOrder.trackingId && (
-                <div className="bg-gray-50 p-3 rounded-lg">
-                  <p className="text-sm text-muted-foreground">{t('trackingId')}</p>
-                  <p className="font-mono font-medium">{selectedOrder.trackingId}</p>
-                </div>
-              )}
-
-              {selectedOrder.deliveryPartner && (
-                <div className="bg-gray-50 p-3 rounded-lg">
-                  <p className="text-sm text-muted-foreground">{t('shipped')} Partner</p>
-                  <p className="font-medium">{selectedOrder.deliveryPartner}</p>
-                </div>
-              )}
-
-              {selectedOrder.status === 'DELIVERED' && selectedOrder.deliveredAt && (
-                <p className="text-sm text-gray-500">
-                  {t('delivered')} on {formatDate(selectedOrder.deliveredAt)}
-                </p>
-              )}
-
-              {selectedOrder.status === 'DELIVERED' && (
-                <Button className="w-full" onClick={() => { setSelectedOrderId(null); setReviewDialog(true) }}>
-                  <Star className="h-4 w-4 mr-2" />
-                  {t('writeReview')}
-                </Button>
-              )}
-            </div>
-          )}
+            )
+          })()}
         </DialogContent>
       </Dialog>
 
@@ -222,10 +426,7 @@ export default function BuyerOrdersPage() {
             </div>
             <div className="space-y-2">
               <Label>{t('yourReview')}</Label>
-              <Textarea
-                placeholder={t('shareYourExperience')}
-                rows={4}
-              />
+              <Textarea placeholder={t('shareYourExperience')} rows={4} />
             </div>
             <Button className="w-full" onClick={() => setReviewDialog(false)}>
               {t('submitReview')}

@@ -26,6 +26,7 @@ export interface NewOrderRow {
 export interface RemoteOrder extends Order {
   isRemote: true
   cropName?: string
+  cropImage?: string
   buyerName?: string
   buyerPhone?: string
   deliveryAddressText?: string
@@ -209,6 +210,112 @@ export async function fetchOrdersForFarmer(farmerId: string): Promise<RemoteOrde
       cropName,
       buyerName,
       buyerPhone: buyer?.phone,
+      deliveryAddressText: deliveryText,
+    }
+  })
+}
+
+export async function fetchOrdersForBuyer(buyerId: string): Promise<RemoteOrder[]> {
+  const { data, error } = await supabase
+    .from('orders')
+    .select('*')
+    .eq('buyer_id', buyerId)
+    .order('created_at', { ascending: false })
+
+  if (error) {
+    console.error('buyer orders fetch error:', error)
+    throw new Error(error.message || 'Could not load orders')
+  }
+
+  const rows = (data ?? []) as SupabaseOrderRow[]
+
+  const cropIds = Array.from(
+    new Set(rows.map((r) => r.crop_id).filter((id): id is string | number => id !== null && id !== undefined)),
+  )
+  const crops = new Map<string, { name: string; image: string }>()
+  if (cropIds.length > 0) {
+    const { data: cropsData, error: cropsError } = await supabase
+      .from('crops')
+      .select('*')
+      .in('id', cropIds)
+    if (cropsError) {
+      console.error('buyer crops join fetch error:', cropsError)
+    } else {
+      for (const crop of cropsData ?? []) {
+        const raw = crop as Record<string, unknown>
+        let image = ''
+        if (typeof raw.image_url === 'string') image = raw.image_url
+        else if (typeof raw.image === 'string') image = raw.image
+        else if (Array.isArray(raw.images) && raw.images.length > 0) image = String(raw.images[0])
+        crops.set(String(raw.id), {
+          name: String(raw.crop_name ?? raw.name ?? 'Crop'),
+          image,
+        })
+      }
+    }
+  }
+
+  return rows.map((row) => {
+    const created = row.created_at ? new Date(row.created_at) : new Date()
+    const cropId = row.crop_id === null || row.crop_id === undefined ? '' : String(row.crop_id)
+    const crop = crops.get(cropId)
+    const cropName = crop?.name || 'Crop'
+    const cropImage = crop?.image || ''
+    const quantity = Number(row.quantity) || 0
+    const totalPrice = Number(row.total_price) || 0
+    const pricePerUnit = quantity > 0 ? totalPrice / quantity : totalPrice
+    const deliveryText = addressToText(row.delivery_address)
+
+    const product = {
+      id: cropId,
+      name: cropName,
+      description: '',
+      category: 'OTHER',
+      price: pricePerUnit,
+      quantityStock: quantity,
+      unit: 'kg',
+      images: cropImage ? [cropImage] : [],
+      farmerId: row.farmer_id ? String(row.farmer_id) : '',
+      isOrganic: false,
+      isAvailable: true,
+      rating: 0,
+      totalReviews: 0,
+      createdAt: created,
+      updatedAt: created,
+    } as Product
+
+    const shippingAddress = {
+      id: `addr-${String(row.id)}`,
+      label: 'Delivery',
+      street: deliveryText,
+      city: '',
+      state: '',
+      zipCode: '',
+      country: '',
+      isDefault: true,
+    } as Address
+
+    return {
+      id: String(row.id),
+      buyerId: row.buyer_id ? String(row.buyer_id) : '',
+      items: [
+        {
+          id: `${String(row.id)}-${cropId}`,
+          productId: cropId,
+          product,
+          quantity,
+          price: pricePerUnit,
+          farmerId: row.farmer_id ? String(row.farmer_id) : '',
+        },
+      ],
+      status: toUiOrderStatus(row.status),
+      totalAmount: totalPrice,
+      shippingAddress,
+      createdAt: created,
+      updatedAt: created,
+      isRemote: true,
+      cropName,
+      cropImage,
       deliveryAddressText: deliveryText,
     }
   })
