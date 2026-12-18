@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { User, UserRole } from '@/types'
 import { supabase } from '@/lib/supabase'
+import { resetCartOnLogout, switchCartUser } from '@/stores/cart-store'
 
 const MOCK_USERS_STORAGE_KEY = 'freshfarm_mock_users_v1'
 function loadMockUsers(): Record<string, User & { password: string }> {
@@ -97,6 +98,7 @@ export const useAuthStore = create<AuthStore>()(
             if (mockUser && mockUser.password === password) {
               const { password: _, ...userWithoutPassword } = mockUser
               set({ user: userWithoutPassword, isAuthenticated: true, isLoading: false })
+              switchCartUser(userWithoutPassword.id)
               return true
             }
             set({ isLoading: false })
@@ -127,6 +129,7 @@ export const useAuthStore = create<AuthStore>()(
           }
 
           set({ user, isAuthenticated: true, isLoading: false })
+          switchCartUser(user.id)
           return true
         } catch (err) {
           console.error('Login error:', err)
@@ -135,6 +138,7 @@ export const useAuthStore = create<AuthStore>()(
           if (mockUser && mockUser.password === password) {
             const { password: _, ...userWithoutPassword } = mockUser
             set({ user: userWithoutPassword, isAuthenticated: true, isLoading: false })
+            switchCartUser(userWithoutPassword.id)
             return true
           }
           set({ isLoading: false })
@@ -230,6 +234,7 @@ export const useAuthStore = create<AuthStore>()(
           console.error('Supabase signOut error:', err)
         }
         set({ user: null, isAuthenticated: false })
+        resetCartOnLogout()
       },
 
       updateProfile: (updates: Partial<User>) => {

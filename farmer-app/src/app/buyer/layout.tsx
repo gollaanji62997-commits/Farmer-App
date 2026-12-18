@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useAuthStore } from '@/stores/auth-store'
-import { useCartStore } from '@/stores/cart-store'
+import { switchCartUser, useCartStore } from '@/stores/cart-store'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -37,6 +37,10 @@ export default function BuyerLayout({
       router.push('/login')
     }
   }, [isAuthenticated, router])
+
+  useEffect(() => {
+    switchCartUser(user?.id ?? null)
+  }, [user?.id])
 
   useEffect(() => {
     if (!sidebarOpen) return
