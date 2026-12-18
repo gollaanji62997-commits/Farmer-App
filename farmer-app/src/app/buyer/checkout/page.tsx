@@ -4,6 +4,10 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useCartStore } from '@/stores/cart-store'
 import { useAuthStore } from '@/stores/auth-store'
+import { useI18nStore } from '@/stores/i18n-store'
+import { supabase } from '@/lib/supabase'
+import { createOrders } from '@/lib/orders'
+import { notify } from '@/lib/notify'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -17,6 +21,7 @@ export default function CheckoutPage() {
   const router = useRouter()
   const { items, getTotalAmount, clearCart } = useCartStore()
   const { user } = useAuthStore()
+  const lang = useI18nStore((s) => s.lang)
   
   const [step, setStep] = useState(1)
   const [paymentMethod, setPaymentMethod] = useState<'ONLINE' | 'COD'>('ONLINE')
@@ -39,11 +44,51 @@ export default function CheckoutPage() {
   ]
 
   const handlePlaceOrder = async () => {
+    if (isProcessing) return
     setIsProcessing(true)
-    // Simulate order processing
-    await new Promise(resolve => setTimeout(resolve, 2000))
-    clearCart()
-    router.push('/buyer/orders?success=true')
+    try {
+      const { data: authData, error: authError } = await supabase.auth.getUser()
+      if (authError) {
+        console.error('Auth getUser error:', authError)
+      }
+      const buyerId = authData.user?.id || user?.id
+      if (!buyerId) {
+        notify(
+          lang === 'te' ? 'లాగిన్ అవసరం' : 'Login required',
+          lang === 'te' ? 'ఆర్డర్ చేయడానికి దయచేసి లాగిన్ అవ్వండి.' : 'Please log in to place an order.',
+          'warning',
+        )
+        return
+      }
+
+      const deliveryAddress = [address.street, address.city, address.state, address.zipCode]
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .join(', ')
+
+      const rows = (Array.isArray(items) ? items : []).map((item) => ({
+        crop_id: item.product.id,
+        buyer_id: buyerId,
+        farmer_id: item.farmerId || item.product.farmerId,
+        quantity: item.quantity,
+        total_price: item.product.price * item.quantity,
+        status: 'pending' as const,
+        delivery_address: deliveryAddress,
+      }))
+
+      await createOrders(rows)
+      clearCart()
+      router.push('/buyer/orders?success=true')
+    } catch (err) {
+      console.error('Order placement error:', err)
+      notify(
+        lang === 'te' ? 'ఆర్డర్ విఫలమైంది' : 'Order failed',
+        err instanceof Error ? err.message : 'Could not place order',
+        'error',
+      )
+    } finally {
+      setIsProcessing(false)
+    }
   }
 
   if ((Array.isArray(items) ? items.length : 0) === 0) {

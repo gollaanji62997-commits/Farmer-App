@@ -24,11 +24,19 @@ import {
   MessageCircle,
   Smartphone,
   ShieldCheck,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils'
 import { Order, OrderStatus } from '@/types'
 import { useOrderStore, seedFarmer } from '@/stores/app-data-store'
 import { notify } from '@/lib/notify'
+import { supabase } from '@/lib/supabase'
+import {
+  fetchOrdersForFarmer,
+  updateOrderStatusInSupabase,
+  type RemoteOrder,
+} from '@/lib/orders'
 import OrderRouteMap from '@/components/modules/OrderRouteMap'
 
 interface NextAction {
@@ -79,9 +87,48 @@ export default function FarmerOrdersPage() {
   const [otpValues, setOtpValues] = useState<Record<string, string>>(() => loadOtps())
   const [otpInput, setOtpInput] = useState('')
   const [otpError, setOtpError] = useState<string | null>(null)
+  const [remoteOrders, setRemoteOrders] = useState<RemoteOrder[]>([])
+  const [remoteLoading, setRemoteLoading] = useState(true)
+  const [remoteError, setRemoteError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const prevOrderCountRef = useRef<number | null>(null)
 
-  const myOrders = useMemo(() => {
+  useEffect(() => {
+    let active = true
+    const loadRemoteOrders = async () => {
+      setRemoteLoading(true)
+      setRemoteError(null)
+      try {
+        let farmerId = user?.id
+        if (!farmerId) {
+          const { data: authData, error: authError } = await supabase.auth.getUser()
+          if (authError) {
+            console.error('Auth getUser error:', authError)
+          }
+          farmerId = authData.user?.id
+        }
+        if (!farmerId) {
+          if (active) setRemoteOrders([])
+          return
+        }
+        const list = await fetchOrdersForFarmer(farmerId)
+        if (active) setRemoteOrders(list)
+      } catch (err) {
+        console.error('Farmer orders fetch error:', err)
+        if (active) {
+          setRemoteError(err instanceof Error ? err.message : 'Could not load orders')
+        }
+      } finally {
+        if (active) setRemoteLoading(false)
+      }
+    }
+    loadRemoteOrders()
+    return () => {
+      active = false
+    }
+  }, [user?.id, reloadKey])
+
+  const localOrders = useMemo(() => {
     const safeOrders = Array.isArray(orders) ? orders : []
     const farmerIds = new Set([seedFarmer.id, user?.id].filter(Boolean) as string[])
     const matched = safeOrders.filter((o: any) => {
@@ -90,6 +137,12 @@ export default function FarmerOrdersPage() {
     })
     return matched.length > 0 ? matched : safeOrders
   }, [orders, user?.id])
+
+  const myOrders = useMemo<Order[]>(() => {
+    const remoteIds = new Set(remoteOrders.map((o) => o.id))
+    const localOnly = localOrders.filter((o: any) => !remoteIds.has(String(o?.id)))
+    return [...remoteOrders, ...localOnly]
+  }, [remoteOrders, localOrders])
 
   const selectedOrder = useMemo(
     () => myOrders.find((o: any) => o?.id === selectedOrderId) ?? null,
@@ -150,8 +203,14 @@ export default function FarmerOrdersPage() {
   )
 
   const getNextAction = useCallback(
-    (status: OrderStatus): NextAction | null => {
+    (status: OrderStatus, isRemote = false): NextAction | null => {
       if (status === 'PENDING') return { label: t('confirm'), nextStatus: 'CONFIRMED' }
+      if (isRemote) {
+        if (status === 'CONFIRMED' || status === 'DISPATCHED') {
+          return { label: t('markAsDelivered'), nextStatus: 'DELIVERED' }
+        }
+        return null
+      }
       if (status === 'CONFIRMED') return { label: t('markAsShipped'), nextStatus: 'DISPATCHED' }
       if (status === 'DISPATCHED') return { label: t('markAsDelivered'), nextStatus: 'DELIVERED' }
       return null
@@ -159,8 +218,48 @@ export default function FarmerOrdersPage() {
     [t],
   )
 
+  const statusText = useCallback(
+    (status: OrderStatus): string => {
+      if (lang === 'te') {
+        if (status === 'CONFIRMED') return 'ధృవీకరించబడింది'
+        if (status === 'DISPATCHED') return 'పంపిణీ అయ్యింది'
+        if (status === 'DELIVERED') return 'డెలివరీ అయ్యింది'
+        if (status === 'CANCELLED') return 'రద్దు చేయబడింది'
+        return 'పెండింగ్'
+      }
+      if (status === 'CONFIRMED') return 'Confirmed'
+      if (status === 'DISPATCHED') return 'Shipped'
+      if (status === 'DELIVERED') return 'Delivered'
+      if (status === 'CANCELLED') return 'Cancelled'
+      return 'Pending'
+    },
+    [lang],
+  )
+
   const handleAction = useCallback(
-    (order: Order, nextStatus: OrderStatus) => {
+    async (order: Order, nextStatus: OrderStatus) => {
+      const isRemote = Boolean((order as RemoteOrder).isRemote)
+      if (isRemote) {
+        try {
+          await updateOrderStatusInSupabase(order.id, nextStatus)
+          setRemoteOrders((prev) =>
+            prev.map((o) => (o.id === order.id ? { ...o, status: nextStatus, updatedAt: new Date() } : o)),
+          )
+          notify(
+            lang === 'te' ? `ఆర్డర్ ${order.id} నవీకరించబడింది` : `Order ${order.id} updated`,
+            lang === 'te' ? `స్థితి: ${statusText(nextStatus)}` : `Status: ${statusText(nextStatus)}`,
+            'success',
+          )
+        } catch (err) {
+          console.error('Order status update error:', err)
+          notify(
+            lang === 'te' ? 'స్థితి నవీకరణ విఫలమైంది' : 'Could not update status',
+            err instanceof Error ? err.message : 'Could not update order status',
+            'error',
+          )
+        }
+        return
+      }
       if (nextStatus === 'DELIVERED') {
         openOtpDialog(order.id)
         return
@@ -168,13 +267,11 @@ export default function FarmerOrdersPage() {
       updateOrderStatus(order.id, nextStatus)
       notify(
         lang === 'te' ? `ఆర్డర్ ${order.id} నవీకరించబడింది` : `Order ${order.id} updated`,
-        lang === 'te'
-          ? `స్థితి: ${nextStatus === 'CONFIRMED' ? 'ధృవీకరించబడింది' : 'పంపిణీ అయ్యింది'}`
-          : `Status: ${nextStatus === 'CONFIRMED' ? 'Confirmed' : 'Shipped'}`,
+        lang === 'te' ? `స్థితి: ${statusText(nextStatus)}` : `Status: ${statusText(nextStatus)}`,
         'success',
       )
     },
-    [openOtpDialog, updateOrderStatus, lang],
+    [openOtpDialog, updateOrderStatus, lang, statusText],
   )
 
   const handleVerifyOtp = useCallback(() => {
@@ -227,7 +324,7 @@ export default function FarmerOrdersPage() {
       const buyerName = order.buyer?.name || order.buyerId || '—'
       const address = order.shippingAddress
       const addressText = address
-        ? `${address.street}, ${address.city}, ${address.state} ${address.zipCode}`
+        ? [address.street, address.city, address.state, address.zipCode].filter(Boolean).join(', ') || '—'
         : '—'
       const rows = items
         .map((item: any) => {
@@ -342,10 +439,35 @@ export default function FarmerOrdersPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">{t('orderManagement')}</h1>
-        <p className="text-muted-foreground">{t('manageAndFulfillOrders')}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-bold">{t('orderManagement')}</h1>
+          <p className="text-muted-foreground">{t('manageAndFulfillOrders')}</p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setReloadKey((k) => k + 1)}
+          disabled={remoteLoading}
+        >
+          <RefreshCw className={`h-4 w-4 mr-2 ${remoteLoading ? 'animate-spin' : ''}`} />
+          {lang === 'te' ? 'రిఫ్రెష్' : 'Refresh'}
+        </Button>
       </div>
+      {remoteLoading && (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          {lang === 'te' ? 'ఆర్డర్లు లోడ్ అవుతున్నాయి...' : 'Loading orders...'}
+        </div>
+      )}
+      {!remoteLoading && remoteError && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 flex items-center justify-between gap-3 flex-wrap">
+          <span>{remoteError}</span>
+          <Button variant="outline" size="sm" onClick={() => setReloadKey((k) => k + 1)}>
+            {lang === 'te' ? 'మళ్లీ ప్రయత్నించండి' : 'Try again'}
+          </Button>
+        </div>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {statusColumns.map((col) => {
           const columnOrders = myOrders.filter((o: any) => o?.status === col.status)
@@ -361,9 +483,10 @@ export default function FarmerOrdersPage() {
               <div className="space-y-2">
                 {columnOrders.map((order: any) => {
                   const itemCount = Array.isArray(order?.items) ? order.items.length : 0
-                  const action = getNextAction(order?.status)
+                  const action = getNextAction(order?.status, Boolean(order?.isRemote))
                   const message = encodeURIComponent(getShareMessage(order))
                   const canTrack = order?.status === 'DISPATCHED' || order?.status === 'DELIVERED'
+                  const canCancel = order?.status === 'PENDING' || order?.status === 'CONFIRMED'
                   return (
                     <Card
                       key={order?.id}
@@ -384,6 +507,9 @@ export default function FarmerOrdersPage() {
                           <span className="text-sm font-bold">{formatCurrency(order?.totalAmount ?? 0)}</span>
                         </div>
                         <p className="text-sm text-muted-foreground">{order?.buyer?.name ?? t('customer')}</p>
+                        {order?.isRemote && order?.cropName && (
+                          <p className="text-sm font-medium mt-1">{order.cropName}</p>
+                        )}
                         <p className="text-xs text-muted-foreground mt-1">
                           {itemCount} {t('itemQuantity')}
                         </p>
@@ -397,6 +523,19 @@ export default function FarmerOrdersPage() {
                             }}
                           >
                             {action.label}
+                          </Button>
+                        )}
+                        {canCancel && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="mt-2 w-full text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleAction(order, 'CANCELLED')
+                            }}
+                          >
+                            {t('cancel')}
                           </Button>
                         )}
                         <div className={`mt-2 grid gap-1.5 ${canTrack ? 'grid-cols-4' : 'grid-cols-3'}`}>
@@ -470,10 +609,11 @@ export default function FarmerOrdersPage() {
       <Dialog open={!!selectedOrder} onOpenChange={(open) => !open && setSelectedOrderId(null)}>
         <DialogContent className="sm:max-w-lg">
           {selectedOrder && (() => {
-            const action = getNextAction(selectedOrder.status)
+            const action = getNextAction(selectedOrder.status, Boolean((selectedOrder as RemoteOrder).isRemote))
             const items = Array.isArray(selectedOrder.items) ? selectedOrder.items : []
             const address = selectedOrder.shippingAddress
             const message = encodeURIComponent(getShareMessage(selectedOrder))
+            const canCancelSelected = selectedOrder.status === 'PENDING' || selectedOrder.status === 'CONFIRMED'
             return (
               <>
                 <DialogHeader>
@@ -485,6 +625,14 @@ export default function FarmerOrdersPage() {
                   <div className="flex items-center justify-between">
                     <Badge>{getStatusLabel(selectedOrder.status)}</Badge>
                     <span className="font-bold">{formatCurrency(selectedOrder.totalAmount ?? 0)}</span>
+                  </div>
+
+                  <div className="text-sm">
+                    <span className="text-muted-foreground">{lang === 'te' ? 'కొనుగోలుదారు' : 'Buyer'}: </span>
+                    <span className="font-medium">{selectedOrder.buyer?.name || '—'}</span>
+                    {selectedOrder.buyer?.phone && (
+                      <span className="text-muted-foreground"> • {selectedOrder.buyer.phone}</span>
+                    )}
                   </div>
 
                   <div>
@@ -507,7 +655,7 @@ export default function FarmerOrdersPage() {
                     </p>
                     {address ? (
                       <p className="text-sm text-muted-foreground">
-                        {address.street}, {address.city}, {address.state} {address.zipCode}
+                        {[address.street, address.city, address.state, address.zipCode].filter(Boolean).join(', ') || '—'}
                       </p>
                     ) : (
                       <p className="text-sm text-muted-foreground">—</p>
@@ -541,11 +689,25 @@ export default function FarmerOrdersPage() {
                     <Button variant="outline" onClick={() => setSelectedOrderId(null)}>
                       {t('close')}
                     </Button>
+                    {canCancelSelected && (
+                      <Button
+                        variant="outline"
+                        className="text-red-600 border-red-200 hover:bg-red-50"
+                        onClick={async () => {
+                          await handleAction(selectedOrder, 'CANCELLED')
+                          setSelectedOrderId(null)
+                        }}
+                      >
+                        {t('cancel')}
+                      </Button>
+                    )}
                     {action && (
                       <Button
-                        onClick={() => {
-                          handleAction(selectedOrder, action.nextStatus)
-                          if (action.nextStatus !== 'DELIVERED') setSelectedOrderId(null)
+                        onClick={async () => {
+                          await handleAction(selectedOrder, action.nextStatus)
+                          if (action.nextStatus !== 'DELIVERED' || Boolean((selectedOrder as RemoteOrder).isRemote)) {
+                            setSelectedOrderId(null)
+                          }
                         }}
                       >
                         {action.label}
