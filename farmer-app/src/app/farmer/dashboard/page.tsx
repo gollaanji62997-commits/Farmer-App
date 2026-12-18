@@ -21,6 +21,7 @@ import {
   Play,
   X,
   LogOut,
+  Star,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth-store";
 import { supabase } from "@/lib/supabase";
@@ -30,6 +31,8 @@ import PriceForecastCard from '@/components/modules/PriceForecastCard';
 import FertilizerCalculator from '@/components/farmer/FertilizerCalculator';
 import GovernmentSchemes from '@/components/farmer/GovernmentSchemes';
 import FarmCreditScore from '@/components/farmer/FarmCreditScore';
+import FarmerSalesRevenue from '@/components/farmer/FarmerSalesRevenue';
+import { fetchFarmerReviewStats } from '@/lib/reviews';
 
 // ---------------------------------------------------------------------------
 // Static reference data (kept local so this file is fully self-contained)
@@ -685,6 +688,7 @@ export default function FarmerDashboardPage() {
   const logout = useAuthStore((s) => s.logout);
   const [profile, setProfile] = useState<{ full_name: string; role: string } | null>(null);
   const [profileLoading, setProfileLoading] = useState(true);
+  const [reviewStats, setReviewStats] = useState<{ average: number; count: number }>({ average: 0, count: 0 });
 
   useEffect(() => {
     let active = true;
@@ -708,6 +712,8 @@ export default function FarmerDashboardPage() {
           console.error("Profile fetch error:", error);
         }
         if (active) setProfile(data);
+        const stats = await fetchFarmerReviewStats(userId);
+        if (active) setReviewStats(stats);
       } catch (err) {
         console.error("Profile fetch error:", err);
       } finally {
@@ -770,8 +776,17 @@ export default function FarmerDashboardPage() {
               <p className="text-sm font-semibold text-slate-800">
                 {profileLoading ? "…" : profile?.full_name || authUser?.name || "Farmer"}
               </p>
-              <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium capitalize text-emerald-700 ring-1 ring-inset ring-emerald-200">
-                {profileLoading ? "…" : profile?.role || authUser?.role || "farmer"}
+              <span className="inline-flex items-center gap-2">
+                <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium capitalize text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                  {profileLoading ? "…" : profile?.role || authUser?.role || "farmer"}
+                </span>
+                <span
+                  className="inline-flex items-center gap-1 text-xs font-medium text-amber-600"
+                  title={lang === 'te' ? 'సగటు రేటింగ్' : 'Average rating'}
+                >
+                  <Star className="h-3.5 w-3.5 fill-yellow-400 text-yellow-400" />
+                  {reviewStats.average.toFixed(1)} ({reviewStats.count})
+                </span>
               </span>
             </div>
             <button
@@ -785,6 +800,8 @@ export default function FarmerDashboardPage() {
           </div>
         </div>
       </header>
+
+      <FarmerSalesRevenue farmerId={authUser?.id} />
 
       <div className="grid gap-8 lg:grid-cols-2">
         <section className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 text-emerald-900 ring-1 ring-inset ring-emerald-200">

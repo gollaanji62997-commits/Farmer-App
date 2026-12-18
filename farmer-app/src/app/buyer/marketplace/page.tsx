@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Search, Plus, Loader2, RefreshCw, Sprout } from 'lucide-react'
+import { Search, Plus, Loader2, RefreshCw, Sprout, Star } from 'lucide-react'
 import { Product, ProductCategory } from '@/types'
 import { formatCurrency } from '@/lib/utils'
 import { fetchMarketplaceCrops, type CropCategoryKey, type MarketplaceCrop } from '@/lib/crops'
@@ -248,7 +248,14 @@ export default function MarketplacePage() {
                   )}
                 </div>
                 <CardContent className="p-4">
-                  <h3 className="font-semibold text-lg mb-1 line-clamp-1">{crop.crop_name}</h3>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <h3 className="font-semibold text-lg line-clamp-1">{crop.crop_name}</h3>
+                    <span className="flex items-center gap-1 text-sm font-medium text-gray-700 shrink-0">
+                      <Star className="h-4 w-4 fill-yellow-400 text-yellow-400" />
+                      {Number(crop.average_rating || 0).toFixed(1)}
+                      <span className="text-xs text-muted-foreground">({crop.review_count || 0})</span>
+                    </span>
+                  </div>
                   <p className="text-sm text-muted-foreground mb-2 line-clamp-2">
                     {crop.farmer_display_name}
                     {crop.village ? ` — ${crop.village}` : ''}

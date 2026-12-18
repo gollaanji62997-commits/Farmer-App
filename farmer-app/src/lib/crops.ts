@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { fetchReviewStatsByCrop } from '@/lib/reviews'
 import type { Crop, CropUpdate, NewCrop } from '@/types'
 
 type RawCrop = Record<string, unknown>
@@ -9,6 +10,8 @@ export interface MarketplaceCrop extends Crop {
   village: string
   farmer_display_name: string
   category_key: CropCategoryKey
+  average_rating: number
+  review_count: number
 }
 
 export function inferCropCategory(name: string, explicit?: string | null): CropCategoryKey {
@@ -185,7 +188,7 @@ export async function fetchMarketplaceCrops(): Promise<MarketplaceCrop[]> {
     }
   }
 
-  return rows
+  const crops = rows
     .filter((row) => row.is_active !== false)
     .map((row) => {
       const crop = normalizeCrop(row)
@@ -199,4 +202,14 @@ export async function fetchMarketplaceCrops(): Promise<MarketplaceCrop[]> {
       }
     })
     .filter((crop) => crop.crop_name.trim() !== '' && Number(crop.quantity_kg) > 0)
+
+  const reviewStats = await fetchReviewStatsByCrop(crops.map((crop) => crop.id))
+  return crops.map((crop) => {
+    const stats = reviewStats.get(String(crop.id))
+    return {
+      ...crop,
+      average_rating: stats?.average ?? 0,
+      review_count: stats?.count ?? 0,
+    }
+  })
 }

@@ -20,6 +20,7 @@ import {
   updateOrderStatusInSupabase,
   type RemoteOrder,
 } from '@/lib/orders'
+import { createReview } from '@/lib/reviews'
 
 const statusOptions = [
   { value: 'all', en: 'All Status', te: 'అన్ని స్థితులు' },
@@ -42,6 +43,10 @@ export default function BuyerOrdersPage() {
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
   const [reviewDialog, setReviewDialog] = useState(false)
+  const [reviewOrder, setReviewOrder] = useState<RemoteOrder | null>(null)
+  const [reviewRating, setReviewRating] = useState(0)
+  const [reviewComment, setReviewComment] = useState('')
+  const [submittingReview, setSubmittingReview] = useState(false)
   const [cancellingId, setCancellingId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -153,6 +158,75 @@ export default function BuyerOrdersPage() {
     },
     [lang, cancellingId],
   )
+
+  const handleSubmitReview = useCallback(async () => {
+    if (!reviewOrder) return
+    if (reviewRating < 1 || reviewRating > 5) {
+      notify(
+        lang === 'te' ? 'రేటింగ్ అవసరం' : 'Rating required',
+        lang === 'te' ? '1 నుండి 5 స్టార్లు ఎంచుకోండి.' : 'Please choose 1 to 5 stars.',
+        'warning',
+      )
+      return
+    }
+
+    let buyerId = user?.id
+    if (!buyerId) {
+      const { data: authData, error: authError } = await supabase.auth.getUser()
+      if (authError) console.error('Auth getUser error:', authError)
+      buyerId = authData.user?.id
+    }
+    if (!buyerId) {
+      notify(
+        lang === 'te' ? 'లాగిన్ అవసరం' : 'Login required',
+        lang === 'te' ? 'సమీక్ష ఇవ్వడానికి దయచేసి లాగిన్ అవ్వండి.' : 'Please log in to submit a review.',
+        'warning',
+      )
+      return
+    }
+
+    const item = reviewOrder.items[0]
+    const cropId = item?.productId || item?.product?.id || ''
+    const farmerId = item?.farmerId || ''
+    if (!cropId || !farmerId) {
+      notify(
+        lang === 'te' ? 'సమీక్ష విఫలమైంది' : 'Could not submit review',
+        lang === 'te' ? 'పంట లేదా రైతు వివరాలు లేవు.' : 'Missing crop or farmer details for this order.',
+        'error',
+      )
+      return
+    }
+
+    setSubmittingReview(true)
+    try {
+      await createReview({
+        order_id: reviewOrder.id,
+        crop_id: cropId,
+        farmer_id: farmerId,
+        buyer_id: buyerId,
+        rating: reviewRating,
+        comment: reviewComment.trim(),
+      })
+      notify(
+        lang === 'te' ? 'సమీక్ష సమర్పించబడింది' : 'Review submitted',
+        lang === 'te' ? 'మీ సమీక్షకు ధన్యవాదాలు.' : 'Thank you for your review.',
+        'success',
+      )
+      setReviewDialog(false)
+      setReviewOrder(null)
+      setReviewRating(0)
+      setReviewComment('')
+    } catch (err) {
+      console.error('Review submit error:', err)
+      notify(
+        lang === 'te' ? 'సమీక్ష విఫలమైంది' : 'Could not submit review',
+        err instanceof Error ? err.message : 'Could not submit review',
+        'error',
+      )
+    } finally {
+      setSubmittingReview(false)
+    }
+  }, [reviewOrder, reviewRating, reviewComment, user?.id, lang])
 
   return (
     <div className="space-y-6">
@@ -393,6 +467,9 @@ export default function BuyerOrdersPage() {
                   <Button
                     className="w-full"
                     onClick={() => {
+                      setReviewOrder(selectedOrder)
+                      setReviewRating(0)
+                      setReviewComment('')
                       setSelectedOrderId(null)
                       setReviewDialog(true)
                     }}
@@ -408,28 +485,64 @@ export default function BuyerOrdersPage() {
       </Dialog>
 
       {/* Review Dialog */}
-      <Dialog open={reviewDialog} onOpenChange={setReviewDialog}>
+      <Dialog
+        open={reviewDialog}
+        onOpenChange={(open) => {
+          setReviewDialog(open)
+          if (!open) {
+            setReviewOrder(null)
+            setReviewRating(0)
+            setReviewComment('')
+          }
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t('writeReview')}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
+            {reviewOrder && (
+              <p className="text-sm text-muted-foreground">
+                {reviewOrder.cropName || reviewOrder.items[0]?.product?.name || 'Crop'} — #{reviewOrder.id}
+              </p>
+            )}
             <div className="space-y-2">
               <Label>{t('rating')}</Label>
               <div className="flex gap-1">
                 {[1, 2, 3, 4, 5].map((star) => (
-                  <button key={star} className="transition-colors hover:text-yellow-400">
-                    <Star className="h-6 w-6 text-gray-300" />
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => setReviewRating(star)}
+                    className="transition-colors hover:text-yellow-400"
+                    aria-label={`${star} star`}
+                  >
+                    <Star
+                      className={`h-6 w-6 ${
+                        star <= reviewRating
+                          ? 'fill-yellow-400 text-yellow-400'
+                          : 'text-gray-300'
+                      }`}
+                    />
                   </button>
                 ))}
               </div>
             </div>
             <div className="space-y-2">
               <Label>{t('yourReview')}</Label>
-              <Textarea placeholder={t('shareYourExperience')} rows={4} />
+              <Textarea
+                placeholder={t('shareYourExperience')}
+                rows={4}
+                value={reviewComment}
+                onChange={(e) => setReviewComment(e.target.value)}
+              />
             </div>
-            <Button className="w-full" onClick={() => setReviewDialog(false)}>
-              {t('submitReview')}
+            <Button className="w-full" onClick={handleSubmitReview} disabled={submittingReview}>
+              {submittingReview
+                ? lang === 'te'
+                  ? 'సమర్పిస్తున్నాం...'
+                  : 'Submitting...'
+                : t('submitReview')}
             </Button>
           </div>
         </DialogContent>
