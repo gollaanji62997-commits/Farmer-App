@@ -15,7 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { CheckCircle, CreditCard, Truck, MapPin } from 'lucide-react'
-import { formatCurrency } from '@/lib/utils'
+import { formatCurrency, isValidUuid } from '@/lib/utils'
 
 export default function CheckoutPage() {
   const router = useRouter()
@@ -51,7 +51,11 @@ export default function CheckoutPage() {
       if (authError) {
         console.error('Auth getUser error:', authError)
       }
-      const buyerId = authData.user?.id || user?.id
+      const buyerId = isValidUuid(authData.user?.id)
+        ? authData.user.id
+        : isValidUuid(user?.id)
+          ? user!.id
+          : null
       if (!buyerId) {
         notify(
           lang === 'te' ? 'లాగిన్ అవసరం' : 'Login required',
@@ -66,15 +70,19 @@ export default function CheckoutPage() {
         .filter(Boolean)
         .join(', ')
 
-      const rows = (Array.isArray(items) ? items : []).map((item) => ({
-        crop_id: item.product.id,
-        buyer_id: buyerId,
-        farmer_id: item.farmerId || item.product.farmerId,
-        quantity: item.quantity,
-        total_price: item.product.price * item.quantity,
-        status: 'pending' as const,
-        delivery_address: deliveryAddress,
-      }))
+      const rows = (Array.isArray(items) ? items : []).map((item) => {
+        const rawCropId = item.product.id
+        const rawFarmerId = item.farmerId || item.product.farmerId
+        return {
+          crop_id: isValidUuid(rawCropId) ? rawCropId : null,
+          buyer_id: buyerId,
+          farmer_id: isValidUuid(rawFarmerId) ? rawFarmerId : null,
+          quantity: item.quantity,
+          total_price: item.product.price * item.quantity,
+          status: 'pending' as const,
+          delivery_address: deliveryAddress,
+        }
+      })
 
       await createOrders(rows)
       clearCart()

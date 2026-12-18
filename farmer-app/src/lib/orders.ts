@@ -15,9 +15,9 @@ export interface SupabaseOrderRow {
 }
 
 export interface NewOrderRow {
-  crop_id: string | number
+  crop_id: string | number | null
   buyer_id: string
-  farmer_id: string | number
+  farmer_id: string | number | null
   quantity: number
   total_price: number
   status: 'pending'
@@ -74,8 +74,54 @@ function addressToText(value: SupabaseOrderRow['delivery_address']): string {
   }
 }
 
+function toUuidOrNull(value: string | number | null | undefined): string | null {
+  if (value === null || value === undefined) return null
+  const text = String(value)
+  return isValidUuid(text) ? text : null
+}
+
 export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRow[]> {
-  const { data, error } = await supabase.from('orders').insert(rows).select()
+  const { data: authData, error: authError } = await supabase.auth.getUser()
+  if (authError) {
+    console.error('Auth getUser error:', authError)
+  }
+  const authBuyerId = toUuidOrNull(authData.user?.id)
+
+  const payload = (Array.isArray(rows) ? rows : [])
+    .map((row) => {
+      const buyerId = authBuyerId ?? toUuidOrNull(row.buyer_id)
+      const cropId = toUuidOrNull(row.crop_id)
+      const farmerId = toUuidOrNull(row.farmer_id)
+      if (!cropId) {
+        console.warn('Skipping non-UUID crop_id in order payload:', row.crop_id)
+      }
+      if (!farmerId && row.farmer_id !== null && row.farmer_id !== undefined) {
+        console.warn('Non-UUID farmer_id set to null in order payload:', row.farmer_id)
+      }
+      return {
+        crop_id: cropId,
+        buyer_id: buyerId,
+        farmer_id: farmerId,
+        quantity: row.quantity,
+        total_price: row.total_price,
+        status: row.status,
+        delivery_address: row.delivery_address,
+      }
+    })
+    .filter((row): row is typeof row & { buyer_id: string } => {
+      if (!row.buyer_id) {
+        console.warn('Skipping order row without a valid UUID buyer_id')
+        return false
+      }
+      return true
+    })
+
+  if (payload.length === 0) {
+    console.warn('No valid order rows to insert; skipping Supabase insert')
+    return []
+  }
+
+  const { data, error } = await supabase.from('orders').insert(payload).select()
   if (error) {
     console.error('orders insert error:', error)
     throw new Error(error.message || 'Could not place order')
