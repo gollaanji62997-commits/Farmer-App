@@ -30,11 +30,12 @@ export default function LoginPage() {
       const success = await login(email, password)
       if (success) {
         const u = useAuthStore.getState().user
-        if (u?.role === 'FARMER') {
+        const role = u?.role?.toLowerCase()
+        if (role === 'farmer') {
           router.push('/farmer/dashboard')
-        } else if (u?.role === 'BUYER') {
+        } else if (role === 'buyer') {
           router.push('/buyer/marketplace')
-        } else if (u?.role === 'ADMIN') {
+        } else if (role === 'admin') {
           router.push('/admin/dashboard')
         } else {
           setError(t('invalidEmailOrPassword'))
@@ -52,11 +53,12 @@ export default function LoginPage() {
       const success = await login(demoEmail, role === 'ADMIN' ? 'admin123' : 'demo123')
       if (success) {
         const u = useAuthStore.getState().user
-        if (u?.role === 'FARMER') {
+        const userRole = u?.role?.toLowerCase()
+        if (userRole === 'farmer') {
           router.push('/farmer/dashboard')
-        } else if (u?.role === 'BUYER') {
+        } else if (userRole === 'buyer') {
           router.push('/buyer/marketplace')
-        } else if (u?.role === 'ADMIN') {
+        } else if (userRole === 'admin') {
           router.push('/admin/dashboard')
         } else {
           setError(t('invalidEmailOrPassword'))

@@ -1,11 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { User, UserRole } from '@/types'
-import { createClient } from '@supabase/supabase-js'
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://vvzgftnussxnsaevawcv.supabase.co'
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_zoiOK1XuaeAiLF2tsPQFpw_h8tmGe8g'
-export const supabase = createClient(supabaseUrl, supabaseAnonKey)
+import { supabase } from '@/lib/supabase'
 
 const MOCK_USERS_STORAGE_KEY = 'freshfarm_mock_users_v1'
 function loadMockUsers(): Record<string, User & { password: string }> {
@@ -34,8 +30,8 @@ interface AuthStore {
   isAuthenticated: boolean
   isLoading: boolean
   login: (email: string, password: string) => Promise<boolean>
-  register: (email: string, password: string, name: string, role: UserRole, phone?: string) => Promise<boolean>
-  logout: () => void
+  register: (email: string, password: string, name: string, role: UserRole, phone?: string, village?: string) => Promise<boolean>
+  logout: () => Promise<void>
   updateProfile: (updates: Partial<User>) => void
   setRole: (role: UserRole) => void
 }
@@ -108,18 +104,24 @@ export const useAuthStore = create<AuthStore>()(
           }
 
           // Fetch profile from profiles table
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', data.user.id)
-            .single()
+                      const { data: profile, error: profileError } = await supabase
+              .from('profiles')
+              .select('full_name, role, phone, village')
+              .eq('id', data.user.id)
+              .maybeSingle()
 
+          if (profileError) {
+            console.error('Profile fetch error:', profileError)
+          }
+
+          const rawRole = profile?.role || data.user.user_metadata?.role || 'BUYER'
           const user: User = {
             id: data.user.id,
             email: data.user.email || email,
             name: profile?.full_name || data.user.user_metadata?.full_name || email.split('@')[0],
-            role: (profile?.role || data.user.user_metadata?.role || 'BUYER') as UserRole,
+            role: String(rawRole).toUpperCase() as UserRole,
             phone: profile?.phone || data.user.user_metadata?.phone,
+            address: profile?.village || undefined,
             createdAt: new Date(data.user.created_at),
             updatedAt: new Date(),
           }
@@ -140,22 +142,16 @@ export const useAuthStore = create<AuthStore>()(
         }
       },
 
-      register: async (email: string, password: string, name: string, role: UserRole, phone?: string) => {
+      register: async (email: string, password: string, name: string, role: UserRole, phone?: string, village?: string) => {
         set({ isLoading: true })
         try {
           const { data, error } = await supabase.auth.signUp({
             email,
             password,
-            options: {
-              data: {
-                full_name: name,
-                role: role,
-                phone: phone || '',
-              },
-            },
           })
 
           if (error) {
+            console.error('Supabase signup error:', error)
             // Fallback to mock registration
             if (loadMockUsers()[email]) {
               set({ isLoading: false })
@@ -172,14 +168,22 @@ export const useAuthStore = create<AuthStore>()(
           }
 
           if (data.user) {
-            // Insert into profiles table
-            await supabase.from('profiles').upsert({
-              id: data.user.id,
-              full_name: name,
-              role: role,
-              phone: phone || '',
-              email: email,
-            })
+            const normalizedRole = String(role).toLowerCase() as UserRole
+            const { error: profileError } = await supabase
+              .from('profiles')
+              .insert([
+                {
+                  id: data.user.id,
+                  full_name: name,
+                  phone: phone || '',
+                  village: village || '',
+                  role: normalizedRole,
+                },
+              ])
+
+            if (profileError) {
+              console.error('Profile insert error:', profileError)
+            }
 
             const user: User = {
               id: data.user.id,
@@ -187,6 +191,7 @@ export const useAuthStore = create<AuthStore>()(
               name,
               role,
               phone,
+              address: village || undefined,
               createdAt: new Date(data.user.created_at),
               updatedAt: new Date(),
             }
@@ -215,7 +220,15 @@ export const useAuthStore = create<AuthStore>()(
         }
       },
 
-      logout: () => {
+      logout: async () => {
+        try {
+          const { error } = await supabase.auth.signOut()
+          if (error) {
+            console.error('Supabase signOut error:', error)
+          }
+        } catch (err) {
+          console.error('Supabase signOut error:', err)
+        }
         set({ user: null, isAuthenticated: false })
       },
 

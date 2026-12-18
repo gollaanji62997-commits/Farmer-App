@@ -17,11 +17,13 @@ function RegisterForm() {
   const searchParams = useSearchParams()
   const { register, isLoading } = useAuthStore()
   const t = useI18nStore((s) => s.t)
+  const lang = useI18nStore((s) => s.lang)
   const dropdownRef = useRef<HTMLDivElement>(null)
   
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
+  const [village, setVillage] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -73,7 +75,7 @@ function RegisterForm() {
     }
 
     startTransition(async () => {
-      const success = await register(email, password, name, selectedRole, phone)
+      const success = await register(email, password, name, selectedRole, phone, village)
       if (success) {
         if (selectedRole === 'FARMER') {
           router.push('/farmer/dashboard')
@@ -205,6 +207,20 @@ function RegisterForm() {
                     className="pl-10 h-12 rounded-xl border-gray-200 focus:border-farmer-500 focus:ring-farmer-500/20"
                   />
                 </div>
+              </div>
+
+              {/* Village */}
+              <div className="space-y-2">
+                <Label htmlFor="village" className="text-sm font-medium text-gray-700">
+                  {lang === 'te' ? 'గ్రామం' : 'Village'}
+                </Label>
+                <Input
+                  id="village"
+                  placeholder={lang === 'te' ? 'మీ గ్రామం నమోదు చేయండి' : 'Enter your village'}
+                  value={village}
+                  onChange={(e) => setVillage(e.target.value)}
+                  className="h-12 rounded-xl border-gray-200 focus:border-farmer-500 focus:ring-farmer-500/20"
+                />
               </div>
 
               {/* Password */}

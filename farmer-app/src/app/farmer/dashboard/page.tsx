@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, FormEvent, useCallback } from "react";
+import { useState, FormEvent, useCallback, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import {
   DollarSign,
   ShoppingBag,
@@ -19,7 +20,10 @@ import {
   Leaf,
   Play,
   X,
+  LogOut,
 } from "lucide-react";
+import { useAuthStore } from "@/stores/auth-store";
+import { supabase } from "@/lib/supabase";
 import { useI18nStore } from '@/stores/i18n-store';
 import { useTeluguSpeech } from '@/hooks/useTeluguSpeech';
 import PriceForecastCard from '@/components/modules/PriceForecastCard';
@@ -676,6 +680,58 @@ function VoiceWeatherAlert({ lang }: { lang: 'en' | 'te' }) {
 export default function FarmerDashboardPage() {
   const { lang } = useI18nStore();
   const { speakTelugu } = useTeluguSpeech();
+  const router = useRouter();
+  const authUser = useAuthStore((s) => s.user);
+  const logout = useAuthStore((s) => s.logout);
+  const [profile, setProfile] = useState<{ full_name: string; role: string } | null>(null);
+  const [profileLoading, setProfileLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    const loadProfile = async () => {
+      try {
+        const { data: userData, error: userError } = await supabase.auth.getUser();
+        if (userError) {
+          console.error("Supabase getUser error:", userError);
+        }
+        const userId = userData.user?.id || authUser?.id;
+        if (!userId) {
+          if (active) setProfileLoading(false);
+          return;
+        }
+        const { data, error } = await supabase
+          .from("profiles")
+          .select("full_name, role")
+          .eq("id", userId)
+          .maybeSingle();
+        if (error) {
+          console.error("Profile fetch error:", error);
+        }
+        if (active) setProfile(data);
+      } catch (err) {
+        console.error("Profile fetch error:", err);
+      } finally {
+        if (active) setProfileLoading(false);
+      }
+    };
+    loadProfile();
+    return () => {
+      active = false;
+    };
+  }, [authUser?.id]);
+
+  const handleLogout = async () => {
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        console.error("Supabase signOut error:", error);
+      }
+    } catch (err) {
+      console.error("Supabase signOut error:", err);
+    }
+    await logout();
+    router.push("/login");
+  };
 
   const pageSummaryTelugu = "మీ ఫార్మ్ డాష్‌బోర్డ్‌లో ఏపీ మండి ధరలు, బాటనెట్ అంచనా, పంట ఆరోగ్య స్కాన్ మరియు ప్రాంతీయ వాతావరణ అలర్ట్‌లు ఉన్నాయి.";
   const pageSummaryEnglish = "AP mandi rates, transport estimates, crop health scans, and regional voice weather alerts.";
@@ -704,9 +760,29 @@ export default function FarmerDashboardPage() {
               : 'AP mandi rates, transport estimates, crop health scans, and regional voice weather alerts.'}
           </p>
         </div>
-        <div className="flex items-center gap-2 text-sm text-slate-500">
-          <Calendar className="h-4 w-4" />
-          {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short", year: "numeric" })}
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center gap-2 text-sm text-slate-500">
+            <Calendar className="h-4 w-4" />
+            {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short", year: "numeric" })}
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="text-right">
+              <p className="text-sm font-semibold text-slate-800">
+                {profileLoading ? "…" : profile?.full_name || authUser?.name || "Farmer"}
+              </p>
+              <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium capitalize text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                {profileLoading ? "…" : profile?.role || authUser?.role || "farmer"}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>{lang === 'te' ? 'లాగౌట్' : 'Logout'}</span>
+            </button>
+          </div>
         </div>
       </header>
 
