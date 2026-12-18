@@ -233,7 +233,7 @@ export default function BuyerOrdersPage() {
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-3xl font-bold">{t('myOrders')}</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold">{t('myOrders')}</h1>
           <p className="text-muted-foreground">{t('trackAndManageOrders')}</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => setReloadKey((k) => k + 1)} disabled={loading}>
@@ -242,7 +242,7 @@ export default function BuyerOrdersPage() {
         </Button>
       </div>
 
-      <div className="flex gap-4">
+      <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
           <Input
@@ -253,7 +253,7 @@ export default function BuyerOrdersPage() {
           />
         </div>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-48">
+          <SelectTrigger className="w-full sm:w-48">
             <SelectValue placeholder={t('status')} />
           </SelectTrigger>
           <SelectContent>
@@ -301,9 +301,9 @@ export default function BuyerOrdersPage() {
                 className="cursor-pointer hover:shadow-md transition-shadow"
                 onClick={() => setSelectedOrderId(order.id)}
               >
-                <CardContent className="p-4">
-                  <div className="flex items-center justify-between gap-4 flex-wrap">
-                    <div className="flex items-center gap-4">
+                <CardContent className="p-3 sm:p-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+                    <div className="flex items-start sm:items-center gap-3 sm:gap-4 min-w-0 flex-1">
                       <div className="w-12 h-12 bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden">
                         {order.cropImage ? (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -337,7 +337,7 @@ export default function BuyerOrdersPage() {
                         )}
                       </div>
                     </div>
-                    <div className="text-right flex flex-col items-end gap-2">
+                    <div className="w-full sm:w-auto flex sm:flex-col items-center sm:items-end justify-between gap-2">
                       <p className="font-bold text-lg">{formatCurrency(order.totalAmount)}</p>
                       {(whatsappUrl || callUrl) && (
                         <div className="flex gap-2" onClick={(e) => e.stopPropagation()}>
@@ -346,7 +346,7 @@ export default function BuyerOrdersPage() {
                               href={whatsappUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-green-200 bg-green-50 px-2.5 text-xs font-medium text-green-700 transition-colors hover:bg-green-100"
+                              className="inline-flex h-10 sm:h-8 items-center justify-center gap-1.5 rounded-md border border-green-200 bg-green-50 px-3 sm:px-2.5 text-xs font-medium text-green-700 transition-colors hover:bg-green-100"
                             >
                               <MessageCircle className="h-3.5 w-3.5" />
                               WhatsApp
@@ -355,7 +355,7 @@ export default function BuyerOrdersPage() {
                           {callUrl && (
                             <a
                               href={callUrl}
-                              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-2.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100"
+                              className="inline-flex h-10 sm:h-8 items-center justify-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-3 sm:px-2.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100"
                             >
                               <Phone className="h-3.5 w-3.5" />
                               {lang === 'te' ? 'కాల్' : 'Call'}
@@ -421,7 +421,7 @@ export default function BuyerOrdersPage() {
 
       {/* Order Detail Dialog */}
       <Dialog open={!!selectedOrderId} onOpenChange={() => setSelectedOrderId(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{t('orderDetails')}</DialogTitle>
           </DialogHeader>
@@ -581,7 +581,7 @@ export default function BuyerOrdersPage() {
                     key={star}
                     type="button"
                     onClick={() => setReviewRating(star)}
-                    className="transition-colors hover:text-yellow-400"
+                    className="p-1.5 transition-colors hover:text-yellow-400"
                     aria-label={`${star} star`}
                   >
                     <Star

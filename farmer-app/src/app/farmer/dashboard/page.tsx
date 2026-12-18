@@ -385,7 +385,7 @@ function FairTransportEstimator({ lang }: { lang: 'en' | 'te' }) {
             {(Array.isArray(quotes) ? quotes : []).map((quote) => (
               <li
                 key={quote.vehicle.id}
-                className={`flex items-center justify-between rounded-lg border px-3 py-2 transition-colors ${
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 transition-colors ${
                   quote.vehicle.id === recommended.vehicle.id
                     ? "border-emerald-300 bg-emerald-50/70 ring-1 ring-inset ring-emerald-200"
                     : "border-slate-200 bg-white"
@@ -743,10 +743,10 @@ export default function FarmerDashboardPage() {
   const pageSummaryEnglish = "AP mandi rates, transport estimates, crop health scans, and regional voice weather alerts.";
 
   return (
-    <div className="mx-auto max-w-6xl space-y-10 px-4 py-8 sm:px-6 lg:px-8">
-      <header className="flex flex-wrap items-center justify-between gap-4">
+    <div className="mx-auto max-w-6xl space-y-6 sm:space-y-10 px-1 py-4 sm:px-6 sm:py-8 lg:px-8">
+      <header className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <Package className="h-7 w-7 text-emerald-600" />
             {lang === 'te' ? 'ఫ్రెష్‌ఫార్మ్ రైతు డాష్‌బోర్డ్' : 'FreshFarm Farmer Dashboard'}
             <button
@@ -803,8 +803,8 @@ export default function FarmerDashboardPage() {
 
       <FarmerSalesRevenue farmerId={authUser?.id} />
 
-      <div className="grid gap-8 lg:grid-cols-2">
-        <section className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 text-emerald-900 ring-1 ring-inset ring-emerald-200">
+      <div className="grid gap-4 sm:gap-8 lg:grid-cols-2">
+        <section className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 sm:p-5 text-emerald-900 ring-1 ring-inset ring-emerald-200">
           <div className="flex items-center gap-3">
             <DollarSign className="h-6 w-6 text-emerald-600" />
             <div>
@@ -821,7 +821,7 @@ export default function FarmerDashboardPage() {
           </div>
         </section>
 
-        <section className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 text-emerald-900 ring-1 ring-inset ring-emerald-200">
+        <section className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 sm:p-5 text-emerald-900 ring-1 ring-inset ring-emerald-200">
           <div className="flex items-center gap-3">
             <Truck className="h-6 w-6 text-emerald-600" />
             <div>
@@ -834,7 +834,7 @@ export default function FarmerDashboardPage() {
           </div>
         </section>
 
-        <section className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 text-emerald-900 ring-1 ring-inset ring-emerald-200">
+        <section className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 sm:p-5 text-emerald-900 ring-1 ring-inset ring-emerald-200">
           <div className="flex items-center gap-3">
             <Eye className="h-6 w-6 text-emerald-600" />
             <div>
@@ -847,7 +847,7 @@ export default function FarmerDashboardPage() {
           </div>
         </section>
 
-        <section className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 text-emerald-900 ring-1 ring-inset ring-emerald-200">
+        <section className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 sm:p-5 text-emerald-900 ring-1 ring-inset ring-emerald-200">
           <div className="flex items-center gap-3">
             <Volume2 className="h-6 w-6 text-emerald-600" />
             <div>

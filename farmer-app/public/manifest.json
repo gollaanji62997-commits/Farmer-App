@@ -1,26 +1,38 @@
 {
-  "name": "FreshFarm — Local Farmer Marketplace",
-  "short_name": "FreshFarm",
-  "description": "Farmers marketplace with Telugu/English support, local first persistence and Razorpay test payments.",
-  "start_url": "/farmer/dashboard",
+  "name": "Farmer App",
+  "short_name": "FarmerApp",
+  "description": "Local farmer marketplace with Telugu and English support.",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#f8fafc",
   "theme_color": "#15803d",
   "lang": "en",
-  "orientation": "portrait",
+  "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/icons/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/icons/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "maskable"
+      "purpose": "any"
     }
   ],
   "shortcuts": [
@@ -35,9 +47,9 @@
       "url": "/farmer/orders"
     },
     {
-      "name": "My Products",
-      "short_name": "Products",
-      "url": "/farmer/products"
+      "name": "Marketplace",
+      "short_name": "Marketplace",
+      "url": "/buyer/marketplace"
     }
   ]
 }

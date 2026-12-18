@@ -443,7 +443,7 @@ export default function FarmerOrdersPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold">{t('orderManagement')}</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold">{t('orderManagement')}</h1>
           <p className="text-muted-foreground">{t('manageAndFulfillOrders')}</p>
         </div>
         <Button
@@ -494,7 +494,7 @@ export default function FarmerOrdersPage() {
                       key={order?.id}
                       role="button"
                       tabIndex={0}
-                      className="cursor-pointer hover:shadow-md transition-shadow focus:outline-none focus:ring-2 focus:ring-green-500"
+                      className="cursor-pointer hover:shadow-md transition-shadow focus:outline-none focus:ring-2 focus:ring-green-500 active:scale-[0.99]"
                       onClick={() => setSelectedOrderId(order?.id ?? null)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
@@ -540,7 +540,7 @@ export default function FarmerOrdersPage() {
                             {t('cancel')}
                           </Button>
                         )}
-                        <div className={`mt-2 grid gap-1.5 ${canTrack ? 'grid-cols-4' : 'grid-cols-3'}`}>
+                        <div className={`mt-2 grid gap-1.5 ${canTrack ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-3'}`}>
                           <Button
                             type="button"
                             size="sm"
@@ -561,7 +561,7 @@ export default function FarmerOrdersPage() {
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
                             title={lang === 'te' ? 'వాట్సాప్ అప్‌డేట్' : 'Send WhatsApp Update'}
-                            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-1.5 h-9 text-[11px] font-medium hover:bg-accent hover:text-accent-foreground"
+                            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-2 sm:px-1.5 h-10 sm:h-9 text-xs sm:text-[11px] font-medium hover:bg-accent hover:text-accent-foreground"
                           >
                             <MessageCircle className="h-3.5 w-3.5 mr-1 shrink-0 text-green-600" />
                             <span className="truncate">WhatsApp</span>
@@ -570,7 +570,7 @@ export default function FarmerOrdersPage() {
                             href={`sms:?body=${message}`}
                             onClick={(e) => e.stopPropagation()}
                             title={lang === 'te' ? 'SMS అప్‌డేట్' : 'Send SMS Update'}
-                            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-1.5 h-9 text-[11px] font-medium hover:bg-accent hover:text-accent-foreground"
+                            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-2 sm:px-1.5 h-10 sm:h-9 text-xs sm:text-[11px] font-medium hover:bg-accent hover:text-accent-foreground"
                           >
                             <Smartphone className="h-3.5 w-3.5 mr-1 shrink-0 text-blue-600" />
                             <span className="truncate">SMS</span>
@@ -609,7 +609,7 @@ export default function FarmerOrdersPage() {
 
       {/* Order details dialog */}
       <Dialog open={!!selectedOrder} onOpenChange={(open) => !open && setSelectedOrderId(null)}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
           {selectedOrder && (() => {
             const action = getNextAction(selectedOrder.status, Boolean((selectedOrder as RemoteOrder).isRemote))
             const items = Array.isArray(selectedOrder.items) ? selectedOrder.items : []

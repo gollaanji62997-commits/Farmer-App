@@ -119,7 +119,15 @@ export default function FarmerLayout({
           }`}
         >
           {/* Logo & Branding */}
-          <div className="p-6 pb-4">
+          <div className="p-6 pb-4 relative">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              className="lg:hidden absolute top-4 right-4 p-2 rounded-lg hover:bg-white/10 text-white"
+              aria-label="Close menu"
+            >
+              <X className="h-5 w-5" />
+            </button>
             <div className="flex items-center gap-3">
               <div className="bg-white/10 backdrop-blur-sm p-2.5 rounded-xl border border-white/20">
                 <Sprout className="h-6 w-6 text-green-300" />
@@ -258,16 +266,16 @@ export default function FarmerLayout({
         <div className="flex-1 flex flex-col min-w-0">
           {/* Top Bar */}
           <header className="sticky top-0 z-30 bg-white/80 backdrop-blur-xl border-b border-gray-100">
-            <div className="flex items-center justify-between h-16 px-4 lg:px-8">
-              <div className="flex items-center gap-4">
+            <div className="flex items-center justify-between h-16 px-3 sm:px-4 lg:px-8 gap-2">
+              <div className="flex items-center gap-2 sm:gap-4 min-w-0">
                 <button
                   onClick={() => setSidebarOpen(!sidebarOpen)}
-                  className="lg:hidden p-2 rounded-xl hover:bg-gray-100 transition-colors"
+                  className="lg:hidden p-2 rounded-xl hover:bg-gray-100 transition-colors shrink-0"
                 >
                   {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
                 </button>
                 <div>
-                  <h1 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+                  <h1 className="text-base sm:text-lg font-bold text-gray-900 flex items-center gap-2">
                     {lang === 'te' ? 'మళ్లీ స్వాగతం' : 'Welcome back'}, {user.name.split(' ')[0]}! 🌱
                     <button
                       type="button"
@@ -297,7 +305,7 @@ export default function FarmerLayout({
                 <NotificationBell role="farmer" userId={user.id} href="/farmer/dashboard" />
 
                 {/* Profile Chip */}
-                <div className="flex items-center gap-3 pl-3 border-l border-gray-200">
+                <div className="hidden md:flex items-center gap-3 pl-3 border-l border-gray-200">
                   <Avatar className="h-9 w-9 border-2 border-farmer-200">
                     <AvatarFallback className="bg-farmer-100 text-farmer-700 font-bold text-sm">
                       {user.name.split(' ').map(n => n[0]).join('').substring(0, 2)}
@@ -322,7 +330,7 @@ export default function FarmerLayout({
           </header>
 
           {/* Main Content */}
-          <main className="flex-1 p-4 lg:p-8">
+          <main className="flex-1 min-w-0 p-3 sm:p-4 lg:p-8">
             {children}
           </main>
         </div>

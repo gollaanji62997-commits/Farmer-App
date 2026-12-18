@@ -155,7 +155,7 @@ export default function MarketplacePage() {
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">{t('marketplace')}</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">{t('marketplace')}</h1>
           <p className="text-muted-foreground">{t('discoverFreshProduce')}</p>
         </div>
         <Button variant="outline" size="sm" onClick={loadCrops} disabled={loading}>
@@ -165,7 +165,7 @@ export default function MarketplacePage() {
       </div>
 
       {/* Search and sort */}
-      <div className="flex flex-col lg:flex-row gap-4">
+      <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
           <Input
@@ -181,7 +181,7 @@ export default function MarketplacePage() {
         </div>
 
         <Select value={sortBy} onValueChange={setSortBy}>
-          <SelectTrigger className="w-full lg:w-56">
+          <SelectTrigger className="w-full sm:w-56">
             <SelectValue placeholder={t('sortBy')} />
           </SelectTrigger>
           <SelectContent>
@@ -193,7 +193,7 @@ export default function MarketplacePage() {
       </div>
 
       {/* Category filter pills */}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 sm:flex-wrap sm:overflow-visible sm:pb-0 sm:mx-0 sm:px-0">
         {CATEGORY_OPTIONS.map((cat) => {
           const active = selectedCategory === cat.value
           return (
@@ -202,7 +202,7 @@ export default function MarketplacePage() {
               type="button"
               onClick={() => setSelectedCategory(cat.value)}
               aria-pressed={active}
-              className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
+              className={`shrink-0 rounded-full px-4 py-2 sm:py-1.5 text-sm font-medium transition-colors ${
                 active
                   ? 'bg-farmer-600 text-white shadow-sm'
                   : 'bg-white text-gray-700 border border-gray-200 hover:bg-farmer-50 hover:border-farmer-300'
@@ -232,14 +232,14 @@ export default function MarketplacePage() {
 
       {/* Crop grid */}
       {!loading && !error && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-6">
           {filteredCrops.map((crop) => {
             const category = CATEGORY_OPTIONS.find((c) => c.value === crop.category_key)
             const categoryLabel = category ? (lang === 'te' ? category.te : category.en) : ''
             return (
               <Card key={String(crop.id)} className="group hover:shadow-lg transition-all duration-200">
                 <div
-                  className="aspect-square bg-gray-100 rounded-t-lg overflow-hidden relative flex items-center justify-center cursor-pointer"
+                  className="aspect-[4/3] sm:aspect-square bg-gray-100 rounded-t-lg overflow-hidden relative flex items-center justify-center cursor-pointer"
                   onClick={() => setSelectedCrop(crop)}
                 >
                   {crop.image_url ? (
@@ -265,7 +265,7 @@ export default function MarketplacePage() {
                     </Badge>
                   )}
                 </div>
-                <CardContent className="p-4">
+                <CardContent className="p-3 sm:p-4">
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <h3
                       className="font-semibold text-lg line-clamp-1 cursor-pointer hover:text-farmer-700"
@@ -295,9 +295,9 @@ export default function MarketplacePage() {
                     </span>
                   </div>
                 </CardContent>
-                <CardFooter className="p-4 pt-0 flex flex-col gap-2">
+                <CardFooter className="p-3 sm:p-4 pt-0 flex flex-col gap-2">
                   <Button
-                    className="w-full"
+                    className="w-full h-11 sm:h-10"
                     onClick={() => handleAddToCart(crop)}
                     disabled={Number(crop.quantity_kg) === 0}
                   >
@@ -313,14 +313,14 @@ export default function MarketplacePage() {
                           href={whatsapp}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-green-200 bg-green-50 px-2 text-xs font-medium text-green-700 transition-colors hover:bg-green-100"
+                          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-md border border-green-200 bg-green-50 px-2 text-xs font-medium text-green-700 transition-colors hover:bg-green-100"
                         >
                           <MessageCircle className="h-3.5 w-3.5" />
                           WhatsApp
                         </a>
                         <a
                           href={call}
-                          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-2 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100"
+                          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-2 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100"
                         >
                           <Phone className="h-3.5 w-3.5" />
                           {lang === 'te' ? 'కాల్' : 'Call'}
