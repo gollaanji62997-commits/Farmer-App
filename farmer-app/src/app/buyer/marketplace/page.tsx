@@ -1,217 +1,312 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect, useCallback } from 'react'
 import { useI18nStore } from '@/stores/i18n-store'
 import { useCartStore } from '@/stores/cart-store'
-import { useOrderStore, seedProducts } from '@/stores/app-data-store'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Search, Star, Leaf, Plus } from 'lucide-react'
+import { Search, Plus, Loader2, RefreshCw, Sprout } from 'lucide-react'
 import { Product, ProductCategory } from '@/types'
 import { formatCurrency } from '@/lib/utils'
-import Image from 'next/image'
+import { fetchMarketplaceCrops, type CropCategoryKey, type MarketplaceCrop } from '@/lib/crops'
+import { notify } from '@/lib/notify'
 
-const categories: { value: ProductCategory | 'ALL'; label: string }[] = [
-  { value: 'ALL', label: 'All Categories' },
-  { value: 'VEGETABLES', label: 'Vegetables' },
-  { value: 'FRUITS', label: 'Fruits' },
-  { value: 'DAIRY', label: 'Dairy & Eggs' },
-  { value: 'GRAINS', label: 'Grains & Bread' },
-  { value: 'HONEY', label: 'Honey & Preserves' },
-  { value: 'HERBS', label: 'Fresh Herbs' },
+const CATEGORY_OPTIONS: { value: 'all' | CropCategoryKey; en: string; te: string }[] = [
+  { value: 'all', en: 'All', te: 'అన్నీ' },
+  { value: 'vegetables', en: 'Vegetables', te: 'కూరగాయలు' },
+  { value: 'fruits', en: 'Fruits', te: 'పండ్లు' },
+  { value: 'grains', en: 'Grains', te: 'ధాన్యాలు' },
+  { value: 'spices', en: 'Spices', te: 'మసాలాలు' },
+  { value: 'others', en: 'Others', te: 'ఇతరాలు' },
 ]
+
+const CATEGORY_EMOJI: Record<CropCategoryKey, string> = {
+  vegetables: '🥬',
+  fruits: '🍎',
+  grains: '🌾',
+  spices: '🌶️',
+  others: '🧺',
+}
+
+function cropToProduct(crop: MarketplaceCrop): Product {
+  const created = crop.created_at ? new Date(crop.created_at) : new Date()
+  return {
+    id: String(crop.id),
+    name: crop.crop_name,
+    description: crop.category || '',
+    category: 'OTHER' as ProductCategory,
+    price: Number(crop.price_per_kg) || 0,
+    quantityStock: Number(crop.quantity_kg) || 0,
+    unit: 'kg',
+    images: [],
+    farmerId: crop.farmer_id || '',
+    farmer: {
+      id: crop.farmer_id || '',
+      email: '',
+      name: crop.farmer_display_name,
+      role: 'FARMER',
+      address: crop.village,
+      createdAt: created,
+      updatedAt: created,
+      isVerified: true,
+      rating: 0,
+      totalSales: 0,
+    },
+    isOrganic: false,
+    isAvailable: true,
+    rating: 0,
+    totalReviews: 0,
+    createdAt: created,
+    updatedAt: new Date(),
+  }
+}
 
 export default function MarketplacePage() {
   const t = useI18nStore((s) => s.t)
-  const { addItem, items } = useCartStore()
+  const lang = useI18nStore((s) => s.lang)
+  const { addItem } = useCartStore()
   const [searchQuery, setSearchQuery] = useState('')
-  const [selectedCategory, setSelectedCategory] = useState<ProductCategory | 'ALL'>('ALL')
-  const [priceRange, setPriceRange] = useState<string>('all')
-  const [sortBy, setSortBy] = useState<string>('rating')
+  const [selectedCategory, setSelectedCategory] = useState<'all' | CropCategoryKey>('all')
+  const [sortBy, setSortBy] = useState<string>('newest')
+  const [crops, setCrops] = useState<MarketplaceCrop[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
-  const products = useMemo(() => seedProducts, [])
+  const loadCrops = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const data = await fetchMarketplaceCrops()
+      setCrops(data)
+    } catch (err) {
+      console.error('Marketplace load error:', err)
+      setError(err instanceof Error ? err.message : 'Could not load crops')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
-  const filteredProducts = useMemo(() => {
-    let result = [...products]
+  useEffect(() => {
+    loadCrops()
+  }, [loadCrops])
 
-    if (searchQuery) {
-      result = (Array.isArray(result) ? result : []).filter(
-        (p) =>
-          p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          p.description.toLowerCase().includes(searchQuery.toLowerCase()),
+  const filteredCrops = useMemo(() => {
+    let result = [...crops]
+
+    const q = searchQuery.trim().toLowerCase()
+    if (q) {
+      result = result.filter(
+        (c) =>
+          c.crop_name.toLowerCase().includes(q) ||
+          c.village.toLowerCase().includes(q),
       )
     }
 
-    if (selectedCategory !== 'ALL') {
-      result = (Array.isArray(result) ? result : []).filter((p) => p.category === selectedCategory)
-    }
-
-    if (priceRange !== 'all') {
-      const [min, max] = priceRange.split('-').map(Number)
-      result = (Array.isArray(result) ? result : []).filter((p) => p.price >= min && p.price <= (max || Infinity))
+    if (selectedCategory !== 'all') {
+      result = result.filter((c) => c.category_key === selectedCategory)
     }
 
     switch (sortBy) {
       case 'price-low':
-        result.sort((a, b) => a.price - b.price)
+        result.sort((a, b) => Number(a.price_per_kg) - Number(b.price_per_kg))
         break
       case 'price-high':
-        result.sort((a, b) => b.price - a.price)
-        break
-      case 'rating':
-        result.sort((a, b) => b.rating - a.rating)
+        result.sort((a, b) => Number(b.price_per_kg) - Number(a.price_per_kg))
         break
       case 'newest':
-        result.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      default:
+        result.sort(
+          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+        )
         break
     }
 
     return result
-  }, [products, searchQuery, selectedCategory, priceRange, sortBy])
+  }, [crops, searchQuery, selectedCategory, sortBy])
 
-  const handleAddToCart = (product: Product) => {
-    addItem(product)
+  const handleAddToCart = (crop: MarketplaceCrop) => {
+    addItem(cropToProduct(crop))
+    notify(
+      lang === 'te' ? 'కార్టుకు చేర్చబడింది' : 'Added to cart',
+      lang === 'te' ? `${crop.crop_name} కార్టుకు చేర్చబడింది.` : `${crop.crop_name} was added to your cart.`,
+      'success',
+    )
   }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-gray-900">{t('marketplace')}</h1>
-        <p className="text-muted-foreground">{t('discoverFreshProduce')}</p>
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h1 className="text-3xl font-bold text-gray-900">{t('marketplace')}</h1>
+          <p className="text-muted-foreground">{t('discoverFreshProduce')}</p>
+        </div>
+        <Button variant="outline" size="sm" onClick={loadCrops} disabled={loading}>
+          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+          {lang === 'te' ? 'రిఫ్రెష్' : 'Refresh'}
+        </Button>
       </div>
 
-      {/* Filters */}
+      {/* Search and sort */}
       <div className="flex flex-col lg:flex-row gap-4">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
           <Input
-            placeholder={t('searchProducts')}
+            placeholder={
+              lang === 'te'
+                ? 'పంట లేదా గ్రామం శోధించండి...'
+                : 'Search crop or village...'
+            }
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="pl-10"
           />
         </div>
 
-        <Select
-          value={selectedCategory}
-          onValueChange={(v) => setSelectedCategory(v as ProductCategory | 'ALL')}
-        >
-          <SelectTrigger className="w-full lg:w-48">
-            <SelectValue placeholder={t('category')} />
-          </SelectTrigger>
-          <SelectContent>
-            {(Array.isArray(categories) ? categories : []).map((cat) => (
-              <SelectItem key={cat.value} value={cat.value}>
-                {cat.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <Select value={priceRange} onValueChange={setPriceRange}>
-          <SelectTrigger className="w-full lg:w-48">
-            <SelectValue placeholder={t('priceRange')} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">₹0 – ₹500+</SelectItem>
-            <SelectItem value="0-50">Under ₹50</SelectItem>
-            <SelectItem value="50-100">₹50 – ₹100</SelectItem>
-            <SelectItem value="100-200">₹100 – ₹200</SelectItem>
-            <SelectItem value="200-999">Over ₹200</SelectItem>
-          </SelectContent>
-        </Select>
-
         <Select value={sortBy} onValueChange={setSortBy}>
-          <SelectTrigger className="w-full lg:w-48">
+          <SelectTrigger className="w-full lg:w-56">
             <SelectValue placeholder={t('sortBy')} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="rating">{t('topRated')}</SelectItem>
+            <SelectItem value="newest">{t('newestFirst')}</SelectItem>
             <SelectItem value="price-low">{t('priceLowToHigh')}</SelectItem>
             <SelectItem value="price-high">{t('priceHighToLow')}</SelectItem>
-            <SelectItem value="newest">{t('newestFirst')}</SelectItem>
           </SelectContent>
         </Select>
       </div>
 
-      {/* Products Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-        {(Array.isArray(filteredProducts) ? filteredProducts : []).map((product) => (
-          <Card key={product.id} className="group hover:shadow-lg transition-all duration-200">
-            <div className="aspect-square bg-gray-100 rounded-t-lg overflow-hidden relative">
-              {product.images[0] ? (
-                <Image
-                  src={product.images[0]}
-                  alt={product.name}
-                  className="w-full h-full object-cover"
-                  width={400}
-                  height={400}
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-gray-400 text-4xl">
-                  🥬
-                </div>
-              )}
-              {product.isOrganic && (
-                <Badge className="absolute top-2 left-2 bg-green-100 text-green-800">
-                  <Leaf className="h-3 w-3 mr-1" />
-                  {t('organicBadge')}
-                </Badge>
-              )}
-              {product.quantityStock === 0 && (
-                <Badge className="absolute top-2 right-2 bg-red-100 text-red-800">
-                  {t('outOfStock')}
-                </Badge>
-              )}
-            </div>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <h3 className="font-semibold text-lg mb-1 line-clamp-1">{product.name}</h3>
-                <div className="flex items-center gap-1">
-                  <Star className="h-4 w-4 fill-yellow-400 text-yellow-400" />
-                  <span className="text-sm font-medium">{product.rating}</span>
-                </div>
-              </div>
-              <p className="text-sm text-muted-foreground mb-2 line-clamp-2">
-                {product.description}
-              </p>
-              {product.farmer && (
-                <p className="text-xs text-muted-foreground mb-2">
-                  {product.farmer.name} — {product.farmer.address}
-                </p>
-              )}
-              <div className="flex items-center justify-between mt-2">
-                <div>
-                  <span className="text-2xl font-bold text-farmer-600">
-                    {formatCurrency(product.price)}
-                  </span>
-                  <span className="text-sm text-muted-foreground">/{product.unit}</span>
-                </div>
-                <span className="text-xs text-muted-foreground">
-                  {t('stockCount')} {product.quantityStock} {product.unit}
-                </span>
-              </div>
-            </CardContent>
-            <CardFooter className="p-4 pt-0">
-              <Button
-                className="w-full"
-                onClick={() => handleAddToCart(product)}
-                disabled={product.quantityStock === 0}
-              >
-                <Plus className="h-4 w-4 mr-2" />
-                {t('addToCart')}
-              </Button>
-            </CardFooter>
-          </Card>
-        ))}
+      {/* Category filter pills */}
+      <div className="flex flex-wrap gap-2">
+        {CATEGORY_OPTIONS.map((cat) => {
+          const active = selectedCategory === cat.value
+          return (
+            <button
+              key={cat.value}
+              type="button"
+              onClick={() => setSelectedCategory(cat.value)}
+              aria-pressed={active}
+              className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
+                active
+                  ? 'bg-farmer-600 text-white shadow-sm'
+                  : 'bg-white text-gray-700 border border-gray-200 hover:bg-farmer-50 hover:border-farmer-300'
+              }`}
+            >
+              {lang === 'te' ? cat.te : cat.en}
+            </button>
+          )
+        })}
       </div>
 
-      {(Array.isArray(filteredProducts) ? filteredProducts.length : 0) === 0 && (
+      {loading && (
+        <div className="flex items-center justify-center py-12 gap-2 text-muted-foreground">
+          <Loader2 className="h-5 w-5 animate-spin" />
+          <span>{lang === 'te' ? 'పంటలు లోడ్ అవుతున్నాయి...' : 'Loading crops...'}</span>
+        </div>
+      )}
+
+      {!loading && error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 flex items-center justify-between gap-3 flex-wrap">
+          <span>{error}</span>
+          <Button variant="outline" size="sm" onClick={loadCrops}>
+            {lang === 'te' ? 'మళ్లీ ప్రయత్నించండి' : 'Try again'}
+          </Button>
+        </div>
+      )}
+
+      {/* Crop grid */}
+      {!loading && !error && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          {filteredCrops.map((crop) => {
+            const category = CATEGORY_OPTIONS.find((c) => c.value === crop.category_key)
+            const categoryLabel = category ? (lang === 'te' ? category.te : category.en) : ''
+            return (
+              <Card key={String(crop.id)} className="group hover:shadow-lg transition-all duration-200">
+                <div className="aspect-square bg-gray-100 rounded-t-lg overflow-hidden relative flex items-center justify-center">
+                  <span className="text-6xl" aria-hidden="true">
+                    {CATEGORY_EMOJI[crop.category_key]}
+                  </span>
+                  {categoryLabel && (
+                    <Badge className="absolute top-2 left-2 bg-green-100 text-green-800">
+                      {categoryLabel}
+                    </Badge>
+                  )}
+                  {Number(crop.quantity_kg) === 0 && (
+                    <Badge className="absolute top-2 right-2 bg-red-100 text-red-800">
+                      {t('outOfStock')}
+                    </Badge>
+                  )}
+                </div>
+                <CardContent className="p-4">
+                  <h3 className="font-semibold text-lg mb-1 line-clamp-1">{crop.crop_name}</h3>
+                  <p className="text-sm text-muted-foreground mb-2 line-clamp-2">
+                    {crop.farmer_display_name}
+                    {crop.village ? ` — ${crop.village}` : ''}
+                  </p>
+                  <div className="flex items-center justify-between mt-2">
+                    <div>
+                      <span className="text-2xl font-bold text-farmer-600">
+                        {formatCurrency(Number(crop.price_per_kg))}
+                      </span>
+                      <span className="text-sm text-muted-foreground">/kg</span>
+                    </div>
+                    <span className="text-xs text-muted-foreground">
+                      {t('stockCount')} {Number(crop.quantity_kg)} kg
+                    </span>
+                  </div>
+                </CardContent>
+                <CardFooter className="p-4 pt-0">
+                  <Button
+                    className="w-full"
+                    onClick={() => handleAddToCart(crop)}
+                    disabled={Number(crop.quantity_kg) === 0}
+                  >
+                    <Plus className="h-4 w-4 mr-2" />
+                    {t('addToCart')}
+                  </Button>
+                </CardFooter>
+              </Card>
+            )
+          })}
+        </div>
+      )}
+
+      {!loading && !error && filteredCrops.length === 0 && (
         <div className="text-center py-12">
-          <p className="text-muted-foreground">{t('noProductsMatching')}</p>
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-farmer-50 text-farmer-600">
+            <Sprout className="h-7 w-7" />
+          </div>
+          {crops.length === 0 ? (
+            <>
+              <p className="text-muted-foreground">
+                {lang === 'te'
+                  ? 'పంటలు ఇంకా జాబితాలో లేవు. రైతులు పంటలు జోడించాక ఇక్కడ కనిపిస్తాయి.'
+                  : 'No crops are listed yet. They will appear here once farmers add crops.'}
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-muted-foreground">{t('noProductsMatching')}</p>
+              <p className="text-sm text-muted-foreground mt-1">
+                {lang === 'te'
+                  ? 'శోధన పదం లేదా వర్గాన్ని మార్చి మళ్లీ ప్రయత్నించండి.'
+                  : 'Try a different search word or category.'}
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-4"
+                onClick={() => {
+                  setSearchQuery('')
+                  setSelectedCategory('all')
+                  setSortBy('newest')
+                }}
+              >
+                {lang === 'te' ? 'ఫిల్టర్లు క్లియర్ చేయండి' : 'Clear filters'}
+              </Button>
+            </>
+          )}
         </div>
       )}
     </div>

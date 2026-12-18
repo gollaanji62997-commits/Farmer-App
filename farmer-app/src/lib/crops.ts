@@ -3,6 +3,30 @@ import type { Crop, CropUpdate, NewCrop } from '@/types'
 
 type RawCrop = Record<string, unknown>
 
+export type CropCategoryKey = 'vegetables' | 'fruits' | 'grains' | 'spices' | 'others'
+
+export interface MarketplaceCrop extends Crop {
+  village: string
+  farmer_display_name: string
+  category_key: CropCategoryKey
+}
+
+export function inferCropCategory(name: string, explicit?: string | null): CropCategoryKey {
+  const explicitValue = String(explicit ?? '').toLowerCase()
+  if (explicitValue) {
+    if (/(vegetable|veg|కూరగాయ)/.test(explicitValue)) return 'vegetables'
+    if (/(fruit|పండు|పండ్ల)/.test(explicitValue)) return 'fruits'
+    if (/(grain|ధాన్య)/.test(explicitValue)) return 'grains'
+    if (/(spice|masala|మసాల)/.test(explicitValue)) return 'spices'
+  }
+  const value = String(name ?? '').toLowerCase()
+  if (/(tomato|టమాట|potato|బంగాళ|ఆలుగడ్డ|onion|ఉల్లి|brinjal|వంకాయ|okra|bhendi|బెండకాయ|spinach|పాలకూర|cabbage|carrot|క్యారెట్|beans|కాబేజీ|cucumber|దోసకాయ)/.test(value)) return 'vegetables'
+  if (/(apple|mango|మామిడి|banana|అరటి|fruit|పండు|custard|సీతాఫలం|grape|ద్రాక్ష|orange|lemon|నిమ్మ)/.test(value)) return 'fruits'
+  if (/(rice|బియ్యం|wheat|గోధుమ|paddy|వరి|grain|ధాన్య|maize|మొక్కజొన్న|millet|రాగి)/.test(value)) return 'grains'
+  if (/(chilli|chili|మిర్చి|మిరప|pepper|మిరియాలు|turmeric|పసుపు|cumin|జీలకర్ర|coriander|కొత్తిమీర|spice|masala|మసాల)/.test(value)) return 'spices'
+  return 'others'
+}
+
 export function normalizeCrop(row: RawCrop): Crop {
   return {
     id: row.id as string | number,
@@ -92,4 +116,58 @@ export async function deleteCrop(id: string | number): Promise<void> {
     console.error('crops delete error:', error)
     throw new Error(error.message || 'Could not delete the crop')
   }
+}
+
+export async function fetchMarketplaceCrops(): Promise<MarketplaceCrop[]> {
+  const { data, error } = await supabase
+    .from('crops')
+    .select('*')
+    .order('created_at', { ascending: false })
+
+  if (error) {
+    console.error('marketplace crops fetch error:', error)
+    throw new Error(error.message || 'Could not load crops')
+  }
+
+  const rows = (data ?? []) as RawCrop[]
+
+  const farmerIds = Array.from(
+    new Set(
+      rows
+        .map((row) => (typeof row.farmer_id === 'string' && row.farmer_id ? row.farmer_id : null))
+        .filter((id): id is string => Boolean(id)),
+    ),
+  )
+
+  const profiles = new Map<string, { full_name?: string; village?: string }>()
+  if (farmerIds.length > 0) {
+    const { data: profilesData, error: profilesError } = await supabase
+      .from('profiles')
+      .select('id, full_name, village')
+      .in('id', farmerIds)
+    if (profilesError) {
+      console.error('marketplace profiles join fetch error:', profilesError)
+    } else {
+      for (const profile of profilesData ?? []) {
+        profiles.set(String(profile.id), {
+          full_name: profile.full_name ?? undefined,
+          village: profile.village ?? undefined,
+        })
+      }
+    }
+  }
+
+  return rows
+    .filter((row) => row.is_active !== false)
+    .map((row) => {
+      const crop = normalizeCrop(row)
+      const profile = crop.farmer_id ? profiles.get(crop.farmer_id) : undefined
+      return {
+        ...crop,
+        farmer_display_name: profile?.full_name || crop.farmer_name || 'Farmer',
+        village: profile?.village || crop.location || '',
+        category_key: inferCropCategory(crop.crop_name, crop.category),
+      }
+    })
+    .filter((crop) => crop.crop_name.trim() !== '' && Number(crop.quantity_kg) > 0)
 }
