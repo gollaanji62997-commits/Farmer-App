@@ -4,13 +4,19 @@ import { User, UserRole } from '@/types'
 import { supabase } from '@/lib/supabase'
 import { resetCartOnLogout, switchCartUser } from '@/stores/cart-store'
 
+export interface RegisterResult {
+  success: boolean
+  error?: string
+  warning?: string
+}
+
 interface AuthStore {
   user: User | null
   isAuthenticated: boolean
   isLoading: boolean
   hydrated: boolean
   login: (email: string, password: string) => Promise<boolean>
-  register: (email: string, password: string, name: string, role: UserRole, phone?: string, village?: string) => Promise<boolean>
+  register: (email: string, password: string, name: string, role: UserRole, phone?: string, village?: string) => Promise<RegisterResult>
   logout: () => Promise<void>
   updateProfile: (updates: Partial<User>) => void
   initialize: () => Promise<void>
@@ -23,6 +29,32 @@ interface ProfileRow {
   phone?: string | null
   village?: string | null
   created_at?: string | null
+}
+
+async function saveProfile(payload: {
+  id: string
+  full_name: string
+  phone: string
+  village: string
+  role: string
+}): Promise<string | null> {
+  // Try the full profile first, then drop optional columns if the table
+  // does not have them. A profile error must not block registration.
+  const attempts: Array<Record<string, string>> = [
+    payload,
+    { id: payload.id, full_name: payload.full_name, role: payload.role },
+    { id: payload.id, full_name: payload.full_name },
+    { id: payload.id },
+  ]
+
+  let lastMessage = ''
+  for (const attempt of attempts) {
+    const { error } = await supabase.from('profiles').upsert([attempt])
+    if (!error) return null
+    lastMessage = error.message || String(error)
+    console.error('Profile upsert error:', error)
+  }
+  return lastMessage
 }
 
 async function fetchProfile(userId: string): Promise<ProfileRow | null> {
@@ -89,7 +121,7 @@ export const useAuthStore = create<AuthStore>()(
         }
       },
 
-      register: async (email: string, password: string, name: string, role: UserRole, phone?: string, village?: string) => {
+      register: async (email: string, password: string, name: string, role: UserRole, phone?: string, village?: string): Promise<RegisterResult> => {
         set({ isLoading: true })
         try {
           const { data, error } = await supabase.auth.signUp({
@@ -97,36 +129,39 @@ export const useAuthStore = create<AuthStore>()(
             password,
           })
 
-          if (error || !data.user) {
-            if (error) console.error('Supabase signup error:', error)
+          if (error) {
+            console.error('Supabase signup error:', error)
             set({ isLoading: false })
-            return false
+            return { success: false, error: error.message || String(error) }
+          }
+
+          if (!data.user) {
+            const message = 'Supabase signUp returned no user and no error.'
+            console.error(message)
+            set({ isLoading: false })
+            return { success: false, error: message }
           }
 
           // Self-registration is only for farmers and buyers. Admin roles are
           // assigned in the database.
           const dbRole = role === 'FARMER' ? 'farmer' : 'buyer'
 
-          const { error: profileError } = await supabase
-            .from('profiles')
-            .upsert([
-              {
-                id: data.user.id,
-                full_name: name,
-                phone: phone || '',
-                village: village || '',
-                role: dbRole,
-              },
-            ])
-
-          if (profileError) {
-            console.error('Profile upsert error:', profileError)
-          }
+          const profileError = await saveProfile({
+            id: data.user.id,
+            full_name: name,
+            phone: phone || '',
+            village: village || '',
+            role: dbRole,
+          })
 
           if (!data.session) {
             // Email confirmation is required before the user has a session.
             set({ isLoading: false })
-            return false
+            return {
+              success: false,
+              error: 'Check your email to confirm your account, then log in.',
+              warning: profileError || undefined,
+            }
           }
 
           const user: User = {
@@ -142,11 +177,12 @@ export const useAuthStore = create<AuthStore>()(
 
           set({ user, isAuthenticated: true, isLoading: false })
           switchCartUser(user.id)
-          return true
+          return { success: true, warning: profileError || undefined }
         } catch (err) {
           console.error('Register error:', err)
           set({ isLoading: false })
-          return false
+          const message = err instanceof Error ? err.message : String(err)
+          return { success: false, error: message }
         }
       },
 

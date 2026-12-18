@@ -33,6 +33,8 @@ function RegisterForm() {
   )
   const [agreedToTerms, setAgreedToTerms] = useState(false)
   const [error, setError] = useState('')
+  const [warning, setWarning] = useState('')
+  const [registeredRole, setRegisteredRole] = useState<UserRole | null>(null)
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false)
   const [isPending, startTransition] = useTransition()
 
@@ -57,6 +59,8 @@ function RegisterForm() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
+    setWarning('')
+    setRegisteredRole(null)
 
     if (!agreedToTerms) {
       setError(t('pleaseAgreeToTerms'))
@@ -74,15 +78,26 @@ function RegisterForm() {
     }
 
     startTransition(async () => {
-      const success = await register(email, password, name, selectedRole, phone, village)
-      if (success) {
+      const result = await register(email, password, name, selectedRole, phone, village)
+      if (result.success) {
+        if (result.warning) {
+          console.error('Profile save warning:', result.warning)
+          setWarning(result.warning)
+          setRegisteredRole(selectedRole)
+          return
+        }
         if (selectedRole === 'FARMER') {
           router.push('/farmer/dashboard')
         } else {
           router.push('/buyer/marketplace')
         }
       } else {
-        setError(t('emailAlreadyExistsOrRegistrationFailed'))
+        if (result.error) console.error('Registration error:', result.error)
+        setError(result.error || t('emailAlreadyExistsOrRegistrationFailed'))
+        if (result.warning) {
+          console.error('Profile save error:', result.warning)
+          setWarning(result.warning)
+        }
       }
     })
   }
@@ -115,8 +130,23 @@ function RegisterForm() {
           <CardContent className="pt-4">
             <form onSubmit={handleSubmit} className="space-y-4">
               {error && (
-                <div className="p-3 text-sm text-red-600 bg-red-50 rounded-xl border border-red-100">
+                <div className="p-3 text-sm text-red-600 bg-red-50 rounded-xl border border-red-100 whitespace-pre-wrap break-words">
                   {error}
+                </div>
+              )}
+              {warning && (
+                <div className="p-3 text-sm text-amber-700 bg-amber-50 rounded-xl border border-amber-200 whitespace-pre-wrap break-words">
+                  {warning}
+                  {registeredRole && (
+                    <div className="mt-2">
+                      <Link
+                        href={registeredRole === 'FARMER' ? '/farmer/dashboard' : '/buyer/marketplace'}
+                        className="font-semibold text-farmer-700 hover:underline"
+                      >
+                        Continue to dashboard
+                      </Link>
+                    </div>
+                  )}
                 </div>
               )}
 
