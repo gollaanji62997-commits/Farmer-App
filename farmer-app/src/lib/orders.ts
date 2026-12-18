@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { isValidUuid } from '@/lib/utils'
 import type { Address, Buyer, Order, OrderStatus, Product } from '@/types'
 
 export interface SupabaseOrderRow {
@@ -82,11 +83,28 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
   return (data ?? []) as SupabaseOrderRow[]
 }
 
+async function resolveUuidUserId(id: string | null | undefined): Promise<string | null> {
+  if (isValidUuid(id)) return id
+  if (id) {
+    console.warn('User id is not a valid UUID; trying Supabase Auth session instead:', id)
+  }
+  const { data, error } = await supabase.auth.getUser()
+  if (error) {
+    console.error('Auth getUser error:', error)
+    return null
+  }
+  const authId = data.user?.id
+  return isValidUuid(authId) ? authId : null
+}
+
 export async function fetchOrdersForFarmer(farmerId: string): Promise<RemoteOrder[]> {
+  const resolvedFarmerId = await resolveUuidUserId(farmerId)
+  if (!resolvedFarmerId) return []
+
   const { data, error } = await supabase
     .from('orders')
     .select('*')
-    .eq('farmer_id', farmerId)
+    .eq('farmer_id', resolvedFarmerId)
     .order('created_at', { ascending: false })
 
   if (error) {
@@ -218,10 +236,13 @@ export async function fetchOrdersForFarmer(farmerId: string): Promise<RemoteOrde
 }
 
 export async function fetchOrdersForBuyer(buyerId: string): Promise<RemoteOrder[]> {
+  const resolvedBuyerId = await resolveUuidUserId(buyerId)
+  if (!resolvedBuyerId) return []
+
   const { data, error } = await supabase
     .from('orders')
     .select('*')
-    .eq('buyer_id', buyerId)
+    .eq('buyer_id', resolvedBuyerId)
     .order('created_at', { ascending: false })
 
   if (error) {

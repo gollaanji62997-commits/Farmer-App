@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { isValidUuid } from '@/lib/utils'
 
 export interface NewReview {
   order_id: string | number
@@ -75,7 +76,7 @@ export async function fetchReviewStatsByCrop(
 
 export async function fetchFarmerReviewStats(farmerId: string): Promise<ReviewStats> {
   const empty: ReviewStats = { average: 0, count: 0 }
-  if (!farmerId) return empty
+  if (!isValidUuid(farmerId)) return empty
 
   const { data, error } = await supabase
     .from('reviews')

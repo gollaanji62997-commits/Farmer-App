@@ -33,6 +33,7 @@ import GovernmentSchemes from '@/components/farmer/GovernmentSchemes';
 import FarmCreditScore from '@/components/farmer/FarmCreditScore';
 import FarmerSalesRevenue from '@/components/farmer/FarmerSalesRevenue';
 import { fetchFarmerReviewStats } from '@/lib/reviews';
+import { isValidUuid } from '@/lib/utils';
 
 // ---------------------------------------------------------------------------
 // Static reference data (kept local so this file is fully self-contained)
@@ -698,8 +699,13 @@ export default function FarmerDashboardPage() {
         if (userError) {
           console.error("Supabase getUser error:", userError);
         }
-        const userId = userData.user?.id || authUser?.id;
+        const userId = isValidUuid(userData.user?.id)
+          ? userData.user.id
+          : isValidUuid(authUser?.id)
+            ? authUser!.id
+            : null;
         if (!userId) {
+          console.warn("User id is not a valid UUID; skipping profile fetch");
           if (active) setProfileLoading(false);
           return;
         }
