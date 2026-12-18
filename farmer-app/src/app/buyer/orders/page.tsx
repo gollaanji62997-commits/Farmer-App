@@ -4,7 +4,6 @@ import { Label } from '@/components/ui/label'
 import { useState, useMemo, useEffect, useCallback } from 'react'
 import { useI18nStore } from '@/stores/i18n-store'
 import { useAuthStore } from '@/stores/auth-store'
-import { useOrderStore } from '@/stores/app-data-store'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -37,8 +36,6 @@ export default function BuyerOrdersPage() {
   const t = useI18nStore((s) => s.t)
   const lang = useI18nStore((s) => s.lang)
   const user = useAuthStore((s) => s.user)
-  const localOrders = useOrderStore((s) => s.orders)
-  const updateLocalOrderStatus = useOrderStore((s) => s.updateOrderStatus)
   const [buyerOrders, setBuyerOrders] = useState<RemoteOrder[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -88,39 +85,7 @@ export default function BuyerOrdersPage() {
     }
   }, [user?.id, reloadKey])
 
-  // Local fallback orders (saved when the user has no Supabase UUID or the insert failed).
-  const localBuyerOrders = useMemo<RemoteOrder[]>(() => {
-    if (!user?.id) return []
-    return (Array.isArray(localOrders) ? localOrders : [])
-      .filter((o) => o.buyerId === user.id)
-      .map((o): RemoteOrder => {
-        const item = o.items?.[0]
-        const farmer = item?.product?.farmer
-        return {
-          ...o,
-          createdAt: new Date(o.createdAt),
-          updatedAt: new Date(o.updatedAt),
-          isRemote: true,
-          cropName: item?.product?.name || 'Crop',
-          cropImage: item?.product?.images?.[0] || '',
-          farmerName: farmer?.name,
-          farmerPhone: farmer?.phone,
-          deliveryAddressText: [
-            o.shippingAddress?.street,
-            o.shippingAddress?.city,
-            o.shippingAddress?.state,
-            o.shippingAddress?.zipCode,
-          ]
-            .filter(Boolean)
-            .join(', '),
-        }
-      })
-  }, [localOrders, user?.id])
-
-  const allOrders = useMemo(
-    () => [...localBuyerOrders, ...buyerOrders],
-    [localBuyerOrders, buyerOrders],
-  )
+  const allOrders = buyerOrders
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -170,17 +135,12 @@ export default function BuyerOrdersPage() {
       if (order.status !== 'PENDING' || cancellingId) return
       setCancellingId(order.id)
       try {
-        const isLocalOrder = localOrders.some((o) => o.id === order.id)
-        if (isLocalOrder) {
-          updateLocalOrderStatus(order.id, 'CANCELLED')
-        } else {
-          await updateOrderStatusInSupabase(order.id, 'CANCELLED')
-          setBuyerOrders((prev) =>
-            prev.map((o) =>
-              o.id === order.id ? { ...o, status: 'CANCELLED', updatedAt: new Date() } : o,
-            ),
-          )
-        }
+        await updateOrderStatusInSupabase(order.id, 'CANCELLED')
+        setBuyerOrders((prev) =>
+          prev.map((o) =>
+            o.id === order.id ? { ...o, status: 'CANCELLED', updatedAt: new Date() } : o,
+          ),
+        )
         notify(
           lang === 'te' ? 'ఆర్డర్ రద్దు చేయబడింది' : 'Order cancelled',
           lang === 'te'
@@ -199,7 +159,7 @@ export default function BuyerOrdersPage() {
         setCancellingId(null)
       }
     },
-    [lang, cancellingId, localOrders, updateLocalOrderStatus],
+    [lang, cancellingId],
   )
 
   const handleSubmitReview = useCallback(async () => {

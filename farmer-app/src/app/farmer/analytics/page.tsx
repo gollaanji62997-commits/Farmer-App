@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -8,7 +8,8 @@ import { DollarSign, TrendingUp, Package, Star, Volume2, Download, Printer } fro
 import { formatCurrency } from '@/lib/utils'
 import { useI18nStore } from '@/stores/i18n-store'
 import { useAuthStore } from '@/stores/auth-store'
-import { useOrderStore, seedFarmer } from '@/stores/app-data-store'
+import { fetchOrdersForFarmer, type RemoteOrder } from '@/lib/orders'
+import { fetchFarmerReviewStats } from '@/lib/reviews'
 import { useTeluguSpeech } from '@/hooks/useTeluguSpeech'
 import { notify } from '@/lib/notify'
 import { OrderStatus } from '@/types'
@@ -44,17 +45,36 @@ export default function FarmerAnalyticsPage() {
   const { lang } = useI18nStore()
   const { speakTelugu } = useTeluguSpeech()
   const { user } = useAuthStore()
-  const orders = useOrderStore((s) => s.orders)
+  const [orders, setOrders] = useState<RemoteOrder[]>([])
+  const [avgRating, setAvgRating] = useState(0)
 
-  const myOrders = useMemo(() => {
-    const safeOrders = Array.isArray(orders) ? orders : []
-    const farmerIds = new Set([seedFarmer.id, user?.id].filter(Boolean) as string[])
-    const matched = safeOrders.filter((o: any) => {
-      const items = Array.isArray(o?.items) ? o.items : []
-      return items.some((i: any) => farmerIds.has(i?.farmerId))
-    })
-    return matched.length > 0 ? matched : safeOrders
-  }, [orders, user?.id])
+  useEffect(() => {
+    let active = true
+    const load = async () => {
+      if (!user?.id) {
+        setOrders([])
+        setAvgRating(0)
+        return
+      }
+      try {
+        const [list, stats] = await Promise.all([
+          fetchOrdersForFarmer(user.id),
+          fetchFarmerReviewStats(user.id),
+        ])
+        if (!active) return
+        setOrders(list)
+        setAvgRating(stats.average)
+      } catch (err) {
+        console.error('Farmer analytics load error:', err)
+      }
+    }
+    load()
+    return () => {
+      active = false
+    }
+  }, [user?.id])
+
+  const myOrders = orders
 
   const metrics = useMemo(() => {
     const validOrders = myOrders.filter((o: any) => o?.status !== 'CANCELLED')
@@ -122,10 +142,8 @@ export default function FarmerAnalyticsPage() {
       .filter((s) => statusCounts[s] > 0)
       .map((s) => ({ name: s, value: statusCounts[s], color: STATUS_COLORS[s] }))
 
-    const avgRating = 4.8
-
     return { totalRevenue, totalOrders, avgOrder, statusCounts, topProducts, monthly, statusData, avgRating }
-  }, [myOrders, lang])
+  }, [myOrders, lang, avgRating])
 
   const statusLabels: Record<OrderStatus, string> = {
     PENDING: lang === 'te' ? 'కొత్త ఆర్డర్లు' : 'Pending',
@@ -166,7 +184,7 @@ export default function FarmerAnalyticsPage() {
   }
 
   const handlePrintReport = () => {
-    const farmerName = user?.name || seedFarmer.name
+    const farmerName = user?.name || 'Farmer'
     const statusRows = (Object.keys(metrics.statusCounts) as OrderStatus[])
       .map(
         (s) =>

@@ -45,7 +45,7 @@ export default function FarmerLayout({
 }) {
   const router = useRouter()
   const pathname = usePathname()
-  const { user, isAuthenticated, logout } = useAuthStore()
+  const { user, isAuthenticated, hydrated, logout, initialize } = useAuthStore()
   const { lang, setLang, t } = useI18nStore()
   const { speakTelugu } = useTeluguSpeech()
   const kyc = useFarmerSettingsStore((s) => s.kyc)
@@ -86,12 +86,17 @@ export default function FarmerLayout({
   )
 
   useEffect(() => {
-    if (!isAuthenticated) {
-      router.push('/login')
-    }
-  }, [isAuthenticated, router])
+    initialize()
+  }, [initialize])
 
-  if (!isAuthenticated || !user) {
+  useEffect(() => {
+    if (!hydrated) return
+    if (!isAuthenticated || user?.role !== 'FARMER') {
+      router.replace('/login')
+    }
+  }, [hydrated, isAuthenticated, user, router])
+
+  if (!hydrated || !isAuthenticated || !user || user.role !== 'FARMER') {
     return null
   }
 

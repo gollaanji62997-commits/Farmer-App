@@ -28,15 +28,20 @@ export default function BuyerLayout({
   children: React.ReactNode
 }) {
   const router = useRouter()
-  const { user, isAuthenticated, logout } = useAuthStore()
+  const { user, isAuthenticated, hydrated, logout, initialize } = useAuthStore()
   const { items } = useCartStore()
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
   useEffect(() => {
-    if (!isAuthenticated) {
-      router.push('/login')
+    initialize()
+  }, [initialize])
+
+  useEffect(() => {
+    if (!hydrated) return
+    if (!isAuthenticated || user?.role !== 'BUYER') {
+      router.replace('/login')
     }
-  }, [isAuthenticated, router])
+  }, [hydrated, isAuthenticated, user, router])
 
   useEffect(() => {
     switchCartUser(user?.id ?? null)
@@ -51,7 +56,7 @@ export default function BuyerLayout({
     return () => window.removeEventListener('keydown', onKey)
   }, [sidebarOpen])
 
-  if (!isAuthenticated || !user) {
+  if (!hydrated || !isAuthenticated || !user || user.role !== 'BUYER') {
     return null
   }
 

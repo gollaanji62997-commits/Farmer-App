@@ -24,15 +24,20 @@ export default function AdminLayout({
   children: React.ReactNode
 }) {
   const router = useRouter()
-  const { user, isAuthenticated, logout } = useAuthStore()
+  const { user, isAuthenticated, hydrated, logout, initialize } = useAuthStore()
 
   useEffect(() => {
-    if (!isAuthenticated || user?.role !== 'ADMIN') {
-      router.push('/login')
-    }
-  }, [isAuthenticated, user, router])
+    initialize()
+  }, [initialize])
 
-  if (!isAuthenticated || !user) return null
+  useEffect(() => {
+    if (!hydrated) return
+    if (!isAuthenticated || user?.role !== 'ADMIN') {
+      router.replace('/login')
+    }
+  }, [hydrated, isAuthenticated, user, router])
+
+  if (!hydrated || !isAuthenticated || !user || user.role !== 'ADMIN') return null
 
   const navigation = [
     { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },

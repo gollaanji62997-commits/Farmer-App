@@ -3,8 +3,6 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useCartStore } from '@/stores/cart-store'
-import { useAuthStore } from '@/stores/auth-store'
-import { useOrderStore } from '@/stores/app-data-store'
 import { useI18nStore } from '@/stores/i18n-store'
 import { supabase } from '@/lib/supabase'
 import { createOrders } from '@/lib/orders'
@@ -17,13 +15,10 @@ import { Separator } from '@/components/ui/separator'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { CheckCircle, CreditCard, Truck, MapPin } from 'lucide-react'
 import { formatCurrency, isValidUuid } from '@/lib/utils'
-import type { Buyer } from '@/types'
 
 export default function CheckoutPage() {
   const router = useRouter()
   const { items, getTotalAmount, clearCart } = useCartStore()
-  const { user } = useAuthStore()
-  const addLocalOrder = useOrderStore((s) => s.addOrder)
   const lang = useI18nStore((s) => s.lang)
   
   const [step, setStep] = useState(1)
@@ -50,22 +45,12 @@ export default function CheckoutPage() {
     if (isProcessing) return
     setIsProcessing(true)
     try {
-      let supabaseUserId: string | undefined
-      try {
-        const { data: authData, error: authError } = await supabase.auth.getUser()
-        if (authError) {
-          console.error('Auth getUser error:', authError)
-        }
-        supabaseUserId = authData.user?.id
-      } catch (err) {
-        console.error('Auth getUser error:', err)
+      const { data: authData, error: authError } = await supabase.auth.getUser()
+      if (authError) {
+        console.error('Auth getUser error:', authError)
       }
-
-      // Prefer the Supabase Auth session ID. Fall back to the app auth store
-      // so custom/demo logins still work without a Supabase session.
-      const buyerId = supabaseUserId || user?.id || null
-      const isAppLoggedIn = Boolean(user || supabaseUserId)
-      if (!buyerId || !isAppLoggedIn) {
+      const buyerId = authData.user?.id
+      if (!buyerId || !isValidUuid(buyerId)) {
         notify(
           lang === 'te' ? 'లాగిన్ అవసరం' : 'Login required',
           lang === 'te' ? 'ఆర్డర్ చేయడానికి దయచేసి లాగిన్ అవ్వండి.' : 'Please log in to place an order.',
@@ -78,76 +63,35 @@ export default function CheckoutPage() {
         .map((part) => part.trim())
         .filter(Boolean)
         .join(', ')
+      if (!deliveryAddress) {
+        notify(
+          lang === 'te' ? 'చిరునామా అవసరం' : 'Address required',
+          lang === 'te' ? 'దయచేసి డెలివరీ చిరునామా నింపండి.' : 'Please enter a delivery address.',
+          'warning',
+        )
+        setStep(1)
+        return
+      }
 
       const cartItems = Array.isArray(items) ? items : []
-
-      const saveLocalOrder = () => {
-        const buyer: Buyer = {
-          id: buyerId,
-          email: user?.email || '',
-          name: user?.name || 'Buyer',
-          role: 'BUYER',
-          avatar: user?.avatar,
-          phone: user?.phone,
-          address: user?.address,
-          createdAt: user?.createdAt ? new Date(user.createdAt) : new Date(),
-          updatedAt: new Date(),
-          shippingAddresses: [],
-          wishlist: [],
+      const rows = cartItems.map((item) => {
+        const rawCropId = item.product.id
+        const rawFarmerId = item.farmerId || item.product.farmerId
+        if (!isValidUuid(rawCropId) || !isValidUuid(rawFarmerId)) {
+          throw new Error('This product is missing a valid Supabase ID. Refresh the marketplace and add it to the cart again.')
         }
-        addLocalOrder({
-          buyerId: buyerId,
-          buyer,
-          items: cartItems.map((item) => ({
-            id: `${item.id}-${item.product.id}`,
-            productId: item.product.id,
-            product: item.product,
-            quantity: item.quantity,
-            price: item.product.price,
-            farmerId: item.farmerId || item.product.farmerId || '',
-          })),
-          status: 'PENDING',
-          totalAmount: total,
-          shippingAddress: {
-            id: `addr-${Date.now()}`,
-            label: 'Delivery',
-            street: deliveryAddress,
-            city: address.city.trim(),
-            state: address.state.trim(),
-            zipCode: address.zipCode.trim(),
-            country: 'India',
-            isDefault: true,
-          },
-        })
-      }
-
-      if (isValidUuid(buyerId)) {
-        const rows = cartItems.map((item) => {
-          const rawCropId = item.product.id
-          const rawFarmerId = item.farmerId || item.product.farmerId
-          return {
-            crop_id: isValidUuid(rawCropId) ? rawCropId : null,
-            buyer_id: buyerId,
-            farmer_id: isValidUuid(rawFarmerId) ? rawFarmerId : null,
-            quantity: item.quantity,
-            total_price: item.product.price * item.quantity,
-            status: 'pending' as const,
-            delivery_address: deliveryAddress,
-          }
-        })
-        try {
-          await createOrders(rows)
-        } catch (err) {
-          // Supabase insert failed (for example RLS without an active session).
-          // Keep the order in the local store so the buyer is not blocked.
-          console.error('Supabase order insert failed; saving locally:', err)
-          saveLocalOrder()
+        return {
+          crop_id: rawCropId,
+          buyer_id: buyerId,
+          farmer_id: rawFarmerId,
+          quantity: item.quantity,
+          total_price: item.product.price * item.quantity,
+          status: 'pending' as const,
+          delivery_address: deliveryAddress,
         }
-      } else {
-        // Local/demo user ID is not a UUID. Save the order in the local store.
-        saveLocalOrder()
-      }
+      })
 
+      await createOrders(rows)
       clearCart()
       router.push('/buyer/orders?success=true')
     } catch (err) {

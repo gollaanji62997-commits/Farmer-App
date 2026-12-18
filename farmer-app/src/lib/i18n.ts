@@ -15,7 +15,6 @@ export type I18nDict = {
   termsAndConditions: string
   privacyPolicy: string
   forgotPassword: string
-  quickDemoAccess: string
   welcomeBack: string
   signInToYourAccount: string
   createAccount: string
@@ -239,7 +238,6 @@ export const en: I18nDict = {
   termsAndConditions: 'Terms & Conditions',
   privacyPolicy: 'Privacy Policy',
   forgotPassword: 'Forgot Password?',
-  quickDemoAccess: 'Quick Demo Access',
   welcomeBack: 'Welcome Back',
   signInToYourAccount: 'Sign in to your account',
   createAccount: 'Create Account',
@@ -435,7 +433,6 @@ export const te: I18nDict = {
   termsAndConditions: 'షరతులు మరియు షరతులు',
   privacyPolicy: 'గోప్యతా విధానం',
   forgotPassword: 'సంకేత పదం మర్చిపోండా?',
-  quickDemoAccess: 'త్వరగతిగా డెమో యాక్సెస్',
   welcomeBack: 'మళ్లీ స్వాగతం',
   signInToYourAccount: 'మీ ఖాతాకు సైన్ ఇన్ చేసుకోండి',
   createAccount: 'ఖాతాను సృష్టించండి',

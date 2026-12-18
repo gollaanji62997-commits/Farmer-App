@@ -8,12 +8,6 @@ import { RefreshCw, Package, TrendingUp, Wifi, MapPin } from 'lucide-react'
 const MANDI_API_URL = 'https://api.data.gov.in/resource/9af80d2a-0d6f-42e5-a5c1-1f0b89d651a7?.format=json'
 const POLL_MS = 30 * 1000
 
-const FALLBACK_ROWS: { crop: string; price: string; region: string }[] = [
-  { crop: 'Tomato', price: '₹25', region: 'MVP Rythu Bazaar' },
-  { crop: 'Onion', price: '₹30', region: 'Anakapalle' },
-  { crop: 'Rice', price: '₹45', region: 'Gajuwaka' },
-]
-
 type MandiRow = { crop: string; price: string; market: string }
 
 type RawItem = Record<string, unknown>
@@ -58,7 +52,7 @@ function parseMandiResponse(data: unknown): MandiRow[] {
       : null) as unknown as unknown[] | null
 
   if (!arr || !(Array.isArray(arr) ? arr.length : 0)) {
-    return (Array.isArray(FALLBACK_ROWS) ? FALLBACK_ROWS : []).map((r) => ({ crop: r.crop, price: r.price, market: r.region }))
+    return []
   }
 
   return (Array.isArray(arr) ? arr : []).slice(0, 100).map((item, index) => {
@@ -133,11 +127,11 @@ export default function MandiMarketDashboard() {
       } else {
         setHttpError(
           showNetworkError
-            ? `Could not fetch live mandi data (${message}). Showing local fallback prices for Visakhapatnam markets.`
+            ? `Could not fetch live mandi data (${message}).`
             : `Could not fetch live mandi data (${message}).`,
         )
       }
-      setRows((Array.isArray(FALLBACK_ROWS) ? FALLBACK_ROWS : []).map((r) => ({ crop: r.crop, price: r.price, market: r.region })))
+      setRows([])
       setLastUpdated(formatNow({ hour: '2-digit', minute: '2-digit', second: '2-digit' }))
     } finally {
       if (mountedRef.current) {

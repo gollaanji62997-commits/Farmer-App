@@ -6,7 +6,6 @@ import { Badge } from '@/components/ui/badge'
 import { MapPin, Package, Store, Truck, Clock } from 'lucide-react'
 import { Order } from '@/types'
 import { useI18nStore } from '@/stores/i18n-store'
-import { seedFarmer } from '@/stores/app-data-store'
 
 interface OrderRouteMapProps {
   order: Order | null
@@ -68,7 +67,7 @@ export default function OrderRouteMap({ order, open, onOpenChange }: OrderRouteM
     const createdAt = toDate(order.createdAt, new Date())
     const estimated = toDate(order.estimatedDelivery, new Date(createdAt.getTime() + 2 * 24 * 60 * 60 * 1000))
     const deliveredAt = order.deliveredAt ? toDate(order.deliveredAt, estimated) : null
-    const originText = seedFarmer.address || 'Krishna District, Andhra Pradesh'
+    const originText = order.items?.[0]?.product?.farmer?.address || '—'
     const address = order.shippingAddress
     const destinationText = address
       ? `${address.street ? `${address.street}, ` : ''}${address.city || ''}${address.state ? `, ${address.state}` : ''}`

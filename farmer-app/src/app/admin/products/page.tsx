@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useI18nStore } from '@/stores/i18n-store'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -8,46 +8,69 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Search, Flag, CheckCircle, Eye } from 'lucide-react'
+import { Search, Eye, Loader2, RefreshCw } from 'lucide-react'
 import { formatCurrency, formatDate } from '@/lib/utils'
-import { seedProducts, seedFarmer } from '@/stores/app-data-store'
-import Image from 'next/image'
+import { fetchCrops } from '@/lib/crops'
+import type { Crop } from '@/types'
 
-// Admin product list mirrors the real seed products so the admin panel
-// reviews the same AP/Telugu crop data that buyers and farmers see.
 export default function AdminProductsPage() {
   const t = useI18nStore((s) => s.t)
+  const [crops, setCrops] = useState<Crop[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null)
 
-  const products = useMemo(() => {
-    // Derive a plain admin view from the real seed products.
-    return (Array.isArray(seedProducts) ? seedProducts : []).map((p) => ({
-      id: p.id,
-      name: p.name,
-      farmer: p.farmer?.name ?? seedFarmer.name,
-      price: p.price,
-      category: p.category,
-      status: 'approved' as const,
-      flagReason: null as string | null,
-      date: p.createdAt,
-      image: p.images[0] ?? null,
-    }))
-  }, [seedProducts, seedFarmer])
+  useEffect(() => {
+    let active = true
+    const load = async () => {
+      setLoading(true)
+      setLoadError(null)
+      try {
+        const list = await fetchCrops()
+        if (active) setCrops(list)
+      } catch (err) {
+        console.error('admin products load error:', err)
+        if (active) setLoadError(err instanceof Error ? err.message : 'Could not load crops')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    load()
+    return () => {
+      active = false
+    }
+  }, [reloadKey])
+
+  const products = useMemo(
+    () =>
+      crops.map((c) => ({
+        id: String(c.id),
+        name: c.crop_name,
+        farmer: c.farmer_name || 'Farmer',
+        price: Number(c.price_per_kg) || 0,
+        category: c.category || '—',
+        status: 'approved' as const,
+        date: c.created_at ? new Date(c.created_at) : new Date(),
+        image: c.image_url || null,
+        quantity: Number(c.quantity_kg) || 0,
+      })),
+    [crops],
+  )
 
   const filteredProducts = useMemo(() => {
-    return (Array.isArray(products) ? products : []).filter((p) => {
-      const matchesSearch =
-        p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.farmer.toLowerCase().includes(searchQuery.toLowerCase())
+    const q = searchQuery.trim().toLowerCase()
+    return products.filter((p) => {
+      const matchesSearch = !q || p.name.toLowerCase().includes(q) || p.farmer.toLowerCase().includes(q)
       const matchesStatus = statusFilter === 'all' || p.status === statusFilter
       return matchesSearch && matchesStatus
     })
   }, [products, searchQuery, statusFilter])
 
   const selectedProduct = useMemo(
-    () => (Array.isArray(products) ? products : []).find((p) => p.id === selectedProductId) ?? null,
+    () => products.find((p) => p.id === selectedProductId) ?? null,
     [products, selectedProductId],
   )
 
@@ -59,9 +82,15 @@ export default function AdminProductsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">{t('productManagement')}</h1>
-        <p className="text-muted-foreground">{t('reviewAndModerateProducts')}</p>
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h1 className="text-3xl font-bold">{t('productManagement')}</h1>
+          <p className="text-muted-foreground">{t('reviewAndModerateProducts')}</p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => setReloadKey((k) => k + 1)} disabled={loading}>
+          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+          Refresh
+        </Button>
       </div>
 
       <div className="flex gap-4">
@@ -87,43 +116,59 @@ export default function AdminProductsPage() {
         </Select>
       </div>
 
-      <div className="space-y-4">
-        {(Array.isArray(filteredProducts) ? filteredProducts : []).map((product) => (
-          <Card key={product.id} className={(product.status as string) === 'flagged' ? 'border-red-200 bg-red-50' : ''}>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden">
-                    {product.image ? (
-                      <Image src={product.image} alt={product.name} width={48} height={48} className="object-cover" />
-                    ) : (
-                      <span className="text-xl">📦</span>
-                    )}
+      {loading && (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Loading crops...
+        </div>
+      )}
+
+      {!loading && loadError && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {loadError}
+        </div>
+      )}
+
+      {!loading && !loadError && (
+        <div className="space-y-4">
+          {filteredProducts.map((product) => (
+            <Card key={product.id}>
+              <CardContent className="p-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-4">
+                    <div className="w-12 h-12 bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden">
+                      {product.image ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={product.image} alt={product.name} className="h-full w-full object-cover" />
+                      ) : (
+                        <span className="text-xl">📦</span>
+                      )}
+                    </div>
+                    <div>
+                      <h3 className="font-semibold">{product.name}</h3>
+                      <p className="text-sm text-muted-foreground">
+                        by {product.farmer} | {product.category} | {product.quantity} kg
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className="font-semibold">{product.name}</h3>
-                    <p className="text-sm text-muted-foreground">
-                      by {product.farmer} | {product.category}
-                    </p>
-                    {product.flagReason && (
-                      <p className="text-sm text-red-600">Reason: {product.flagReason}</p>
-                    )}
+                  <div className="flex items-center gap-4">
+                    <p className="font-bold">{formatCurrency(product.price)}</p>
+                    <Badge variant={statusBadgeVariant(product.status)}>{product.status}</Badge>
+                    <div className="flex gap-1">
+                      <Button variant="ghost" size="icon" onClick={() => setSelectedProductId(product.id)}>
+                        <Eye className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-4">
-                  <p className="font-bold">{formatCurrency(product.price)}</p>
-                  <Badge variant={statusBadgeVariant(product.status)}>{product.status}</Badge>
-                  <div className="flex gap-1">
-                    <Button variant="ghost" size="icon" onClick={() => setSelectedProductId(product.id)}>
-                      <Eye className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+              </CardContent>
+            </Card>
+          ))}
+          {filteredProducts.length === 0 && (
+            <p className="text-center text-muted-foreground py-8">{t('noData')}</p>
+          )}
+        </div>
+      )}
 
       <Dialog open={!!selectedProductId} onOpenChange={() => setSelectedProductId(null)}>
         <DialogContent>
@@ -134,7 +179,8 @@ export default function AdminProductsPage() {
             <div className="space-y-4">
               <div className="w-full h-48 bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden">
                 {selectedProduct.image ? (
-                  <Image src={selectedProduct.image} alt={selectedProduct.name} width={200} height={192} className="object-cover" />
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={selectedProduct.image} alt={selectedProduct.name} className="h-full w-full object-cover" />
                 ) : (
                   <span className="text-4xl">📦</span>
                 )}
@@ -142,24 +188,20 @@ export default function AdminProductsPage() {
               <h3 className="text-xl font-semibold">{selectedProduct.name}</h3>
               <div className="grid grid-cols-2 gap-2 text-sm">
                 <div>
-                  <span className="text-muted-foreground">{t('farmer')}:</span>{' '}
-                  {selectedProduct.farmer}
+                  <span className="text-muted-foreground">{t('farmer')}:</span> {selectedProduct.farmer}
                 </div>
                 <div>
-                  <span className="text-muted-foreground">{t('categoryLabel')}:</span>{' '}
-                  {selectedProduct.category}
+                  <span className="text-muted-foreground">{t('categoryLabel')}:</span> {selectedProduct.category}
                 </div>
                 <div>
-                  <span className="text-muted-foreground">{t('price')}:</span>{' '}
-                  {formatCurrency(selectedProduct.price)}
+                  <span className="text-muted-foreground">{t('price')}:</span> {formatCurrency(selectedProduct.price)}
                 </div>
                 <div>
                   <span className="text-muted-foreground">{t('status')}:</span>{' '}
                   <Badge variant={statusBadgeVariant(selectedProduct.status)}>{selectedProduct.status}</Badge>
                 </div>
                 <div>
-                  <span className="text-muted-foreground">{t('listed')}:</span>{' '}
-                  {formatDate(selectedProduct.date)}
+                  <span className="text-muted-foreground">{t('listed')}:</span> {formatDate(selectedProduct.date)}
                 </div>
               </div>
             </div>

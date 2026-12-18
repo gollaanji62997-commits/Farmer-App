@@ -1,42 +1,85 @@
 'use client'
 
-import { useState } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useEffect, useMemo, useState } from 'react'
+import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Search, Package, Eye, Download } from 'lucide-react'
+import { Search, Package, Loader2, RefreshCw } from 'lucide-react'
 import { formatCurrency, formatDate } from '@/lib/utils'
-
-const mockOrderHistory = [
-  { id: 'ORD-001', date: '2024-03-14', items: [{ name: 'Tomatoes', qty: 2 }], total: 15.47, status: 'DELIVERED', paymentMethod: 'ONLINE' },
-  { id: 'ORD-002', date: '2024-03-12', items: [{ name: 'Strawberries', qty: 1 }, { name: 'Eggs', qty: 1 }], total: 12.48, status: 'DELIVERED', paymentMethod: 'COD' },
-  { id: 'ORD-003', date: '2024-03-10', items: [{ name: 'Honey', qty: 1 }], total: 12.99, status: 'CANCELLED', paymentMethod: 'ONLINE' },
-  { id: 'ORD-004', date: '2024-03-08', items: [{ name: 'Spinach', qty: 3 }], total: 10.47, status: 'DELIVERED', paymentMethod: 'ONLINE' },
-]
+import { useAuthStore } from '@/stores/auth-store'
+import { fetchOrdersForBuyer, type RemoteOrder } from '@/lib/orders'
 
 export default function OrderHistoryPage() {
+  const user = useAuthStore((s) => s.user)
+  const [orders, setOrders] = useState<RemoteOrder[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
 
-  const filteredOrders = (Array.isArray(mockOrderHistory) ? mockOrderHistory : []).filter(order => {
-    const matchesSearch = order.id.toLowerCase().includes(searchQuery.toLowerCase())
-    const matchesStatus = statusFilter === 'all' || order.status === statusFilter
-    return matchesSearch && matchesStatus
-  })
+  useEffect(() => {
+    let active = true
+    const load = async () => {
+      if (!user?.id) {
+        setOrders([])
+        setLoading(false)
+        return
+      }
+      setLoading(true)
+      setError(null)
+      try {
+        const list = await fetchOrdersForBuyer(user.id)
+        if (active) setOrders(list)
+      } catch (err) {
+        console.error('Order history fetch error:', err)
+        if (active) setError(err instanceof Error ? err.message : 'Could not load orders')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    load()
+    return () => {
+      active = false
+    }
+  }, [user?.id, reloadKey])
+
+  const filteredOrders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return orders.filter((order) => {
+      const matchesSearch =
+        !q ||
+        order.id.toLowerCase().includes(q) ||
+        (order.cropName ?? '').toLowerCase().includes(q)
+      const matchesStatus = statusFilter === 'all' || order.status === statusFilter
+      return matchesSearch && matchesStatus
+    })
+  }, [orders, searchQuery, statusFilter])
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">Order History</h1>
-        <p className="text-muted-foreground">View your past orders</p>
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h1 className="text-3xl font-bold">Order History</h1>
+          <p className="text-muted-foreground">View your past orders</p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => setReloadKey((k) => k + 1)} disabled={loading}>
+          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+          Refresh
+        </Button>
       </div>
 
       <div className="flex gap-4">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-          <Input placeholder="Search orders..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="pl-10" />
+          <Input
+            placeholder="Search orders..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-10"
+          />
         </div>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
           <SelectTrigger className="w-48">
@@ -50,44 +93,61 @@ export default function OrderHistoryPage() {
         </Select>
       </div>
 
-      <div className="space-y-4">
-        {(Array.isArray(filteredOrders) ? filteredOrders : []).map(order => (
-          <Card key={order.id}>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 bg-gray-100 rounded-lg flex items-center justify-center">
-                    <Package className="h-6 w-6 text-gray-500" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold">{order.id}</span>
-                      <Badge variant={order.status === 'DELIVERED' ? 'success' : 'destructive'}>
-                        {order.status}
-                      </Badge>
-                    </div>
-                    <p className="text-sm text-muted-foreground">{formatDate(order.date)}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {order.items.map(i => i.name).join(', ')}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-4">
-                  <div className="text-right">
-                    <p className="font-bold text-lg">{formatCurrency(order.total)}</p>
-                    <p className="text-xs text-muted-foreground">{order.paymentMethod}</p>
-                  </div>
-                  <Button variant="ghost" size="icon">
-                    <Eye className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      {loading && (
+        <div className="flex items-center justify-center py-10 gap-2 text-muted-foreground">
+          <Loader2 className="h-5 w-5 animate-spin" />
+          Loading orders...
+        </div>
+      )}
 
-      {(Array.isArray(filteredOrders) ? filteredOrders.length : 0) === 0 && (
+      {!loading && error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      {!loading && !error && (
+        <div className="space-y-4">
+          {filteredOrders.map((order) => (
+            <Card key={order.id}>
+              <CardContent className="p-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-4">
+                    <div className="w-12 h-12 bg-gray-100 rounded-lg flex items-center justify-center">
+                      <Package className="h-6 w-6 text-gray-500" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold">{order.id}</span>
+                        <Badge
+                          variant={
+                            order.status === 'DELIVERED'
+                              ? 'success'
+                              : order.status === 'CANCELLED'
+                                ? 'destructive'
+                                : 'secondary'
+                          }
+                        >
+                          {order.status}
+                        </Badge>
+                      </div>
+                      <p className="text-sm text-muted-foreground">{formatDate(order.createdAt)}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {order.cropName || order.items.map((i) => i.product?.name).filter(Boolean).join(', ')}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-bold text-lg">{formatCurrency(order.totalAmount)}</p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {!loading && !error && filteredOrders.length === 0 && (
         <div className="text-center py-12">
           <p className="text-muted-foreground">No orders found</p>
         </div>

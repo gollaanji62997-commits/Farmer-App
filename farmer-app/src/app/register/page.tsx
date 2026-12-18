@@ -29,7 +29,7 @@ function RegisterForm() {
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [selectedRole, setSelectedRole] = useState<UserRole>(
-    (searchParams.get('role')?.toUpperCase() as UserRole) || 'BUYER'
+    searchParams.get('role')?.toUpperCase() === 'FARMER' ? 'FARMER' : 'BUYER'
   )
   const [agreedToTerms, setAgreedToTerms] = useState(false)
   const [error, setError] = useState('')
@@ -50,7 +50,6 @@ function RegisterForm() {
   const roleOptions = [
     { value: 'FARMER' as UserRole, label: 'Farmer', icon: '🧑‍🌾' },
     { value: 'BUYER' as UserRole, label: 'Buyer', icon: '🛒' },
-    { value: 'ADMIN' as UserRole, label: 'Admin', icon: '🛡️' },
   ]
 
   const selectedRoleOption = (Array.isArray(roleOptions) ? roleOptions : []).find(r => r.value === selectedRole)

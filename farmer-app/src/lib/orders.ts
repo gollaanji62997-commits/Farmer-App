@@ -15,9 +15,9 @@ export interface SupabaseOrderRow {
 }
 
 export interface NewOrderRow {
-  crop_id: string | number | null
+  crop_id: string
   buyer_id: string
-  farmer_id: string | number | null
+  farmer_id: string
   quantity: number
   total_price: number
   status: 'pending'
@@ -74,52 +74,43 @@ function addressToText(value: SupabaseOrderRow['delivery_address']): string {
   }
 }
 
-function toUuidOrNull(value: string | number | null | undefined): string | null {
-  if (value === null || value === undefined) return null
-  const text = String(value)
-  return isValidUuid(text) ? text : null
-}
-
+/**
+ * Insert real orders for the currently authenticated Supabase user.
+ * All IDs must be valid Supabase UUIDs.
+ */
 export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRow[]> {
   const { data: authData, error: authError } = await supabase.auth.getUser()
   if (authError) {
     console.error('Auth getUser error:', authError)
+    throw new Error('Could not verify your login session. Please log in again.')
   }
-  const authBuyerId = toUuidOrNull(authData.user?.id)
-
-  const payload = (Array.isArray(rows) ? rows : [])
-    .map((row) => {
-      const buyerId = authBuyerId ?? toUuidOrNull(row.buyer_id)
-      const cropId = toUuidOrNull(row.crop_id)
-      const farmerId = toUuidOrNull(row.farmer_id)
-      if (!cropId) {
-        console.warn('Skipping non-UUID crop_id in order payload:', row.crop_id)
-      }
-      if (!farmerId && row.farmer_id !== null && row.farmer_id !== undefined) {
-        console.warn('Non-UUID farmer_id set to null in order payload:', row.farmer_id)
-      }
-      return {
-        crop_id: cropId,
-        buyer_id: buyerId,
-        farmer_id: farmerId,
-        quantity: row.quantity,
-        total_price: row.total_price,
-        status: row.status,
-        delivery_address: row.delivery_address,
-      }
-    })
-    .filter((row): row is typeof row & { buyer_id: string } => {
-      if (!row.buyer_id) {
-        console.warn('Skipping order row without a valid UUID buyer_id')
-        return false
-      }
-      return true
-    })
-
-  if (payload.length === 0) {
-    console.warn('No valid order rows to insert; skipping Supabase insert')
-    return []
+  const buyerId = authData.user?.id
+  if (!buyerId || !isValidUuid(buyerId)) {
+    throw new Error('Please log in with a valid Supabase account to place an order.')
   }
+
+  const safeRows = Array.isArray(rows) ? rows : []
+  if (safeRows.length === 0) {
+    throw new Error('Your cart is empty.')
+  }
+
+  const payload = safeRows.map((row) => {
+    if (!isValidUuid(row.crop_id)) {
+      throw new Error('This product has an invalid ID. Refresh the marketplace and try again.')
+    }
+    if (!isValidUuid(row.farmer_id)) {
+      throw new Error('This product has no valid farmer ID.')
+    }
+    return {
+      crop_id: row.crop_id,
+      buyer_id: buyerId,
+      farmer_id: row.farmer_id,
+      quantity: row.quantity,
+      total_price: row.total_price,
+      status: row.status,
+      delivery_address: row.delivery_address,
+    }
+  })
 
   const { data, error } = await supabase.from('orders').insert(payload).select()
   if (error) {
@@ -129,87 +120,25 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
   return (data ?? []) as SupabaseOrderRow[]
 }
 
-async function resolveUuidUserId(id: string | null | undefined): Promise<string | null> {
-  if (isValidUuid(id)) return id
-  if (id) {
-    console.warn('User id is not a valid UUID; trying Supabase Auth session instead:', id)
-  }
-  const { data, error } = await supabase.auth.getUser()
-  if (error) {
-    console.error('Auth getUser error:', error)
-    return null
-  }
-  const authId = data.user?.id
-  return isValidUuid(authId) ? authId : null
-}
-
-export async function fetchOrdersForFarmer(farmerId: string): Promise<RemoteOrder[]> {
-  const resolvedFarmerId = await resolveUuidUserId(farmerId)
-  if (!resolvedFarmerId) return []
-
-  const { data, error } = await supabase
-    .from('orders')
-    .select('*')
-    .eq('farmer_id', resolvedFarmerId)
-    .order('created_at', { ascending: false })
-
-  if (error) {
-    console.error('orders fetch error:', error)
-    throw new Error(error.message || 'Could not load orders')
-  }
-
-  const rows = (data ?? []) as SupabaseOrderRow[]
-
-  const cropIds = Array.from(
-    new Set(rows.map((r) => r.crop_id).filter((id): id is string | number => id !== null && id !== undefined)),
-  )
-  const cropNames = new Map<string, string>()
-  if (cropIds.length > 0) {
-    const { data: cropsData, error: cropsError } = await supabase
-      .from('crops')
-      .select('id, crop_name')
-      .in('id', cropIds)
-    if (cropsError) {
-      console.error('crops join fetch error:', cropsError)
-    } else {
-      for (const crop of cropsData ?? []) {
-        cropNames.set(String(crop.id), String(crop.crop_name ?? ''))
-      }
-    }
-  }
-
-  const buyerIds = Array.from(
-    new Set(rows.map((r) => r.buyer_id).filter((id): id is string => typeof id === 'string' && id.length > 0)),
-  )
-  const buyers = new Map<string, { full_name?: string; phone?: string; village?: string }>()
-  if (buyerIds.length > 0) {
-    const { data: profilesData, error: profilesError } = await supabase
-      .from('profiles')
-      .select('id, full_name, phone, village')
-      .in('id', buyerIds)
-    if (profilesError) {
-      console.error('buyer profiles join fetch error:', profilesError)
-    } else {
-      for (const profile of profilesData ?? []) {
-        buyers.set(String(profile.id), {
-          full_name: profile.full_name ?? undefined,
-          phone: profile.phone ?? undefined,
-          village: profile.village ?? undefined,
-        })
-      }
-    }
-  }
-
+function mapOrderRows(
+  rows: SupabaseOrderRow[],
+  crops: Map<string, { name: string; image: string }>,
+  profiles: Map<string, { full_name?: string; phone?: string; village?: string }>,
+): RemoteOrder[] {
   return rows.map((row) => {
     const created = row.created_at ? new Date(row.created_at) : new Date()
     const cropId = row.crop_id === null || row.crop_id === undefined ? '' : String(row.crop_id)
-    const cropName = cropNames.get(cropId) || 'Crop'
+    const crop = crops.get(cropId)
+    const cropName = crop?.name || 'Crop'
+    const cropImage = crop?.image || ''
     const quantity = Number(row.quantity) || 0
     const totalPrice = Number(row.total_price) || 0
     const pricePerUnit = quantity > 0 ? totalPrice / quantity : totalPrice
-    const buyer = row.buyer_id ? buyers.get(String(row.buyer_id)) : undefined
-    const buyerName = buyer?.full_name || 'Buyer'
     const deliveryText = addressToText(row.delivery_address)
+    const buyerProfile = row.buyer_id ? profiles.get(String(row.buyer_id)) : undefined
+    const farmerProfile = row.farmer_id ? profiles.get(String(row.farmer_id)) : undefined
+    const buyerName = buyerProfile?.full_name || 'Buyer'
+    const farmerName = farmerProfile?.full_name || 'Farmer'
 
     const product = {
       id: cropId,
@@ -219,8 +148,21 @@ export async function fetchOrdersForFarmer(farmerId: string): Promise<RemoteOrde
       price: pricePerUnit,
       quantityStock: quantity,
       unit: 'kg',
-      images: [],
+      images: cropImage ? [cropImage] : [],
       farmerId: row.farmer_id ? String(row.farmer_id) : '',
+      farmer: {
+        id: row.farmer_id ? String(row.farmer_id) : '',
+        email: '',
+        name: farmerName,
+        role: 'FARMER',
+        phone: farmerProfile?.phone,
+        address: farmerProfile?.village,
+        createdAt: created,
+        updatedAt: created,
+        isVerified: true,
+        rating: 0,
+        totalSales: 0,
+      },
       isOrganic: false,
       isAvailable: true,
       rating: 0,
@@ -234,8 +176,8 @@ export async function fetchOrdersForFarmer(farmerId: string): Promise<RemoteOrde
       email: '',
       name: buyerName,
       role: 'BUYER',
-      phone: buyer?.phone,
-      address: buyer?.village,
+      phone: buyerProfile?.phone,
+      address: buyerProfile?.village,
       createdAt: created,
       updatedAt: created,
       shippingAddresses: [],
@@ -274,29 +216,18 @@ export async function fetchOrdersForFarmer(farmerId: string): Promise<RemoteOrde
       updatedAt: created,
       isRemote: true,
       cropName,
+      cropImage,
       buyerName,
-      buyerPhone: buyer?.phone,
+      buyerPhone: buyerProfile?.phone,
+      farmerName,
+      farmerPhone: farmerProfile?.phone,
       deliveryAddressText: deliveryText,
     }
   })
 }
 
-export async function fetchOrdersForBuyer(buyerId: string): Promise<RemoteOrder[]> {
-  const resolvedBuyerId = await resolveUuidUserId(buyerId)
-  if (!resolvedBuyerId) return []
-
-  const { data, error } = await supabase
-    .from('orders')
-    .select('*')
-    .eq('buyer_id', resolvedBuyerId)
-    .order('created_at', { ascending: false })
-
-  if (error) {
-    console.error('buyer orders fetch error:', error)
-    throw new Error(error.message || 'Could not load orders')
-  }
-
-  const rows = (data ?? []) as SupabaseOrderRow[]
+async function enrichRows(rows: SupabaseOrderRow[]): Promise<RemoteOrder[]> {
+  if (rows.length === 0) return []
 
   const cropIds = Array.from(
     new Set(rows.map((r) => r.crop_id).filter((id): id is string | number => id !== null && id !== undefined)),
@@ -308,7 +239,7 @@ export async function fetchOrdersForBuyer(buyerId: string): Promise<RemoteOrder[
       .select('*')
       .in('id', cropIds)
     if (cropsError) {
-      console.error('buyer crops join fetch error:', cropsError)
+      console.error('crops join fetch error:', cropsError)
     } else {
       for (const crop of cropsData ?? []) {
         const raw = crop as Record<string, unknown>
@@ -324,101 +255,93 @@ export async function fetchOrdersForBuyer(buyerId: string): Promise<RemoteOrder[
     }
   }
 
-  const farmerIds = Array.from(
+  const profileIds = Array.from(
     new Set(
       rows
-        .map((r) => (typeof r.farmer_id === 'string' && r.farmer_id ? r.farmer_id : null))
-        .filter((id): id is string => Boolean(id)),
+        .flatMap((r) => [r.buyer_id, r.farmer_id])
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
     ),
   )
-  const farmers = new Map<string, { full_name?: string; phone?: string }>()
-  if (farmerIds.length > 0) {
-    const { data: farmerProfiles, error: farmerProfilesError } = await supabase
+  const profiles = new Map<string, { full_name?: string; phone?: string; village?: string }>()
+  if (profileIds.length > 0) {
+    const { data: profilesData, error: profilesError } = await supabase
       .from('profiles')
-      .select('id, full_name, phone')
-      .in('id', farmerIds)
-    if (farmerProfilesError) {
-      console.error('buyer orders farmer join fetch error:', farmerProfilesError)
+      .select('id, full_name, phone, village')
+      .in('id', profileIds)
+    if (profilesError) {
+      console.error('profiles join fetch error:', profilesError)
     } else {
-      for (const profile of farmerProfiles ?? []) {
-        farmers.set(String(profile.id), {
+      for (const profile of profilesData ?? []) {
+        profiles.set(String(profile.id), {
           full_name: profile.full_name ?? undefined,
           phone: profile.phone ?? undefined,
+          village: profile.village ?? undefined,
         })
       }
     }
   }
 
-  return rows.map((row) => {
-    const created = row.created_at ? new Date(row.created_at) : new Date()
-    const cropId = row.crop_id === null || row.crop_id === undefined ? '' : String(row.crop_id)
-    const crop = crops.get(cropId)
-    const cropName = crop?.name || 'Crop'
-    const cropImage = crop?.image || ''
-    const farmer = row.farmer_id ? farmers.get(String(row.farmer_id)) : undefined
-    const quantity = Number(row.quantity) || 0
-    const totalPrice = Number(row.total_price) || 0
-    const pricePerUnit = quantity > 0 ? totalPrice / quantity : totalPrice
-    const deliveryText = addressToText(row.delivery_address)
+  return mapOrderRows(rows, crops, profiles)
+}
 
-    const product = {
-      id: cropId,
-      name: cropName,
-      description: '',
-      category: 'OTHER',
-      price: pricePerUnit,
-      quantityStock: quantity,
-      unit: 'kg',
-      images: cropImage ? [cropImage] : [],
-      farmerId: row.farmer_id ? String(row.farmer_id) : '',
-      isOrganic: false,
-      isAvailable: true,
-      rating: 0,
-      totalReviews: 0,
-      createdAt: created,
-      updatedAt: created,
-    } as Product
+export async function fetchOrdersForFarmer(farmerId: string): Promise<RemoteOrder[]> {
+  if (!isValidUuid(farmerId)) {
+    console.warn('fetchOrdersForFarmer skipped: invalid UUID', farmerId)
+    return []
+  }
 
-    const shippingAddress = {
-      id: `addr-${String(row.id)}`,
-      label: 'Delivery',
-      street: deliveryText,
-      city: '',
-      state: '',
-      zipCode: '',
-      country: '',
-      isDefault: true,
-    } as Address
+  const { data, error } = await supabase
+    .from('orders')
+    .select('*')
+    .eq('farmer_id', farmerId)
+    .order('created_at', { ascending: false })
 
-    return {
-      id: String(row.id),
-      buyerId: row.buyer_id ? String(row.buyer_id) : '',
-      items: [
-        {
-          id: `${String(row.id)}-${cropId}`,
-          productId: cropId,
-          product,
-          quantity,
-          price: pricePerUnit,
-          farmerId: row.farmer_id ? String(row.farmer_id) : '',
-        },
-      ],
-      status: toUiOrderStatus(row.status),
-      totalAmount: totalPrice,
-      shippingAddress,
-      createdAt: created,
-      updatedAt: created,
-      isRemote: true,
-      cropName,
-      cropImage,
-      farmerName: farmer?.full_name,
-      farmerPhone: farmer?.phone,
-      deliveryAddressText: deliveryText,
-    }
-  })
+  if (error) {
+    console.error('orders fetch error:', error)
+    throw new Error(error.message || 'Could not load orders')
+  }
+
+  return enrichRows((data ?? []) as SupabaseOrderRow[])
+}
+
+export async function fetchOrdersForBuyer(buyerId: string): Promise<RemoteOrder[]> {
+  if (!isValidUuid(buyerId)) {
+    console.warn('fetchOrdersForBuyer skipped: invalid UUID', buyerId)
+    return []
+  }
+
+  const { data, error } = await supabase
+    .from('orders')
+    .select('*')
+    .eq('buyer_id', buyerId)
+    .order('created_at', { ascending: false })
+
+  if (error) {
+    console.error('buyer orders fetch error:', error)
+    throw new Error(error.message || 'Could not load orders')
+  }
+
+  return enrichRows((data ?? []) as SupabaseOrderRow[])
+}
+
+export async function fetchAllOrders(): Promise<RemoteOrder[]> {
+  const { data, error } = await supabase
+    .from('orders')
+    .select('*')
+    .order('created_at', { ascending: false })
+
+  if (error) {
+    console.error('all orders fetch error:', error)
+    throw new Error(error.message || 'Could not load orders')
+  }
+
+  return enrichRows((data ?? []) as SupabaseOrderRow[])
 }
 
 export async function updateOrderStatusInSupabase(orderId: string, status: OrderStatus) {
+  if (!isValidUuid(orderId)) {
+    throw new Error('Invalid order ID.')
+  }
   const { data, error } = await supabase
     .from('orders')
     .update({ status: toDbOrderStatus(status) })

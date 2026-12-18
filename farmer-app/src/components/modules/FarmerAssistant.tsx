@@ -4,8 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bot, Mic, MicOff, Send, X, MessageSquare } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth-store'
 import { useI18nStore } from '@/stores/i18n-store'
-import { useOrderStore, seedFarmer, seedProducts } from '@/stores/app-data-store'
-import { Product } from '@/types'
+import { fetchOrdersForFarmer, type RemoteOrder } from '@/lib/orders'
+import { fetchMarketplaceCrops } from '@/lib/crops'
+import { Product, ProductCategory } from '@/types'
 import {
   answerFarmerQuestion,
   getScopedFarmerOrders,
@@ -51,29 +52,14 @@ interface SpeechRecognitionLike {
 
 type SpeechRecognitionConstructor = new () => SpeechRecognitionLike
 
-const PRODUCTS_STORAGE_KEY = 'farmer_products_v1'
-
-function loadProducts(): Product[] {
-  if (typeof window === 'undefined') return seedProducts
-  try {
-    const raw = window.localStorage.getItem(PRODUCTS_STORAGE_KEY)
-    if (!raw) return seedProducts
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed) || parsed.length === 0) return seedProducts
-    return parsed as Product[]
-  } catch {
-    return seedProducts
-  }
-}
-
 export default function FarmerAssistant() {
   const lang = useI18nStore((s) => s.lang)
   const user = useAuthStore((s) => s.user)
-  const orders = useOrderStore((s) => s.orders)
+  const [orders, setOrders] = useState<RemoteOrder[]>([])
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
   const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [products, setProducts] = useState<Product[]>(seedProducts)
+  const [products, setProducts] = useState<Product[]>([])
   const [listening, setListening] = useState(false)
   const [voiceError, setVoiceError] = useState<string | null>(null)
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
@@ -82,8 +68,50 @@ export default function FarmerAssistant() {
   const suggestions = lang === 'te' ? ASSISTANT_SUGGESTIONS_TE : ASSISTANT_SUGGESTIONS_EN
 
   useEffect(() => {
-    setProducts(loadProducts())
-  }, [])
+    let active = true
+    const load = async () => {
+      if (!user?.id) {
+        setOrders([])
+        setProducts([])
+        return
+      }
+      try {
+        const [orderList, crops] = await Promise.all([
+          fetchOrdersForFarmer(user.id),
+          fetchMarketplaceCrops(),
+        ])
+        if (!active) return
+        setOrders(orderList)
+        setProducts(
+          crops
+            .filter((c) => c.farmer_id === user.id)
+            .map((c) => ({
+              id: String(c.id),
+              name: c.crop_name,
+              description: c.category || '',
+              category: 'OTHER' as ProductCategory,
+              price: Number(c.price_per_kg) || 0,
+              quantityStock: Number(c.quantity_kg) || 0,
+              unit: 'kg',
+              images: c.image_url ? [c.image_url] : [],
+              farmerId: c.farmer_id || user.id,
+              isOrganic: false,
+              isAvailable: true,
+              rating: 0,
+              totalReviews: 0,
+              createdAt: new Date(c.created_at),
+              updatedAt: new Date(),
+            })),
+        )
+      } catch (err) {
+        console.error('Farmer assistant data load error:', err)
+      }
+    }
+    load()
+    return () => {
+      active = false
+    }
+  }, [user?.id])
 
   useEffect(() => {
     setMessages([
@@ -128,7 +156,7 @@ export default function FarmerAssistant() {
     (raw: string) => {
       const question = raw.trim()
       if (!question) return
-      const farmerIds = [seedFarmer.id, user?.id].filter(Boolean) as string[]
+      const farmerIds = user?.id ? [user.id] : []
       const scopedOrders = getScopedFarmerOrders(orders, farmerIds)
       const answer = answerFarmerQuestion(question, {
         orders: scopedOrders,

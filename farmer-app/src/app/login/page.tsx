@@ -10,8 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Sprout, Mail, Lock, Loader2, Eye, EyeOff } from 'lucide-react'
-import { seedFarmer as demoFarmer, seedBuyer as demoBuyer, seedBuyer2 as demoAdmin } from '@/stores/app-data-store'
-import { UserRole } from '@/types'
+
 
 export default function LoginPage() {
   const router = useRouter()
@@ -36,29 +35,6 @@ export default function LoginPage() {
         } else if (role === 'buyer') {
           router.push('/buyer/marketplace')
         } else if (role === 'admin') {
-          router.push('/admin/dashboard')
-        } else {
-          setError(t('invalidEmailOrPassword'))
-        }
-      } else {
-        setError(t('invalidEmailOrPassword'))
-      }
-    })
-  }
-
-  const handleDemoLogin = (demoEmail: string, role: UserRole) => {
-    startTransition(async () => {
-      setEmail(demoEmail)
-      setPassword(role === 'ADMIN' ? 'admin123' : 'demo123')
-      const success = await login(demoEmail, role === 'ADMIN' ? 'admin123' : 'demo123')
-      if (success) {
-        const u = useAuthStore.getState().user
-        const userRole = u?.role?.toLowerCase()
-        if (userRole === 'farmer') {
-          router.push('/farmer/dashboard')
-        } else if (userRole === 'buyer') {
-          router.push('/buyer/marketplace')
-        } else if (userRole === 'admin') {
           router.push('/admin/dashboard')
         } else {
           setError(t('invalidEmailOrPassword'))
@@ -193,47 +169,6 @@ export default function LoginPage() {
               {t('loginWithGoogle')}
             </Button>
 
-            {/* Demo Accounts */}
-            <div className="mt-6">
-              <div className="relative">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-gray-200" />
-                </div>
-                <div className="relative flex justify-center text-xs uppercase">
-                  <span className="bg-white px-3 text-gray-400 tracking-wider">{t('quickDemoAccess')}</span>
-                </div>
-              </div>
-
-              <div className="mt-4 grid grid-cols-1 gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleDemoLogin(demoFarmer.email, demoFarmer.role)}
-                  className="text-xs h-10 rounded-xl border-gray-200 hover:bg-farmer-50 hover:border-farmer-300 transition-all"
-                  disabled={isLoading || isPending}
-                >
-                  {demoFarmer.name} — {demoFarmer.role} ({demoFarmer.email})
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleDemoLogin(demoBuyer.email, demoBuyer.role)}
-                  className="text-xs h-10 rounded-xl border-gray-200 hover:bg-farmer-50 hover:border-farmer-300 transition-all"
-                  disabled={isLoading || isPending}
-                >
-                  {demoBuyer.name} — {demoBuyer.role} ({demoBuyer.email})
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleDemoLogin(demoAdmin.email, demoAdmin.role)}
-                  className="text-xs h-10 rounded-xl border-gray-200 hover:bg-farmer-50 hover:border-farmer-300 transition-all"
-                  disabled={isLoading || isPending}
-                >
-                  {demoAdmin.name} — {demoAdmin.role} ({demoAdmin.email})
-                </Button>
-              </div>
-            </div>
           </CardContent>
           <CardFooter className="justify-center pb-6">
             <p className="text-sm text-gray-500">

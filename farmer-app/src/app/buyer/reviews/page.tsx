@@ -1,95 +1,154 @@
 'use client'
 
-import { useState } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useEffect, useState } from 'react'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
-import { Label } from '@/components/ui/label'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { Star, MessageSquare, Plus } from 'lucide-react'
+import { Star, Loader2, RefreshCw } from 'lucide-react'
 import { formatDate } from '@/lib/utils'
+import { supabase } from '@/lib/supabase'
+import { useAuthStore } from '@/stores/auth-store'
 
-const mockReviews = [
-  { id: '1', productName: 'Organic Tomatoes', rating: 5, comment: 'Amazing quality! Fresh and flavorful.', date: '2024-03-10', qualityScore: 5, experienceScore: 5 },
-  { id: '2', productName: 'Fresh Strawberries', rating: 4, comment: 'Sweet and juicy, but a few were overripe.', date: '2024-03-08', qualityScore: 4, experienceScore: 4 },
-  { id: '3', productName: 'Farm Fresh Eggs', rating: 5, comment: 'Best eggs I have ever had!', date: '2024-03-05', qualityScore: 5, experienceScore: 5 },
-]
+interface ReviewRow {
+  id: string | number
+  crop_id: string | number | null
+  rating: number | null
+  comment: string | null
+  created_at: string | null
+  cropName?: string
+}
 
 export default function ReviewsPage() {
-  const [reviews, setReviews] = useState(mockReviews)
-  const [isDialogOpen, setIsDialogOpen] = useState(false)
-  const [newReview, setNewReview] = useState({ productName: '', rating: 5, comment: '', qualityScore: 5, experienceScore: 5 })
+  const user = useAuthStore((s) => s.user)
+  const [reviews, setReviews] = useState<ReviewRow[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
 
-  const handleSubmitReview = () => {
-    setReviews([{ id: Math.random().toString(), ...newReview, date: new Date().toISOString().split('T')[0] }, ...reviews])
-    setIsDialogOpen(false)
-    setNewReview({ productName: '', rating: 5, comment: '', qualityScore: 5, experienceScore: 5 })
-  }
+  useEffect(() => {
+    let active = true
+    const load = async () => {
+      if (!user?.id) {
+        setReviews([])
+        setLoading(false)
+        return
+      }
+      setLoading(true)
+      setError(null)
+      try {
+        const { data, error: fetchError } = await supabase
+          .from('reviews')
+          .select('*')
+          .eq('buyer_id', user.id)
+          .order('created_at', { ascending: false })
+
+        if (fetchError) {
+          console.error('reviews fetch error:', fetchError)
+          throw new Error(fetchError.message || 'Could not load reviews')
+        }
+
+        const rows = (data ?? []) as ReviewRow[]
+        const cropIds = Array.from(
+          new Set(rows.map((r) => r.crop_id).filter((id): id is string | number => id !== null && id !== undefined)),
+        )
+        const cropNames = new Map<string, string>()
+        if (cropIds.length > 0) {
+          const { data: cropsData, error: cropsError } = await supabase
+            .from('crops')
+            .select('*')
+            .in('id', cropIds)
+          if (cropsError) {
+            console.error('reviews crops join error:', cropsError)
+          } else {
+            for (const crop of cropsData ?? []) {
+              const raw = crop as Record<string, unknown>
+              cropNames.set(String(raw.id), String(raw.crop_name ?? raw.name ?? 'Crop'))
+            }
+          }
+        }
+
+        const mapped = rows.map((r) => ({
+          ...r,
+          cropName: r.crop_id ? cropNames.get(String(r.crop_id)) || 'Crop' : 'Crop',
+        }))
+        if (active) setReviews(mapped)
+      } catch (err) {
+        console.error('reviews load error:', err)
+        if (active) setError(err instanceof Error ? err.message : 'Could not load reviews')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    load()
+    return () => {
+      active = false
+    }
+  }, [user?.id, reloadKey])
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-3xl font-bold">My Reviews</h1>
           <p className="text-muted-foreground">Manage your product reviews</p>
         </div>
-        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogTrigger asChild>
-            <Button><Plus className="h-4 w-4 mr-2" /> Write Review</Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Write a Review</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label>Product Name</Label>
-                <input className="w-full border rounded-md p-2" value={newReview.productName} onChange={e => setNewReview({...newReview, productName: e.target.value})} placeholder="Enter product name" />
-              </div>
-              <div className="space-y-2">
-                <Label>Rating</Label>
-                <div className="flex gap-1">
-                  {[1,2,3,4,5].map(star => (
-                    <button key={star} onClick={() => setNewReview({...newReview, rating: star})}>
-                      <Star className={`h-6 w-6 ${star <= newReview.rating ? 'fill-yellow-400 text-yellow-400' : 'text-gray-300'}`} />
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label>Review</Label>
-                <Textarea value={newReview.comment} onChange={e => setNewReview({...newReview, comment: e.target.value})} placeholder="Share your experience..." rows={4} />
-              </div>
-              <Button onClick={handleSubmitReview} className="w-full">Submit Review</Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+        <Button variant="outline" size="sm" onClick={() => setReloadKey((k) => k + 1)} disabled={loading}>
+          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+          Refresh
+        </Button>
       </div>
 
-      <div className="space-y-4">
-        {(Array.isArray(reviews) ? reviews : []).map(review => (
-          <Card key={review.id}>
-            <CardContent className="p-4">
-              <div className="flex items-start justify-between">
-                <div>
-                  <h3 className="font-semibold">{review.productName}</h3>
-                  <div className="flex items-center gap-1 my-1">
-                    {[1,2,3,4,5].map(star => (
-                      <Star key={star} className={`h-4 w-4 ${star <= review.rating ? 'fill-yellow-400 text-yellow-400' : 'text-gray-300'}`} />
-                    ))}
-                  </div>
-                  <p className="text-sm text-muted-foreground">{review.comment}</p>
-                  <div className="flex gap-4 mt-2 text-xs text-muted-foreground">
-                    <span>Quality: {review.qualityScore}/5</span>
-                    <span>Experience: {review.experienceScore}/5</span>
-                    <span>{formatDate(review.date)}</span>
+      {loading && (
+        <div className="flex items-center justify-center py-10 gap-2 text-muted-foreground">
+          <Loader2 className="h-5 w-5 animate-spin" />
+          Loading reviews...
+        </div>
+      )}
+
+      {!loading && error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      {!loading && !error && (
+        <div className="space-y-4">
+          {reviews.map((review) => (
+            <Card key={String(review.id)}>
+              <CardContent className="p-4">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <h3 className="font-semibold">{review.cropName}</h3>
+                    <div className="flex items-center gap-1 my-1">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <Star
+                          key={star}
+                          className={`h-4 w-4 ${
+                            star <= (Number(review.rating) || 0)
+                              ? 'fill-yellow-400 text-yellow-400'
+                              : 'text-gray-300'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    {review.comment && (
+                      <p className="text-sm text-muted-foreground">{review.comment}</p>
+                    )}
+                    {review.created_at && (
+                      <p className="mt-2 text-xs text-muted-foreground">{formatDate(new Date(review.created_at))}</p>
+                    )}
                   </div>
                 </div>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {!loading && !error && reviews.length === 0 && (
+        <div className="text-center py-12">
+          <p className="text-muted-foreground">No reviews yet.</p>
+        </div>
+      )}
     </div>
   )
 }

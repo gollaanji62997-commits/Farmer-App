@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/dialog'
 import { useAuthStore } from '@/stores/auth-store'
 import { useI18nStore } from '@/stores/i18n-store'
-import { useOrderStore, seedFarmer } from '@/stores/app-data-store'
+import { fetchOrdersForFarmer, type RemoteOrder } from '@/lib/orders'
 import { OrderStatus } from '@/types'
 import { useTeluguSpeech } from '@/hooks/useTeluguSpeech'
 import {
@@ -66,32 +66,6 @@ declare global {
   }
 }
 
-const STORAGE_KEY_TRANSACTIONS = 'farmer_payments_transactions_v1'
-
-function loadInitialTransactions(): Transaction[] {
-  if (typeof window === 'undefined') return []
-  try {
-    const stored = window.localStorage.getItem(STORAGE_KEY_TRANSACTIONS)
-    if (stored) {
-      const parsed = JSON.parse(stored) as (Omit<Transaction, 'date'> & { date: string })[]
-      if (!Array.isArray(parsed)) return []
-      return parsed.map((t) => ({ ...t, date: new Date(t.date) }))
-    }
-  } catch {
-    // ignore read errors
-  }
-  return []
-}
-
-function saveTransactions(transactions: Transaction[]): void {
-  if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(STORAGE_KEY_TRANSACTIONS, JSON.stringify(transactions))
-  } catch {
-    // ignore write errors
-  }
-}
-
 function csvCell(value: string | number): string {
   const text = String(value)
   if (/[",\n\r]/.test(text)) {
@@ -112,9 +86,9 @@ function formatTime(date: Date): string {
 export default function FarmerPaymentsPage() {
   const { user } = useAuthStore()
   const { lang, setLang } = useI18nStore()
-  const orders = useOrderStore((s) => s.orders)
+  const [orders, setOrders] = useState<RemoteOrder[]>([])
   const { speakTelugu } = useTeluguSpeech()
-  const [transactions, setTransactions] = useState<Transaction[]>(loadInitialTransactions)
+  const [transactions, setTransactions] = useState<Transaction[]>([])
   const [isWithdrawOpen, setIsWithdrawOpen] = useState(false)
   const [isDepositOpen, setIsDepositOpen] = useState(false)
   const [withdrawAmount, setWithdrawAmount] = useState('')
@@ -131,34 +105,39 @@ export default function FarmerPaymentsPage() {
   const mountedRef = useRef(false)
 
   useEffect(() => {
-    if (!mountedRef.current) {
-      mountedRef.current = true
-      return
+    let active = true
+    const load = async () => {
+      if (!user?.id) {
+        setOrders([])
+        return
+      }
+      try {
+        const list = await fetchOrdersForFarmer(user.id)
+        if (active) setOrders(list)
+      } catch (err) {
+        console.error('Farmer payments orders load error:', err)
+      }
     }
-    saveTransactions(transactions)
-  }, [transactions])
+    load()
+    return () => {
+      active = false
+    }
+  }, [user?.id])
 
   const walletBalance = transactions
     .filter((t) => t.status === 'COMPLETED')
     .reduce((acc, t) => (t.type === 'CREDIT' ? acc + t.amount : acc - t.amount), 0)
 
   const escrow = useMemo(() => {
-    const safeOrders = Array.isArray(orders) ? orders : []
-    const farmerIds = new Set([seedFarmer.id, user?.id].filter(Boolean) as string[])
-    const relevant = safeOrders.filter((o: any) => {
-      const items = Array.isArray(o?.items) ? o.items : []
-      return items.some((i: any) => farmerIds.has(i?.farmerId))
-    })
-    const scoped = relevant.length > 0 ? relevant : safeOrders
     const pendingStatuses: OrderStatus[] = ['PENDING', 'CONFIRMED', 'DISPATCHED']
-    const pendingEscrow = scoped
-      .filter((o: any) => pendingStatuses.includes(o?.status))
-      .reduce((sum: number, o: any) => sum + (Number(o?.totalAmount) || 0), 0)
-    const released = scoped
-      .filter((o: any) => o?.status === 'DELIVERED')
-      .reduce((sum: number, o: any) => sum + (Number(o?.totalAmount) || 0), 0)
+    const pendingEscrow = orders
+      .filter((o) => pendingStatuses.includes(o.status))
+      .reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0)
+    const released = orders
+      .filter((o) => o.status === 'DELIVERED')
+      .reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0)
     return { pendingEscrow, released }
-  }, [orders, user?.id])
+  }, [orders])
 
   const totalBalance = walletBalance + escrow.released
 

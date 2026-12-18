@@ -61,57 +61,6 @@ interface ExpertQuery {
   createdAt: Date
 }
 
-const mockAlerts: AdvisoryAlert[] = [
-  {
-    id: 'alert-1',
-    type: 'PEST',
-    severity: 'HIGH',
-    title: 'Aphid Infestation Warning',
-    description:
-      'High aphid activity detected in the Nashik region. Inspect your tomato and pepper crops immediately. Apply neem oil spray or introduce ladybugs as natural predators.',
-    date: new Date(),
-    actionRequired: 'Inspect crops within 24 hours',
-  },
-  {
-    id: 'alert-2',
-    type: 'WEATHER',
-    severity: 'MEDIUM',
-    title: 'Heavy Rain Expected Tomorrow',
-    description:
-      'Moderate to heavy rainfall (40-60mm) expected in your area tomorrow. Secure loose farming equipment and ensure proper drainage in fields to prevent waterlogging.',
-    date: new Date(Date.now() - 1000 * 60 * 60 * 2),
-    actionRequired: 'Prepare drainage channels',
-  },
-  {
-    id: 'alert-3',
-    type: 'SOIL',
-    severity: 'LOW',
-    title: 'Soil Moisture Advisory',
-    description:
-      'Soil moisture levels are optimal for root crops. Consider reducing irrigation frequency for the next 3 days to prevent root rot in potato fields.',
-    date: new Date(Date.now() - 1000 * 60 * 60 * 5),
-  },
-  {
-    id: 'alert-4',
-    type: 'PEST',
-    severity: 'MEDIUM',
-    title: 'Fungal Disease Alert',
-    description:
-      'Early blight symptoms reported in nearby farms. Apply copper-based fungicide preventively on your tomato plants. Remove any affected leaves immediately.',
-    date: new Date(Date.now() - 1000 * 60 * 60 * 8),
-    actionRequired: 'Apply fungicide within 48 hours',
-  },
-  {
-    id: 'alert-5',
-    type: 'MARKET',
-    severity: 'LOW',
-    title: 'Tomato Prices Rising',
-    description:
-      'Tomato wholesale prices have increased by 15% this week due to supply shortage. Consider holding inventory for better margins or increasing listings.',
-    date: new Date(Date.now() - 1000 * 60 * 60 * 12),
-  },
-]
-
 const weatherForecast = [
   { day: 'Today', icon: Sun, temp: '32°C', condition: 'Sunny', humidity: '45%' },
   { day: 'Tomorrow', icon: CloudRain, temp: '28°C', condition: 'Heavy Rain', humidity: '82%' },
@@ -148,27 +97,6 @@ const soilTips = [
     status: 'good',
     icon: Droplets,
     description: 'Well-drained soil. Ensure drainage channels are clear before rain events.',
-  },
-]
-
-const mockQueries: ExpertQuery[] = [
-  {
-    id: 'q-1',
-    question: 'How do I manage whiteflies on my cucumber plants organically?',
-    category: 'Pest Control',
-    status: 'ANSWERED',
-    answer:
-      'For organic whitefly control: 1) Use yellow sticky traps, 2) Spray neem oil solution (5ml/L), 3) Release Encarsia formosa wasps, 4) Plant marigolds as trap crops nearby.',
-    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 2),
-  },
-  {
-    id: 'q-2',
-    question: 'What is the best time to harvest onions for maximum shelf life?',
-    category: 'Harvesting',
-    status: 'ANSWERED',
-    answer:
-      'Harvest onions when 50-70% of tops have fallen over naturally. Cure them in a dry, well-ventilated area for 2-3 weeks before storage.',
-    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 5),
   },
 ]
 
@@ -216,8 +144,8 @@ export default function FarmerAdvisoryPage() {
   const { user } = useAuthStore()
   const { lang } = useI18nStore()
   const { speakTelugu } = useTeluguSpeech()
-  const [alerts] = useState<AdvisoryAlert[]>(mockAlerts)
-  const [queries, setQueries] = useState<ExpertQuery[]>(mockQueries)
+  const [alerts] = useState<AdvisoryAlert[]>([])
+  const [queries, setQueries] = useState<ExpertQuery[]>([])
   const [isAskOpen, setIsAskOpen] = useState(false)
   const [queryForm, setQueryForm] = useState({
     question: '',

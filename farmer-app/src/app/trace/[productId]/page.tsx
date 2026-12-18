@@ -18,12 +18,10 @@ import {
 } from 'lucide-react'
 import QrSvg from '@/components/common/QrSvg'
 import { useI18nStore } from '@/stores/i18n-store'
-import { seedProducts, seedFarmer } from '@/stores/app-data-store'
-import { Product } from '@/types'
-import { formatCurrency } from '@/lib/utils'
-
-const PRODUCTS_STORAGE_KEY = 'farmer_products_v1'
-const SETTINGS_STORAGE_KEY = 'farmer-settings-storage'
+import { useFarmerSettingsStore } from '@/stores/farmer-settings-store'
+import { supabase } from '@/lib/supabase'
+import { Product, ProductCategory } from '@/types'
+import { formatCurrency, isValidUuid } from '@/lib/utils'
 
 const CATEGORY_LABELS: Record<string, { en: string; te: string }> = {
   VEGETABLES: { en: 'Vegetables', te: 'కూరగాయలు' },
@@ -36,34 +34,60 @@ const CATEGORY_LABELS: Record<string, { en: string; te: string }> = {
   OTHER: { en: 'Other', te: 'ఇతర' },
 }
 
-function loadLocalProduct(productId: string): Product | null {
-  if (typeof window !== 'undefined') {
-    try {
-      const raw = window.localStorage.getItem(PRODUCTS_STORAGE_KEY)
-      if (raw) {
-        const parsed = JSON.parse(raw)
-        if (Array.isArray(parsed)) {
-          const found = parsed.find((p: any) => p?.id === productId)
-          if (found) return found as Product
-        }
-      }
-    } catch {
-      // ignore storage errors and use seed products
-    }
+async function fetchProduct(productId: string): Promise<Product | null> {
+  if (!isValidUuid(productId)) return null
+  const { data: crop, error } = await supabase
+    .from('crops')
+    .select('*')
+    .eq('id', productId)
+    .maybeSingle()
+  if (error) {
+    console.error('trace crop fetch error:', error)
+    return null
   }
-  const seeded = seedProducts.find((p) => p.id === productId)
-  return seeded ?? null
-}
-
-function loadKycVerified(): boolean {
-  if (typeof window === 'undefined') return false
-  try {
-    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY)
-    if (!raw) return false
-    const parsed = JSON.parse(raw)
-    return Boolean(parsed?.state?.kyc?.verified)
-  } catch {
-    return false
+  if (!crop) return null
+  const row = crop as Record<string, unknown>
+  const created = row.created_at ? new Date(String(row.created_at)) : new Date()
+  let farmerProfile: { full_name?: string; village?: string; phone?: string } | null = null
+  if (typeof row.farmer_id === 'string' && isValidUuid(row.farmer_id)) {
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .select('full_name, village, phone')
+      .eq('id', row.farmer_id)
+      .maybeSingle()
+    if (profileError) console.error('trace farmer profile fetch error:', profileError)
+    farmerProfile = profile
+  }
+  return {
+    id: String(row.id),
+    name: String(row.crop_name ?? row.name ?? 'Crop'),
+    description: String(row.category ?? ''),
+    category: (String(row.category ?? 'OTHER').toUpperCase() as ProductCategory),
+    price: Number(row.price_per_kg ?? row.price ?? 0),
+    quantityStock: Number(row.quantity_kg ?? row.quantity ?? 0),
+    unit: 'kg',
+    images: row.image_url ? [String(row.image_url)] : [],
+    farmerId: typeof row.farmer_id === 'string' ? row.farmer_id : '',
+    farmer: {
+      id: typeof row.farmer_id === 'string' ? row.farmer_id : '',
+      email: '',
+      name: farmerProfile?.full_name || String(row.farmer_name ?? 'Farmer'),
+      role: 'FARMER',
+      phone: farmerProfile?.phone,
+      address: String(row.location ?? farmerProfile?.village ?? ''),
+      createdAt: created,
+      updatedAt: created,
+      isVerified: true,
+      rating: 0,
+      totalSales: 0,
+      farmName: farmerProfile?.full_name || String(row.farmer_name ?? 'Farmer'),
+    },
+    isOrganic: false,
+    isAvailable: true,
+    rating: 0,
+    totalReviews: 0,
+    createdAt: created,
+    updatedAt: created,
   }
 }
 
@@ -72,15 +96,29 @@ export default function TraceProductPage() {
   const productId = typeof params?.productId === 'string' ? params.productId : ''
   const lang = useI18nStore((s) => s.lang)
   const setLang = useI18nStore((s) => s.setLang)
+  const kycVerified = useFarmerSettingsStore((s) => s.kyc.verified)
   const [product, setProduct] = useState<Product | null>(null)
-  const [kycVerified, setKycVerified] = useState(false)
   const [loading, setLoading] = useState(true)
   const [traceUrl, setTraceUrl] = useState('')
 
   useEffect(() => {
-    setProduct(productId ? loadLocalProduct(productId) : null)
-    setKycVerified(loadKycVerified())
-    setLoading(false)
+    let active = true
+    const load = async () => {
+      setLoading(true)
+      try {
+        const found = productId ? await fetchProduct(productId) : null
+        if (active) setProduct(found)
+      } catch (err) {
+        console.error('trace load error:', err)
+        if (active) setProduct(null)
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    load()
+    return () => {
+      active = false
+    }
   }, [productId])
 
   useEffect(() => {
@@ -134,8 +172,8 @@ export default function TraceProductPage() {
 
   const category = CATEGORY_LABELS[product.category] ?? CATEGORY_LABELS.OTHER
   const categoryText = lang === 'te' ? category.te : category.en
-  const farmName = product.farmer?.farmName || seedFarmer.farmName || 'FreshFarm'
-  const farmerName = product.farmer?.name || seedFarmer.name
+  const farmName = product.farmer?.farmName || product.farmer?.name || 'FreshFarm'
+  const farmerName = product.farmer?.name || 'Farmer'
 
   const journey = [
     {
@@ -262,7 +300,7 @@ export default function TraceProductPage() {
                   <MapPin className="h-3.5 w-3.5" /> {lang === 'te' ? 'ఫార్మ్ ప్రాంతం' : 'Farm Region'}
                 </p>
                 <p className="mt-1 font-semibold text-slate-800 break-words">
-                  {product.farmer?.address || seedFarmer.address || 'Andhra Pradesh, India'}
+                  {product.farmer?.address || '—'}
                 </p>
               </div>
             </div>

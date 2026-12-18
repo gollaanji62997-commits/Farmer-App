@@ -14,40 +14,7 @@ type LorryRow = {
   costPerQuintal: string
 }
 
-const SEED_LORRY_DATA: LorryRow[] = [
-  { id: 'L-1', route: 'Vizag → Anakapalle', capacityLeft: 5, capacityUnit: 'quintals', costPerQuintal: '₹500 per quintal' },
-  { id: 'L-2', route: 'Visakhapatnam → MVP Rythu Bazaar', capacityLeft: 12, capacityUnit: 'quintals', costPerQuintal: '₹480 per quintal' },
-  { id: 'L-3', route: 'Gajuwaka → Anakapalle', capacityLeft: 8, capacityUnit: 'quintals', costPerQuintal: '₹520 per quintal' },
-]
-
-const STORAGE_KEY = 'freshfarm_transport_requests'
 const JOIN_DEDUCTION = 5
-
-function cloneLorries(list: LorryRow[]): LorryRow[] {
-  return (Array.isArray(list) ? list : []).map((l) => ({ ...l }))
-}
-
-function loadLorries(): LorryRow[] {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY)
-    if (stored) {
-      const parsed = JSON.parse(stored) as unknown
-      if (Array.isArray(parsed)) {
-        const coerced = parsed as any[]
-        if ((Array.isArray(coerced) ? coerced.length : 0) && (Array.isArray(coerced) ? coerced : []).every((item) => item && typeof item === 'object' && 'id' in item)) {
-          return coerced as LorryRow[]
-        }
-      }
-    }
-  } catch {}
-  return cloneLorries(SEED_LORRY_DATA)
-}
-
-function saveLorries(list: LorryRow[]) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(cloneLorries(list)))
-  } catch {}
-}
 
 function formatCapacity(unit: string, value: number): string {
   return `${Math.max(0, value)} ${unit}`
@@ -83,10 +50,6 @@ export default function TransportPooling() {
   const [locationLoading, setLocationLoading] = useState(true)
 
   useEffect(() => {
-    setLorries(loadLorries())
-  }, [])
-
-  useEffect(() => {
     if (!navigator.geolocation) {
       setLocationError('Geolocation not supported by this browser.')
       setLocationLoading(false)
@@ -111,36 +74,8 @@ export default function TransportPooling() {
     return () => controller.abort()
   }, [])
 
-  useEffect(() => {
-    const handleStorage = (event: StorageEvent) => {
-      if (event.key !== STORAGE_KEY) return
-      if (event.newValue == null) {
-        setLorries(loadLorries())
-        return
-      }
-      try {
-        const parsed = JSON.parse(event.newValue) as unknown
-        if (!Array.isArray(parsed)) {
-          setLorries(loadLorries())
-          return
-        }
-        const coerced = parsed as any[]
-        if (!(Array.isArray(coerced) ? coerced.length : 0) || !(Array.isArray(coerced) ? coerced : []).every((item) => item && typeof item === 'object' && 'id' in item)) {
-          setLorries(loadLorries())
-          return
-        }
-        setLorries(coerced as LorryRow[])
-      } catch {
-        setLorries(loadLorries())
-      }
-    }
-    window.addEventListener('storage', handleStorage)
-    return () => window.removeEventListener('storage', handleStorage)
-  }, [])
-
   const persistLorries = (next: LorryRow[]) => {
     setLorries(next)
-    saveLorries(next)
   }
 
   const handleJoinPool = (lorry: LorryRow) => {
@@ -159,7 +94,7 @@ export default function TransportPooling() {
   }
 
   const handleReset = () => {
-    persistLorries(cloneLorries(SEED_LORRY_DATA))
+    persistLorries([])
     setJoinedLorryIds([])
   }
 
@@ -271,7 +206,6 @@ export default function TransportPooling() {
           <span className="inline-flex items-center gap-1">
             <Truck className="h-3 w-3" />
             {joinedCount === 1 ? `1 pool joined` : `${joinedCount} pools joined`}
-            {joinedCount > 0 ? ` · saved to ${STORAGE_KEY}` : '· shared via localStorage'}
           </span>
           <Button
             type="button"

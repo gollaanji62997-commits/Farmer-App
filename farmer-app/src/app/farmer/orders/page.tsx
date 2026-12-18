@@ -31,7 +31,6 @@ import {
 import { formatCurrency } from '@/lib/utils'
 import { buildTelUrl, buildWhatsAppUrl } from '@/lib/contact'
 import { Order, OrderStatus } from '@/types'
-import { useOrderStore, seedFarmer } from '@/stores/app-data-store'
 import { notify } from '@/lib/notify'
 import { supabase } from '@/lib/supabase'
 import {
@@ -44,29 +43,6 @@ import OrderRouteMap from '@/components/modules/OrderRouteMap'
 interface NextAction {
   label: string
   nextStatus: OrderStatus
-}
-
-const OTP_STORAGE_KEY = 'farmer_order_otps_v1'
-
-function loadOtps(): Record<string, string> {
-  if (typeof window === 'undefined') return {}
-  try {
-    const raw = window.localStorage.getItem(OTP_STORAGE_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
-  } catch {
-    return {}
-  }
-}
-
-function saveOtps(otps: Record<string, string>): void {
-  if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(OTP_STORAGE_KEY, JSON.stringify(otps))
-  } catch {
-    // ignore write errors
-  }
 }
 
 function escapeHtml(value: string): string {
@@ -82,13 +58,8 @@ export default function FarmerOrdersPage() {
   const t = useI18nStore((s) => s.t)
   const lang = useI18nStore((s) => s.lang)
   const { user } = useAuthStore()
-  const { orders, updateOrderStatus } = useOrderStore()
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
   const [mapOrderId, setMapOrderId] = useState<string | null>(null)
-  const [otpOrderId, setOtpOrderId] = useState<string | null>(null)
-  const [otpValues, setOtpValues] = useState<Record<string, string>>(() => loadOtps())
-  const [otpInput, setOtpInput] = useState('')
-  const [otpError, setOtpError] = useState<string | null>(null)
   const [remoteOrders, setRemoteOrders] = useState<RemoteOrder[]>([])
   const [remoteLoading, setRemoteLoading] = useState(true)
   const [remoteError, setRemoteError] = useState<string | null>(null)
@@ -130,30 +101,11 @@ export default function FarmerOrdersPage() {
     }
   }, [user?.id, reloadKey])
 
-  const localOrders = useMemo(() => {
-    const safeOrders = Array.isArray(orders) ? orders : []
-    const farmerIds = new Set([seedFarmer.id, user?.id].filter(Boolean) as string[])
-    const matched = safeOrders.filter((o: any) => {
-      const items = Array.isArray(o?.items) ? o.items : []
-      return items.some((i: any) => farmerIds.has(i?.farmerId))
-    })
-    return matched.length > 0 ? matched : safeOrders
-  }, [orders, user?.id])
-
-  const myOrders = useMemo<Order[]>(() => {
-    const remoteIds = new Set(remoteOrders.map((o) => o.id))
-    const localOnly = localOrders.filter((o: any) => !remoteIds.has(String(o?.id)))
-    return [...remoteOrders, ...localOnly]
-  }, [remoteOrders, localOrders])
+  const myOrders = useMemo<Order[]>(() => remoteOrders, [remoteOrders])
 
   const selectedOrder = useMemo(
     () => myOrders.find((o: any) => o?.id === selectedOrderId) ?? null,
     [myOrders, selectedOrderId],
-  )
-
-  const otpOrder = useMemo(
-    () => myOrders.find((o: any) => o?.id === otpOrderId) ?? null,
-    [myOrders, otpOrderId],
   )
 
   const mapOrder = useMemo(
@@ -180,39 +132,9 @@ export default function FarmerOrdersPage() {
     prevOrderCountRef.current = count
   }, [myOrders.length, lang])
 
-  const getOrCreateOtp = useCallback(
-    (orderId: string): string => {
-      const existing = otpValues[orderId]
-      if (existing) return existing
-      const code = String(Math.floor(1000 + Math.random() * 9000))
-      const next = { ...otpValues, [orderId]: code }
-      setOtpValues(next)
-      saveOtps(next)
-      return code
-    },
-    [otpValues],
-  )
-
-  const openOtpDialog = useCallback(
-    (orderId: string) => {
-      getOrCreateOtp(orderId)
-      setOtpInput('')
-      setOtpError(null)
-      setOtpOrderId(orderId)
-      setSelectedOrderId(null)
-    },
-    [getOrCreateOtp],
-  )
-
   const getNextAction = useCallback(
-    (status: OrderStatus, isRemote = false): NextAction | null => {
+    (status: OrderStatus): NextAction | null => {
       if (status === 'PENDING') return { label: t('confirm'), nextStatus: 'CONFIRMED' }
-      if (isRemote) {
-        if (status === 'CONFIRMED' || status === 'DISPATCHED') {
-          return { label: t('markAsDelivered'), nextStatus: 'DELIVERED' }
-        }
-        return null
-      }
       if (status === 'CONFIRMED') return { label: t('markAsShipped'), nextStatus: 'DISPATCHED' }
       if (status === 'DISPATCHED') return { label: t('markAsDelivered'), nextStatus: 'DELIVERED' }
       return null
@@ -240,59 +162,27 @@ export default function FarmerOrdersPage() {
 
   const handleAction = useCallback(
     async (order: Order, nextStatus: OrderStatus) => {
-      const isRemote = Boolean((order as RemoteOrder).isRemote)
-      if (isRemote) {
-        try {
-          await updateOrderStatusInSupabase(order.id, nextStatus)
-          setRemoteOrders((prev) =>
-            prev.map((o) => (o.id === order.id ? { ...o, status: nextStatus, updatedAt: new Date() } : o)),
-          )
-          notify(
-            lang === 'te' ? `ఆర్డర్ ${order.id} నవీకరించబడింది` : `Order ${order.id} updated`,
-            lang === 'te' ? `స్థితి: ${statusText(nextStatus)}` : `Status: ${statusText(nextStatus)}`,
-            'success',
-          )
-        } catch (err) {
-          console.error('Order status update error:', err)
-          notify(
-            lang === 'te' ? 'స్థితి నవీకరణ విఫలమైంది' : 'Could not update status',
-            err instanceof Error ? err.message : 'Could not update order status',
-            'error',
-          )
-        }
-        return
+      try {
+        await updateOrderStatusInSupabase(order.id, nextStatus)
+        setRemoteOrders((prev) =>
+          prev.map((o) => (o.id === order.id ? { ...o, status: nextStatus, updatedAt: new Date() } : o)),
+        )
+        notify(
+          lang === 'te' ? `ఆర్డర్ ${order.id} నవీకరించబడింది` : `Order ${order.id} updated`,
+          lang === 'te' ? `స్థితి: ${statusText(nextStatus)}` : `Status: ${statusText(nextStatus)}`,
+          'success',
+        )
+      } catch (err) {
+        console.error('Order status update error:', err)
+        notify(
+          lang === 'te' ? 'స్థితి నవీకరణ విఫలమైంది' : 'Could not update status',
+          err instanceof Error ? err.message : 'Could not update order status',
+          'error',
+        )
       }
-      if (nextStatus === 'DELIVERED') {
-        openOtpDialog(order.id)
-        return
-      }
-      updateOrderStatus(order.id, nextStatus)
-      notify(
-        lang === 'te' ? `ఆర్డర్ ${order.id} నవీకరించబడింది` : `Order ${order.id} updated`,
-        lang === 'te' ? `స్థితి: ${statusText(nextStatus)}` : `Status: ${statusText(nextStatus)}`,
-        'success',
-      )
     },
-    [openOtpDialog, updateOrderStatus, lang, statusText],
+    [lang, statusText],
   )
-
-  const handleVerifyOtp = useCallback(() => {
-    if (!otpOrder) return
-    const expected = otpValues[otpOrder.id] ?? getOrCreateOtp(otpOrder.id)
-    if (otpInput.trim() !== expected) {
-      setOtpError(lang === 'te' ? 'OTP సరిపోలలేదు. మళ్లీ ప్రయత్నించండి.' : 'OTP did not match. Please try again.')
-      return
-    }
-    updateOrderStatus(otpOrder.id, 'DELIVERED')
-    notify(
-      lang === 'te' ? `ఆర్డర్ ${otpOrder.id} డెలివరీ అయ్యింది` : `Order ${otpOrder.id} delivered`,
-      lang === 'te' ? 'డెలివరీ OTP ధృవీకరించబడింది.' : 'Delivery OTP verified successfully.',
-      'success',
-    )
-    setOtpOrderId(null)
-    setOtpInput('')
-    setOtpError(null)
-  }, [otpOrder, otpValues, otpInput, updateOrderStatus, lang, getOrCreateOtp])
 
   const getStatusLabel = useCallback(
     (status: OrderStatus): string => {
@@ -322,7 +212,7 @@ export default function FarmerOrdersPage() {
   const handlePrintInvoice = useCallback(
     (order: Order) => {
       const items = Array.isArray(order.items) ? order.items : []
-      const farmerName = user?.name || seedFarmer.name
+      const farmerName = user?.name || 'Farmer'
       const buyerName = order.buyer?.name || order.buyerId || '—'
       const address = order.shippingAddress
       const addressText = address
@@ -485,7 +375,7 @@ export default function FarmerOrdersPage() {
               <div className="space-y-2">
                 {columnOrders.map((order: any) => {
                   const itemCount = Array.isArray(order?.items) ? order.items.length : 0
-                  const action = getNextAction(order?.status, Boolean(order?.isRemote))
+                  const action = getNextAction(order?.status)
                   const message = encodeURIComponent(getShareMessage(order))
                   const canTrack = order?.status === 'DISPATCHED' || order?.status === 'DELIVERED'
                   const canCancel = order?.status === 'PENDING' || order?.status === 'CONFIRMED'
@@ -509,7 +399,7 @@ export default function FarmerOrdersPage() {
                           <span className="text-sm font-bold">{formatCurrency(order?.totalAmount ?? 0)}</span>
                         </div>
                         <p className="text-sm text-muted-foreground">{order?.buyer?.name ?? t('customer')}</p>
-                        {order?.isRemote && order?.cropName && (
+                        {order?.cropName && (
                           <p className="text-sm font-medium mt-1">{order.cropName}</p>
                         )}
                         <p className="text-xs text-muted-foreground mt-1">
@@ -611,7 +501,7 @@ export default function FarmerOrdersPage() {
       <Dialog open={!!selectedOrder} onOpenChange={(open) => !open && setSelectedOrderId(null)}>
         <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
           {selectedOrder && (() => {
-            const action = getNextAction(selectedOrder.status, Boolean((selectedOrder as RemoteOrder).isRemote))
+            const action = getNextAction(selectedOrder.status)
             const items = Array.isArray(selectedOrder.items) ? selectedOrder.items : []
             const address = selectedOrder.shippingAddress
             const message = encodeURIComponent(getShareMessage(selectedOrder))
@@ -743,9 +633,7 @@ export default function FarmerOrdersPage() {
                       <Button
                         onClick={async () => {
                           await handleAction(selectedOrder, action.nextStatus)
-                          if (action.nextStatus !== 'DELIVERED' || Boolean((selectedOrder as RemoteOrder).isRemote)) {
-                            setSelectedOrderId(null)
-                          }
+                          setSelectedOrderId(null)
                         }}
                       >
                         {action.label}
@@ -756,85 +644,6 @@ export default function FarmerOrdersPage() {
               </>
             )
           })()}
-        </DialogContent>
-      </Dialog>
-
-      {/* Delivery OTP dialog */}
-      <Dialog
-        open={!!otpOrder}
-        onOpenChange={(open) => {
-          if (!open) {
-            setOtpOrderId(null)
-            setOtpInput('')
-            setOtpError(null)
-          }
-        }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-green-600" />
-              {lang === 'te' ? 'డెలివరీ OTP ధృవీకరణ' : 'Delivery OTP Verification'}
-            </DialogTitle>
-            <DialogDescription>
-              {lang === 'te'
-                ? 'ఆర్డర్ డెలివరీ అయిందని నిర్ధారించడానికి 4 అంకెల OTP నమోదు చేయండి.'
-                : 'Enter the 4-digit OTP to confirm this order was delivered.'}
-            </DialogDescription>
-          </DialogHeader>
-          {otpOrder && (
-            <div className="space-y-4 mt-2">
-              <div className="rounded-xl border border-green-200 bg-green-50 p-4 text-center">
-                <p className="text-xs font-medium text-green-700 uppercase tracking-wide">
-                  {lang === 'te' ? 'టెస్ట్ OTP (డెమో కోసం చూపబడింది)' : 'Mock / Test OTP (shown for demo)'}
-                </p>
-                <p className="text-3xl font-bold tracking-[0.35em] text-green-800 mt-1">
-                  {otpValues[otpOrder.id] ?? '----'}
-                </p>
-                <p className="text-xs text-green-700 mt-1">
-                  {lang === 'te' ? `ఆర్డర్ ${otpOrder.id}` : `Order ${otpOrder.id}`}
-                </p>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="deliveryOtp">
-                  {lang === 'te' ? '4 అంకెల OTP' : '4-digit OTP'}
-                </Label>
-                <Input
-                  id="deliveryOtp"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={otpInput}
-                  onChange={(e) => {
-                    setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 4))
-                    setOtpError(null)
-                  }}
-                  placeholder="••••"
-                  className="text-center text-xl tracking-[0.5em]"
-                />
-                {otpError && <p className="text-sm text-red-600">{otpError}</p>}
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setOtpOrderId(null)
-                    setOtpInput('')
-                    setOtpError(null)
-                  }}
-                >
-                  {t('cancel')}
-                </Button>
-                <Button
-                  onClick={handleVerifyOtp}
-                  disabled={otpInput.length !== 4}
-                  className="bg-green-600 hover:bg-green-700 text-white"
-                >
-                  <CheckCircle className="h-4 w-4 mr-1" />
-                  {lang === 'te' ? 'OTP ధృవీకరించి డెలివరీ పూర్తి చేయండి' : 'Verify & Mark Delivered'}
-                </Button>
-              </div>
-            </div>
-          )}
         </DialogContent>
       </Dialog>
 

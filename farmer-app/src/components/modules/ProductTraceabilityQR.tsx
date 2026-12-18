@@ -15,7 +15,6 @@ import { Badge } from '@/components/ui/badge'
 import QrSvg from '@/components/common/QrSvg'
 import { useI18nStore } from '@/stores/i18n-store'
 import { useFarmerSettingsStore } from '@/stores/farmer-settings-store'
-import { seedFarmer } from '@/stores/app-data-store'
 import { Product } from '@/types'
 import { formatCurrency } from '@/lib/utils'
 import { encodeQr, qrToSvgMarkup } from '@/lib/qr'
@@ -68,7 +67,7 @@ export default function ProductTraceabilityQR({ product, open, onOpenChange }: P
 
   if (!product) return null
 
-  const farmName = product.farmer?.farmName || seedFarmer.farmName || 'FreshFarm'
+  const farmName = product.farmer?.farmName || product.farmer?.name || 'FreshFarm'
   const harvestDate = new Date(product.createdAt)
   const harvestText = isNaN(harvestDate.getTime())
     ? '—'

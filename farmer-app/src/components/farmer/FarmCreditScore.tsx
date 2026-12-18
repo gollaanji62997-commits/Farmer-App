@@ -14,28 +14,13 @@ import {
 } from 'lucide-react'
 import { useI18nStore } from '@/stores/i18n-store'
 import { useAuthStore } from '@/stores/auth-store'
-import { useOrderStore, seedFarmer, seedProducts } from '@/stores/app-data-store'
 import { useFarmerSettingsStore } from '@/stores/farmer-settings-store'
 import { getScopedFarmerOrders } from '@/lib/farmer-assistant'
-import type { Product } from '@/types'
+import { fetchOrdersForFarmer, type RemoteOrder } from '@/lib/orders'
+import { fetchCrops } from '@/lib/crops'
 
 type Lang = 'en' | 'te'
 type Tier = 'building' | 'fair' | 'good' | 'strong'
-
-const PRODUCTS_STORAGE_KEY = 'farmer_products_v1'
-
-function loadStoredProducts(): Product[] {
-  if (typeof window === 'undefined') return seedProducts
-  try {
-    const raw = window.localStorage.getItem(PRODUCTS_STORAGE_KEY)
-    if (!raw) return seedProducts
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed) || parsed.length === 0) return seedProducts
-    return parsed as Product[]
-  } catch {
-    return seedProducts
-  }
-}
 
 function formatRupees(value: number): string {
   return new Intl.NumberFormat('en-IN', {
@@ -96,32 +81,46 @@ export default function FarmCreditScore({ lang: langProp }: { lang?: Lang }) {
   const storeLang = useI18nStore((s) => s.lang)
   const lang: Lang = langProp ?? (storeLang === 'te' ? 'te' : 'en')
   const user = useAuthStore((s) => s.user)
-  const orders = useOrderStore((s) => s.orders)
   const kycVerified = useFarmerSettingsStore((s) => s.kyc.verified)
-  const [products, setProducts] = useState<Product[]>(seedProducts)
+  const [orders, setOrders] = useState<RemoteOrder[]>([])
+  const [activeListings, setActiveListings] = useState(0)
 
   useEffect(() => {
-    setProducts(loadStoredProducts())
-  }, [])
+    let active = true
+    const load = async () => {
+      if (!user?.id) {
+        setOrders([])
+        setActiveListings(0)
+        return
+      }
+      try {
+        const [orderList, crops] = await Promise.all([
+          fetchOrdersForFarmer(user.id),
+          fetchCrops(),
+        ])
+        if (!active) return
+        setOrders(orderList)
+        setActiveListings(crops.filter((c) => c.farmer_id === user.id).length)
+      } catch (err) {
+        console.error('Farm credit load error:', err)
+      }
+    }
+    load()
+    return () => {
+      active = false
+    }
+  }, [user?.id])
 
   const metrics = useMemo(() => {
-    const farmerIds = [seedFarmer.id, user?.id].filter(Boolean) as string[]
+    const farmerIds = user?.id ? [user.id] : []
     const scopedOrders = getScopedFarmerOrders(Array.isArray(orders) ? orders : [], farmerIds)
     const validOrders = scopedOrders.filter((o) => o.status !== 'CANCELLED')
     const deliveredOrders = validOrders.filter((o) => o.status === 'DELIVERED')
-    const activeListings = (Array.isArray(products) ? products : []).filter(
-      (p) => farmerIds.includes(p.farmerId) && p.isAvailable !== false
-    ).length
-
-    // Use sensible baseline values when the farmer has no orders yet.
-    const hasOrders = validOrders.length > 0
-    const completedCount = hasOrders ? deliveredOrders.length : 2
-    const totalRevenue = hasOrders
-      ? validOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0)
-      : 5000
+    const completedCount = deliveredOrders.length
+    const totalRevenue = validOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0)
 
     return { completedCount, totalRevenue, activeListings }
-  }, [orders, products, user?.id])
+  }, [orders, activeListings, user?.id])
 
   const score = useMemo(() => {
     const base = 400

@@ -14,9 +14,9 @@ import { Plus, Edit, Trash2, Search, Volume2, Mic, MicOff, TrendingUp, TrendingD
 import ProductTraceabilityQR from '@/components/modules/ProductTraceabilityQR'
 import { formatCurrency } from '@/lib/utils'
 import { Product, ProductCategory } from '@/types'
-import { seedFarmer, seedProducts } from '@/stores/app-data-store'
+import type { Crop } from '@/types'
 import { useAuthStore } from '@/stores/auth-store'
-import { createCrop } from '@/lib/crops'
+import { fetchCrops, createCrop, updateCrop, deleteCrop, uploadCropImage } from '@/lib/crops'
 import { notify } from '@/lib/notify'
 import Image from 'next/image'
 
@@ -62,8 +62,6 @@ interface SpeechRecognitionLike {
 }
 
 type SpeechRecognitionConstructor = new () => SpeechRecognitionLike
-
-const PRODUCTS_STORAGE_KEY = 'farmer_products_v1'
 
 const emptyForm: ProductForm = {
   name: '',
@@ -180,29 +178,36 @@ function parseSpokenProduct(raw: string): Partial<ProductForm> {
   return result
 }
 
-function loadStoredProducts(): Product[] | null {
-  if (typeof window === 'undefined') return null
-  try {
-    const raw = window.localStorage.getItem(PRODUCTS_STORAGE_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return null
-    return parsed.map((p: any) => ({
-      ...p,
-      createdAt: p?.createdAt ? new Date(p.createdAt) : new Date(),
-      updatedAt: p?.updatedAt ? new Date(p.updatedAt) : new Date(),
-    })) as Product[]
-  } catch {
-    return null
-  }
-}
-
-function saveStoredProducts(products: Product[]): void {
-  if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(products))
-  } catch {
-    // ignore write errors
+function cropToProduct(crop: Crop, farmerName: string, farmerId: string): Product {
+  const created = crop.created_at ? new Date(crop.created_at) : new Date()
+  return {
+    id: String(crop.id),
+    name: crop.crop_name,
+    description: crop.category || '',
+    category: (crop.category as ProductCategory) || 'OTHER',
+    price: Number(crop.price_per_kg) || 0,
+    quantityStock: Number(crop.quantity_kg) || 0,
+    unit: 'కిలోగ్రాము',
+    images: crop.image_url ? [crop.image_url] : [],
+    farmerId: crop.farmer_id || farmerId,
+    farmer: {
+      id: crop.farmer_id || farmerId,
+      email: '',
+      name: crop.farmer_name || farmerName,
+      role: 'FARMER',
+      address: crop.location,
+      createdAt: created,
+      updatedAt: created,
+      isVerified: true,
+      rating: 0,
+      totalSales: 0,
+    },
+    isOrganic: false,
+    isAvailable: true,
+    rating: 0,
+    totalReviews: 0,
+    createdAt: created,
+    updatedAt: new Date(),
   }
 }
 
@@ -219,22 +224,36 @@ export default function FarmerProductsPage() {
   const [localProducts, setLocalProducts] = useState<Product[]>([])
   const [isPending, startTransition] = useTransition()
   const [saving, setSaving] = useState(false)
-  const [productsLoaded, setProductsLoaded] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [voiceListening, setVoiceListening] = useState(false)
   const [voiceError, setVoiceError] = useState<string | null>(null)
   const [voiceTranscript, setVoiceTranscript] = useState<string | null>(null)
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
 
-  // Load products from local storage, falling back to seed data.
-  useEffect(() => {
-    const stored = loadStoredProducts()
-    setLocalProducts(stored && stored.length > 0 ? stored : (seedProducts as Product[]))
-    setProductsLoaded(true)
-  }, [])
+  const loadProducts = useCallback(async () => {
+    if (!authUser?.id) {
+      setLocalProducts([])
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    setLoadError(null)
+    try {
+      const crops = await fetchCrops()
+      const mine = crops.filter((c) => c.farmer_id === authUser.id)
+      setLocalProducts(mine.map((c) => cropToProduct(c, authUser.name, authUser.id)))
+    } catch (err) {
+      console.error('Farmer products load error:', err)
+      setLoadError(err instanceof Error ? err.message : 'Could not load products')
+    } finally {
+      setLoading(false)
+    }
+  }, [authUser?.id, authUser?.name])
 
   useEffect(() => {
-    if (productsLoaded) saveStoredProducts(localProducts)
-  }, [localProducts, productsLoaded])
+    loadProducts()
+  }, [loadProducts])
 
   // Stop speech recognition on unmount.
   useEffect(() => {
@@ -419,16 +438,41 @@ export default function FarmerProductsPage() {
       return
     }
 
+    if (!authUser?.id) {
+      notify(
+        lang === 'te' ? 'లాగిన్ అవసరం' : 'Login required',
+        lang === 'te' ? 'ఉత్పత్తి సేవ్ చేయడానికి లాగిన్ అవ్వండి.' : 'Please log in to save a product.',
+        'warning',
+      )
+      return
+    }
+
     if (!editingProduct) {
       setSaving(true)
       try {
+        const imageUrl = formData.imageFile ? await uploadCropImage(formData.imageFile) : undefined
         await createCrop({
-          farmer_name: authUser?.name || seedFarmer.name,
+          farmer_id: authUser.id,
+          farmer_name: authUser.name || 'Farmer',
           crop_name: name,
           price_per_kg: price,
           quantity_kg: quantityStock,
-          location: authUser?.address || seedFarmer.address || 'Unknown',
+          location: authUser.address || 'Unknown',
+          category: formData.category,
+          ...(imageUrl ? { image_url: imageUrl } : {}),
         })
+        await loadProducts()
+        notify(
+          lang === 'te' ? 'ఉత్పత్తి జోడించబడింది' : 'Product added',
+          lang === 'te' ? `${name} జాబితాలో చేర్చబడింది.` : `${name} was added to your list.`,
+          'success',
+        )
+        stopListening()
+        setIsDialogOpen(false)
+        setEditingProduct(null)
+        setFormData(emptyForm)
+        setVoiceTranscript(null)
+        setVoiceError(null)
       } catch (err) {
         console.error('crops insert error:', err)
         notify(
@@ -436,79 +480,65 @@ export default function FarmerProductsPage() {
           err instanceof Error ? err.message : 'Could not save the crop',
           'error',
         )
-        return
       } finally {
         setSaving(false)
       }
+      return
     }
 
-    startTransition(() => {
-      if (editingProduct) {
-        setLocalProducts((prev) =>
-          (Array.isArray(prev) ? prev : []).map((p) =>
-            p.id === editingProduct.id
-              ? {
-                  ...p,
-                  name,
-                  description,
-                  category: formData.category,
-                  price,
-                  quantityStock,
-                  unit: formData.unit,
-                  images: formData.imagePreview ? [formData.imagePreview] : p.images,
-                  updatedAt: new Date(),
-                }
-              : p,
-          ),
-        )
-        notify(
-          lang === 'te' ? 'ఉత్పత్తి నవీకరించబడింది' : 'Product updated',
-          lang === 'te' ? `${name} సేవ్ చేయబడింది.` : `${name} was saved.`,
-          'success',
-        )
-      } else {
-        const newProduct: Product = {
-          id: Math.random().toString(36).substring(7),
-          name,
-          description,
-          category: formData.category,
-          price,
-          quantityStock,
-          unit: formData.unit,
-          images: formData.imagePreview ? [formData.imagePreview] : [],
-          farmerId: seedFarmer.id,
-          farmer: seedFarmer,
-          isOrganic: true,
-          isAvailable: true,
-          rating: 0,
-          totalReviews: 0,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        }
-        setLocalProducts((prev) => [...prev, newProduct])
-        notify(
-          lang === 'te' ? 'ఉత్పత్తి జోడించబడింది' : 'Product added',
-          lang === 'te' ? `${name} జాబితాలో చేర్చబడింది.` : `${name} was added to your list.`,
-          'success',
-        )
-      }
+    setSaving(true)
+    try {
+      const uploadedUrl = formData.imageFile ? await uploadCropImage(formData.imageFile) : undefined
+      const imageUrl = uploadedUrl ?? editingProduct.images[0] ?? undefined
+      await updateCrop(editingProduct.id, {
+        name,
+        price,
+        quantity: quantityStock,
+        category: formData.category,
+        ...(imageUrl !== undefined ? { image_url: imageUrl } : {}),
+      })
+      await loadProducts()
+      notify(
+        lang === 'te' ? 'ఉత్పత్తి నవీకరించబడింది' : 'Product updated',
+        lang === 'te' ? `${name} సేవ్ చేయబడింది.` : `${name} was saved.`,
+        'success',
+      )
       stopListening()
       setIsDialogOpen(false)
       setEditingProduct(null)
       setFormData(emptyForm)
       setVoiceTranscript(null)
       setVoiceError(null)
-    })
-  }, [formData, editingProduct, lang, authUser])
+    } catch (err) {
+      console.error('crops update error:', err)
+      notify(
+        lang === 'te' ? 'నవీకరణ విఫలమైంది' : 'Could not update',
+        err instanceof Error ? err.message : 'Could not update the crop',
+        'error',
+      )
+    } finally {
+      setSaving(false)
+    }
+  }, [formData, editingProduct, lang, authUser, loadProducts])
 
   const handleDelete = useCallback(
-    (product: Product) => {
-      setLocalProducts((prev) => (Array.isArray(prev) ? prev : []).filter((p) => p.id !== product.id))
-      notify(
-        lang === 'te' ? 'ఉత్పత్తి తొలగించబడింది' : 'Product removed',
-        product.name,
-        'info',
-      )
+    async (product: Product) => {
+      try {
+        await deleteCrop(product.id)
+        setLocalProducts((prev) => (Array.isArray(prev) ? prev : []).filter((p) => p.id !== product.id))
+        notify(
+          lang === 'te' ? 'ఉత్పత్తి తొలగించబడింది' : 'Product removed',
+          product.name,
+          'info',
+        )
+      } catch (err) {
+        console.error('crops delete error:', err)
+        notify(
+          lang === 'te' ? 'తొలగింపు విఫలమైంది' : 'Could not delete',
+          err instanceof Error ? err.message : 'Could not delete the crop',
+          'error',
+        )
+      }
     },
     [lang],
   )
