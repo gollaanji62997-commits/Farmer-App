@@ -6,8 +6,11 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CloudRain, Droplets, Thermometer, Play, Voicemail, AlertTriangle, RefreshCw } from 'lucide-react'
 
-const WEATHER_URL = 'https://wttr.in/?format=j1'
+// Open-Meteo is free and needs no API key. Default location: Visakhapatnam, AP.
+const WEATHER_URL =
+  'https://api.open-meteo.com/v1/forecast?latitude=17.6868&longitude=83.2185&current=temperature_2m,relative_humidity_2m,weather_code&daily=weather_code,precipitation_probability_max&timezone=auto&forecast_days=3'
 const POLL_MS = 30 * 1000
+const RAIN_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99])
 
 type WeatherState = {
   temperature: string
@@ -49,26 +52,36 @@ export default function VoiceWeatherGuard() {
       const controller = new AbortController()
       const timeoutId = setTimeout(() => controller.abort(), 12000)
       try {
-        const res = await fetch(WEATHER_URL, { signal: controller.signal })
+        const res = await fetch(WEATHER_URL, { signal: controller.signal, cache: 'no-store' })
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const json = await res.json()
-        const current = json.current_condition?.[0] || {}
-        const astronomy = json.weather?.[0]?.astronomy?.[0] || {}
+        const current = json?.current || {}
+        const daily = json?.daily || {}
 
-        const tempRaw = current.temp_C
+        const tempRaw = current.temperature_2m
         const temp = typeof tempRaw === 'number' && !Number.isNaN(tempRaw)
           ? `${Math.round(tempRaw)}°C`
           : toString(tempRaw) || FALLBACK.temperature
 
-        const humidityRaw = current.humidity
+        const humidityRaw = current.relative_humidity_2m
         const humidity = typeof humidityRaw === 'number' && !Number.isNaN(humidityRaw)
           ? `${Math.round(humidityRaw)}%`
           : toString(humidityRaw).replace(/[^0-9.]/g, '') || FALLBACK.humidity
 
-        const rainEnd = astronomy.rain_end_date && astronomy.rain_end_time
-        const forecast = rainEnd
-          ? `Rain expected until ${astronomy.rain_end_date} ${astronomy.rain_end_time}`
-          : toString(astronomy.weather_code ?? astronomy.condition) || FALLBACK.forecast
+        const codes: unknown[] = Array.isArray(daily.weather_code) ? daily.weather_code : []
+        const probs: unknown[] = Array.isArray(daily.precipitation_probability_max)
+          ? daily.precipitation_probability_max
+          : []
+        const rainDayIndex = codes.findIndex((code, i) => {
+          const codeNum = Number(code)
+          const prob = Number(probs[i] ?? 0)
+          return RAIN_CODES.has(codeNum) || (Number.isFinite(prob) && prob >= 50)
+        })
+        let forecast: string
+        if (rainDayIndex === 0) forecast = 'Rain expected today'
+        else if (rainDayIndex === 1) forecast = 'Rain expected tomorrow'
+        else if (rainDayIndex > 1) forecast = `Rain expected in ${rainDayIndex} days`
+        else forecast = 'No rain expected in the next 3 days'
 
         const now = formatNow()
         setState({

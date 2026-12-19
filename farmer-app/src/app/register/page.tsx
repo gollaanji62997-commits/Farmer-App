@@ -328,7 +328,7 @@ function RegisterForm() {
                     {t('termsAndConditions')}
                   </Link>
                   {' '}and{' '}
-                  <Link href="/privacy" className="text-farmer-600 hover:text-farmer-700 hover:underline font-medium">
+                  <Link href="/privacy-policy" className="text-farmer-600 hover:text-farmer-700 hover:underline font-medium">
                     {t('privacyPolicy')}
                   </Link>
                 </label>

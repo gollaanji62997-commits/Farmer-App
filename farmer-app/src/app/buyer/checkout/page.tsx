@@ -5,8 +5,10 @@ import { useRouter } from 'next/navigation'
 import { useCartStore } from '@/stores/cart-store'
 import { useI18nStore } from '@/stores/i18n-store'
 import { supabase } from '@/lib/supabase'
-import { createOrders } from '@/lib/orders'
+import { createOrders, type NewOrderRow } from '@/lib/orders'
 import { notify } from '@/lib/notify'
+import { notifyNewOrder } from '@/lib/notifications'
+import { logger } from '@/lib/logger'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -16,11 +18,73 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { CheckCircle, CreditCard, Truck, MapPin } from 'lucide-react'
 import { formatCurrency, isValidUuid } from '@/lib/utils'
 
+type RazorpaySuccessResponse = {
+  razorpay_payment_id: string
+  razorpay_order_id: string
+  razorpay_signature: string
+}
+
+type RazorpayOptions = {
+  key: string
+  amount: number
+  currency: string
+  name: string
+  description: string
+  order_id: string
+  handler: (response: RazorpaySuccessResponse) => void | Promise<void>
+  modal?: { ondismiss?: () => void }
+  prefill?: { name?: string; email?: string; contact?: string }
+  theme?: { color?: string }
+}
+
+type RazorpayInstance = { open: () => void }
+type RazorpayConstructor = new (options: RazorpayOptions) => RazorpayInstance
+
+type RazorpayWindow = Window & { Razorpay?: RazorpayConstructor }
+
+function getRazorpayCtor(): RazorpayConstructor | undefined {
+  if (typeof window === 'undefined') return undefined
+  return (window as RazorpayWindow).Razorpay
+}
+
+function loadRazorpayScript(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') {
+      resolve(false)
+      return
+    }
+    if (getRazorpayCtor()) {
+      resolve(true)
+      return
+    }
+    const existing = document.querySelector<HTMLScriptElement>('script[data-razorpay-checkout]')
+    if (existing) {
+      existing.addEventListener('load', () => resolve(Boolean(getRazorpayCtor())))
+      existing.addEventListener('error', () => resolve(false))
+      return
+    }
+    const script = document.createElement('script')
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+    script.async = true
+    script.dataset.razorpayCheckout = 'true'
+    script.onload = () => resolve(Boolean(getRazorpayCtor()))
+    script.onerror = () => resolve(false)
+    document.body.appendChild(script)
+  })
+}
+
+type PreparedOrder = {
+  rows: NewOrderRow[]
+  buyerId: string
+  email?: string
+  name?: string
+}
+
 export default function CheckoutPage() {
   const router = useRouter()
   const { items, getTotalAmount, clearCart } = useCartStore()
   const lang = useI18nStore((s) => s.lang)
-  
+
   const [step, setStep] = useState(1)
   const [paymentMethod, setPaymentMethod] = useState<'ONLINE' | 'COD'>('ONLINE')
   const [address, setAddress] = useState({
@@ -41,61 +105,100 @@ export default function CheckoutPage() {
     { number: 3, label: 'Confirm', icon: CheckCircle },
   ]
 
+  const prepareOrder = async (): Promise<PreparedOrder | null> => {
+    const { data: authData, error: authError } = await supabase.auth.getUser()
+    if (authError) {
+      console.error('Auth getUser error:', authError)
+    }
+    const buyerId = authData.user?.id
+    if (!buyerId || !isValidUuid(buyerId)) {
+      notify(
+        lang === 'te' ? 'లాగిన్ అవసరం' : 'Login required',
+        lang === 'te' ? 'ఆర్డర్ చేయడానికి దయచేసి లాగిన్ అవ్వండి.' : 'Please log in to place an order.',
+        'warning',
+      )
+      return null
+    }
+
+    const deliveryAddress = [address.street, address.city, address.state, address.zipCode]
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .join(', ')
+    if (!deliveryAddress) {
+      notify(
+        lang === 'te' ? 'చిరునామా అవసరం' : 'Address required',
+        lang === 'te' ? 'దయచేసి డెలివరీ చిరునామా నింపండి.' : 'Please enter a delivery address.',
+        'warning',
+      )
+      setStep(1)
+      return null
+    }
+
+    const cartItems = Array.isArray(items) ? items : []
+    if (cartItems.length === 0) {
+      notify(
+        lang === 'te' ? 'కార్ట్ ఖాళీగా ఉంది' : 'Cart is empty',
+        lang === 'te' ? 'దయచేసి మొదట కార్ట్‌కు వస్తువులు జోడించండి.' : 'Please add items to your cart first.',
+        'warning',
+      )
+      router.push('/buyer/cart')
+      return null
+    }
+
+    const rows = cartItems.map((item) => {
+      const rawCropId = item.product.id
+      const rawFarmerId = item.farmerId || item.product.farmerId
+      if (!isValidUuid(rawCropId) || !isValidUuid(rawFarmerId)) {
+        throw new Error('This product is missing a valid Supabase ID. Refresh the marketplace and add it to the cart again.')
+      }
+      return {
+        crop_id: rawCropId,
+        buyer_id: buyerId,
+        farmer_id: rawFarmerId,
+        quantity: item.quantity,
+        total_price: item.product.price * item.quantity,
+        status: 'pending' as const,
+        delivery_address: deliveryAddress,
+      }
+    })
+
+    const userMeta = (authData.user?.user_metadata || {}) as { full_name?: string; name?: string }
+    return {
+      rows,
+      buyerId,
+      email: authData.user?.email || undefined,
+      name: userMeta.full_name || userMeta.name || undefined,
+    }
+  }
+
+  const finishOrder = async (prepared: PreparedOrder, successTitle?: string) => {
+    await createOrders(prepared.rows)
+    clearCart()
+    notifyNewOrder({
+      buyerId: prepared.buyerId,
+      itemCount: prepared.rows.length,
+      totalAmount: total,
+      lang,
+    })
+    if (successTitle) {
+      notify(
+        successTitle,
+        lang === 'te' ? 'మీ ఆర్డర్ విజయవంతంగా ప్లేస్ అయింది.' : 'Your order was placed successfully.',
+        'success',
+      )
+    }
+    router.push('/buyer/orders?success=true')
+  }
+
   const handlePlaceOrder = async () => {
     if (isProcessing) return
     setIsProcessing(true)
     try {
-      const { data: authData, error: authError } = await supabase.auth.getUser()
-      if (authError) {
-        console.error('Auth getUser error:', authError)
-      }
-      const buyerId = authData.user?.id
-      if (!buyerId || !isValidUuid(buyerId)) {
-        notify(
-          lang === 'te' ? 'లాగిన్ అవసరం' : 'Login required',
-          lang === 'te' ? 'ఆర్డర్ చేయడానికి దయచేసి లాగిన్ అవ్వండి.' : 'Please log in to place an order.',
-          'warning',
-        )
-        return
-      }
-
-      const deliveryAddress = [address.street, address.city, address.state, address.zipCode]
-        .map((part) => part.trim())
-        .filter(Boolean)
-        .join(', ')
-      if (!deliveryAddress) {
-        notify(
-          lang === 'te' ? 'చిరునామా అవసరం' : 'Address required',
-          lang === 'te' ? 'దయచేసి డెలివరీ చిరునామా నింపండి.' : 'Please enter a delivery address.',
-          'warning',
-        )
-        setStep(1)
-        return
-      }
-
-      const cartItems = Array.isArray(items) ? items : []
-      const rows = cartItems.map((item) => {
-        const rawCropId = item.product.id
-        const rawFarmerId = item.farmerId || item.product.farmerId
-        if (!isValidUuid(rawCropId) || !isValidUuid(rawFarmerId)) {
-          throw new Error('This product is missing a valid Supabase ID. Refresh the marketplace and add it to the cart again.')
-        }
-        return {
-          crop_id: rawCropId,
-          buyer_id: buyerId,
-          farmer_id: rawFarmerId,
-          quantity: item.quantity,
-          total_price: item.product.price * item.quantity,
-          status: 'pending' as const,
-          delivery_address: deliveryAddress,
-        }
-      })
-
-      await createOrders(rows)
-      clearCart()
-      router.push('/buyer/orders?success=true')
+      const prepared = await prepareOrder()
+      if (!prepared) return
+      await finishOrder(prepared)
     } catch (err) {
-      console.error('Order placement error:', err)
+      logger.error('Order placement error', err)
       notify(
         lang === 'te' ? 'ఆర్డర్ విఫలమైంది' : 'Order failed',
         err instanceof Error ? err.message : 'Could not place order',
@@ -103,6 +206,107 @@ export default function CheckoutPage() {
       )
     } finally {
       setIsProcessing(false)
+    }
+  }
+
+  const handleRazorpayPayment = async () => {
+    if (isProcessing) return
+    setIsProcessing(true)
+    let checkoutOpened = false
+    try {
+      const prepared = await prepareOrder()
+      if (!prepared) return
+
+      const orderRes = await fetch('/api/razorpay/order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: Number(total.toFixed(2)),
+          receipt: `ff_${Date.now()}`,
+        }),
+      })
+      const orderData = await orderRes.json().catch(() => null)
+
+      if (!orderRes.ok || !orderData?.success) {
+        if (orderData?.code === 'KEYS_NOT_CONFIGURED' || orderRes.status === 503) {
+          notify(
+            'Test Mode / Keys not configured',
+            lang === 'te'
+              ? 'రేజర్‌పే కీలు సెట్ చేయలేదు. ఆర్డర్ ఆన్‌లైన్ చెల్లింపు లేకుండా ప్లేస్ అవుతుంది.'
+              : 'Razorpay keys are not set. Placing the order without online payment.',
+            'warning',
+          )
+          await finishOrder(prepared)
+          return
+        }
+        throw new Error(orderData?.message || 'Could not start Razorpay payment')
+      }
+
+      const scriptLoaded = await loadRazorpayScript()
+      const RazorpayCheckout = getRazorpayCtor()
+      if (!scriptLoaded || !RazorpayCheckout) {
+        throw new Error('Could not load Razorpay checkout. Check your internet connection and try again.')
+      }
+
+      checkoutOpened = true
+      const razorpay = new RazorpayCheckout({
+        key: orderData.keyId,
+        amount: orderData.amount,
+        currency: orderData.currency || 'INR',
+        name: 'FreshFarm',
+        description: 'Order payment',
+        order_id: orderData.orderId,
+        prefill: {
+          name: prepared.name,
+          email: prepared.email,
+        },
+        theme: { color: '#15803d' },
+        handler: async (response) => {
+          try {
+            const verifyRes = await fetch('/api/razorpay/verify', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(response),
+            })
+            const verifyData = await verifyRes.json().catch(() => null)
+            if (!verifyRes.ok || !verifyData?.success) {
+              throw new Error(verifyData?.message || 'Payment verification failed')
+            }
+            await finishOrder(prepared, lang === 'te' ? 'చెల్లింపు విజయవంతం' : 'Payment successful')
+          } catch (err) {
+            logger.error('Razorpay verification error', err)
+            notify(
+              lang === 'te' ? 'చెల్లింపు విఫలమైంది' : 'Payment failed',
+              err instanceof Error ? err.message : 'Could not verify payment',
+              'error',
+            )
+          } finally {
+            setIsProcessing(false)
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setIsProcessing(false)
+            notify(
+              lang === 'te' ? 'చెల్లింపు రద్దు చేయబడింది' : 'Payment cancelled',
+              lang === 'te'
+                ? 'మీరు చెల్లింపును రద్దు చేశారు. ఆర్డర్ ప్లేస్ కాలేదు.'
+                : 'You closed the payment window. The order was not placed.',
+              'warning',
+            )
+          },
+        },
+      })
+      razorpay.open()
+    } catch (err) {
+      logger.error('Razorpay payment error', err)
+      notify(
+        lang === 'te' ? 'చెల్లింపు విఫలమైంది' : 'Payment failed',
+        err instanceof Error ? err.message : 'Could not start Razorpay payment',
+        'error',
+      )
+    } finally {
+      if (!checkoutOpened) setIsProcessing(false)
     }
   }
 
@@ -201,7 +405,7 @@ export default function CheckoutPage() {
                     <RadioGroupItem value="ONLINE" id="online" />
                     <Label htmlFor="online" className="flex-1 cursor-pointer">
                       <div className="font-medium">Online Payment</div>
-                      <div className="text-sm text-muted-foreground">Credit/Debit Card</div>
+                      <div className="text-sm text-muted-foreground">UPI / Credit / Debit Card via Razorpay</div>
                     </Label>
                     <CreditCard className="h-6 w-6 text-gray-400" />
                   </div>
@@ -214,6 +418,17 @@ export default function CheckoutPage() {
                     <Truck className="h-6 w-6 text-gray-400" />
                   </div>
                 </RadioGroup>
+                {paymentMethod === 'ONLINE' && (
+                  <Button
+                    type="button"
+                    onClick={handleRazorpayPayment}
+                    disabled={isProcessing}
+                    className="w-full bg-farmer-600 hover:bg-farmer-700 text-white"
+                  >
+                    <CreditCard className="h-4 w-4 mr-2" />
+                    {isProcessing ? 'Processing...' : 'Pay with Razorpay (UPI/Card)'}
+                  </Button>
+                )}
                 <div className="flex gap-4">
                   <Button variant="outline" onClick={() => setStep(1)} className="flex-1">
                     Back
@@ -243,20 +458,31 @@ export default function CheckoutPage() {
                 <div className="bg-gray-50 p-4 rounded-lg">
                   <h4 className="font-medium mb-2">Payment Method</h4>
                   <p className="text-sm text-muted-foreground">
-                    {paymentMethod === 'ONLINE' ? 'Credit/Debit Card' : 'Cash on Delivery'}
+                    {paymentMethod === 'ONLINE' ? 'UPI / Card via Razorpay' : 'Cash on Delivery'}
                   </p>
                 </div>
                 <div className="flex gap-4">
                   <Button variant="outline" onClick={() => setStep(2)} className="flex-1">
                     Back
                   </Button>
-                  <Button 
-                    onClick={handlePlaceOrder} 
-                    className="flex-1 bg-farmer-600 hover:bg-farmer-700"
-                    disabled={isProcessing}
-                  >
-                    {isProcessing ? 'Processing...' : 'Place Order'}
-                  </Button>
+                  {paymentMethod === 'ONLINE' ? (
+                    <Button
+                      onClick={handleRazorpayPayment}
+                      className="flex-1 bg-farmer-600 hover:bg-farmer-700"
+                      disabled={isProcessing}
+                    >
+                      <CreditCard className="h-4 w-4 mr-2" />
+                      {isProcessing ? 'Processing...' : 'Pay with Razorpay (UPI/Card)'}
+                    </Button>
+                  ) : (
+                    <Button
+                      onClick={handlePlaceOrder}
+                      className="flex-1 bg-farmer-600 hover:bg-farmer-700"
+                      disabled={isProcessing}
+                    >
+                      {isProcessing ? 'Processing...' : 'Place Order'}
+                    </Button>
+                  )}
                 </div>
               </CardContent>
             </Card>

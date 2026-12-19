@@ -5,75 +5,17 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { RefreshCw, Package, TrendingUp, Wifi, MapPin } from 'lucide-react'
 
-const MANDI_API_URL = 'https://api.data.gov.in/resource/9af80d2a-0d6f-42e5-a5c1-1f0b89d651a7?.format=json'
+const MANDI_API_URL = '/api/mandi'
 const POLL_MS = 30 * 1000
 
 type MandiRow = { crop: string; price: string; market: string }
 
-type RawItem = Record<string, unknown>
-
-function pickField(item: RawItem, ...keys: string[]) {
-  for (const key of keys) {
-    if (Object.hasOwn(item, key)) {
-      const val = item[key]
-      if (val != null && val !== '') return val
-    }
-  }
-  return undefined
-}
-
-function toString(...vals: unknown[]): string {
-  return String(vals[0] ?? '').trim()
-}
-
-function toPrice(value: unknown): string {
-  if (value == null || value === '') return '₹0'
-  const num = Number(value)
-  return num ? `₹${num.toLocaleString('en-IN')}` : '₹0'
-}
-
-function firstArrayItem(value: unknown): unknown {
-  if (Array.isArray(value) && (Array.isArray(value) ? value.length : 0)) return value[0]
-  return undefined
-}
-
-function parseMandiResponse(data: unknown): MandiRow[] {
-  const arr = (
-    Array.isArray(data)
-      ? data
-      : data && typeof data === 'object'
-      ? Array.isArray((data as RawItem).records)
-        ? (data as RawItem).records
-        : Array.isArray((data as RawItem).data)
-        ? (data as RawItem).data
-        : Array.isArray((data as RawItem).results)
-        ? (data as RawItem).results
-        : null
-      : null) as unknown as unknown[] | null
-
-  if (!arr || !(Array.isArray(arr) ? arr.length : 0)) {
-    return []
-  }
-
-  return (Array.isArray(arr) ? arr : []).slice(0, 100).map((item, index) => {
-    const record = item as RawItem
-    const crop = toString(
-      pickField(record, 'crop', 'product', 'commodity', 'lcommodity'),
-      String(pickField(record, 'principalMarkets') ?? ''),
-      firstArrayItem(String(pickField(record, 'principalMarkets') ?? '') as unknown as unknown[]),
-      record.market_name && String(record.market_name).split(',')[0],
-      `Crop ${index + 1}`,
-    )
-    const price = toPrice(
-      pickField(record, 'price', 'modal_price', 'minimum_price', 'maximum_price', 'arrivals_price', 'price_per_quintal'),
-    )
-    const market = toString(
-      pickField(record, 'market', 'market_name', 'district_markets', 'regional_market', 'city', 'retail_market', 'mandi'),
-      firstArrayItem(String(pickField(record, 'district_markets') ?? '') as unknown as unknown[]),
-      'Vizag Market',
-    )
-    return { crop, price, market }
-  })
+type MandiApiResponse = {
+  success?: boolean
+  source?: 'live' | 'fallback'
+  message?: string
+  updatedAt?: string
+  rows?: MandiRow[]
 }
 
 function formatNow(style: Intl.DateTimeFormatOptions) {
@@ -91,6 +33,7 @@ export default function MandiMarketDashboard() {
   const [refreshLabel, setRefreshLabel] = useState<string>('Refresh')
   const [httpError, setHttpError] = useState<string | null>(null)
   const [fetchError, setFetchError] = useState<string | null>(null)
+  const [source, setSource] = useState<'live' | 'fallback'>('fallback')
   const mountedRef = useRef(true)
 
   const fetchMandiData = async (showNetworkError = false) => {
@@ -106,32 +49,37 @@ export default function MandiMarketDashboard() {
         const res = await fetch(MANDI_API_URL, {
           headers: { Accept: 'application/json' },
           signal: controller.signal,
+          cache: 'no-store',
         })
-        if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as MandiApiResponse | null
+        if (!res.ok || !data || !Array.isArray(data.rows)) {
           throw new Error(`HTTP ${res.status}`)
         }
-        const json = await res.json()
-        const parsed = parseMandiResponse(json)
         if (!mountedRef.current) return
-        setRows(parsed)
+        setRows(data.rows)
+        setSource(data.source === 'live' ? 'live' : 'fallback')
+        if (data.source === 'fallback' && data.message) {
+          setFetchError(data.message)
+        }
         setLastUpdated(formatNow({ hour: '2-digit', minute: '2-digit', second: '2-digit' }))
-        setFetchError(null)
       } finally {
         clearTimeout(timeoutId)
       }
     } catch (err: unknown) {
       if (!mountedRef.current) return
-      const message = err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : 'network error'
+      const message =
+        err && typeof err === 'object' && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : 'network error'
       if ((err as { name?: string }).name === 'AbortError' || message.toLowerCase().includes('abort')) {
-        setHttpError('Request timed out while connecting to the mandi API.')
+        setHttpError('Request timed out while fetching mandi prices.')
       } else {
         setHttpError(
           showNetworkError
-            ? `Could not fetch live mandi data (${message}).`
-            : `Could not fetch live mandi data (${message}).`,
+            ? `Could not fetch mandi prices (${message}).`
+            : `Could not fetch mandi prices (${message}).`,
         )
       }
-      setRows([])
       setLastUpdated(formatNow({ hour: '2-digit', minute: '2-digit', second: '2-digit' }))
     } finally {
       if (mountedRef.current) {
@@ -142,8 +90,9 @@ export default function MandiMarketDashboard() {
   }
 
   useEffect(() => {
+    mountedRef.current = true
     fetchMandiData()
-    let timerId: ReturnType<typeof setInterval> | undefined
+    let timerId: ReturnType<typeof setTimeout> | undefined
     let cancelled = false
     const schedule = () => {
       if (cancelled) return
@@ -174,7 +123,7 @@ export default function MandiMarketDashboard() {
           </div>
           <Badge variant="outline" className="border-amber-200 text-amber-700 bg-amber-50/50 flex items-center gap-1.5">
             <Wifi className="h-3 w-3" />
-            Live
+            {source === 'live' ? 'Live' : 'Local'}
           </Badge>
         </div>
       </CardHeader>

@@ -181,73 +181,28 @@ export default function LeafDiseaseDiagnostic() {
     stopSpeech()
 
     const attemptRequest = async (): Promise<{ ok: boolean; reply?: string; status?: number; message?: string }> => {
-      const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY
-      if (!apiKey) {
-        throw new Error('Gemini API key missing in .env.local')
-      }
-
       const base64 = (await fileToBase64(file)).replace(/^data:image\/\w+;base64,/, '')
-      const languageInstruction =
-        selectedLanguage === 'Telugu'
-          ? 'Respond fully in Telugu using Telugu script.'
-          : selectedLanguage === 'Hindi'
-          ? 'Respond fully in Hindi using Devanagari script.'
-          : 'Respond fully in simple English.'
 
-      const payload = {
-        contents: [
-          {
-            parts: [
-              { text: `You are an expert agricultural advisor for farmers.
+      const res = await fetch('/api/diagnose', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64: base64,
+          mimeType: file.type || 'image/jpeg',
+          language: selectedLanguage,
+        }),
+      })
 
-The farmer has uploaded a leaf photo. Inspect only what is actually visible on the leaf in the photo: spots, discoloration, yellowing, wilting, holes, veins, and any pests on the leaf surface.
-
-If the photo is blurry or unclear, do not fabricate a diagnosis. Say clearly that the photo is unclear and what is visible anyway.
-
-Language instruction: ${languageInstruction}
-
-Important: keep the answer practical and in the chosen language, with short headings and bullet points. Do not use markdown symbols like # or *. Do not output raw markdown.
-
-Required structure:
-1) What is visible on the leaf
-2) Most likely disease / deficiency / pest issue (or why it is unclear)
-3) Immediate practical steps & organic/chemical care. Advise confirming with the local agriculture officer, Rythu Bharosa, or a verified expert before spraying any chemical.
-4) Prevention for the crop
-
-Use these exact heading labels in the chosen language:
-- What is visible on the leaf
-- Most likely issue
-- Immediate care steps
-- Prevention` },
-              { inlineData: { mimeType: file.type, data: base64 } },
-            ],
-          },
-        ],
-      }
-
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.success) {
+        return {
+          ok: false,
+          status: data?.status || res.status,
+          message: data?.message || 'Leaf diagnosis service failed',
         }
-      )
-
-      const data = await res.json()
-      if (!res.ok) {
-        const message = (data as { error?: { message?: string } })?.error?.message || 'Gemini API request failed'
-        const status = res.status
-        return { ok: false, status, message }
       }
 
-      const replyText =
-        typeof (data as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> })?.candidates?.[0]
-          ?.content?.parts?.[0]?.text === 'string'
-          ? (data.candidates[0].content.parts[0].text as string)
-          : 'No advice generated. Please try again.'
-
-      return { ok: true, reply: replyText }
+      return { ok: true, reply: data.reply || 'No advice generated. Please try again.' }
     }
 
     const parseGeminiResponse = (raw: string): DiseaseAnalysisResult => {
