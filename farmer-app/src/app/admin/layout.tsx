@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useAuthStore } from '@/stores/auth-store'
+import { AuthLoadingScreen, AuthErrorScreen, AccessDeniedScreen, ProfileWarningBanner } from '@/components/auth/AuthGuardScreens'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { 
@@ -24,20 +25,34 @@ export default function AdminLayout({
   children: React.ReactNode
 }) {
   const router = useRouter()
-  const { user, isAuthenticated, hydrated, logout, initialize } = useAuthStore()
+  const { user, isAuthenticated, hydrated, initialized, initializing, authError, profileWarning, logout, initialize } = useAuthStore()
 
   useEffect(() => {
     initialize()
   }, [initialize])
 
   useEffect(() => {
-    if (!hydrated) return
-    if (!isAuthenticated || user?.role !== 'ADMIN') {
+    if (!hydrated || !initialized || initializing || authError) return
+    if (!isAuthenticated || !user) {
       router.replace('/login')
     }
-  }, [hydrated, isAuthenticated, user, router])
+  }, [hydrated, initialized, initializing, authError, isAuthenticated, user, router])
 
-  if (!hydrated || !isAuthenticated || !user || user.role !== 'ADMIN') return null
+  if (!hydrated || !initialized || initializing) {
+    return <AuthLoadingScreen message="Loading admin dashboard..." />
+  }
+
+  if (authError) {
+    return <AuthErrorScreen message={authError} onRetry={() => initialize(true)} />
+  }
+
+  if (!isAuthenticated || !user) {
+    return <AuthLoadingScreen message="Redirecting to login..." />
+  }
+
+  if (user.role !== 'ADMIN') {
+    return <AccessDeniedScreen requiredRole="ADMIN" />
+  }
 
   const navigation = [
     { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
@@ -96,6 +111,7 @@ export default function AdminLayout({
           </nav>
         </aside>
         <main className="flex-1 p-6 lg:p-8">
+          {profileWarning && <ProfileWarningBanner message={profileWarning} onRetry={() => initialize(true)} />}
           {children}
         </main>
       </div>

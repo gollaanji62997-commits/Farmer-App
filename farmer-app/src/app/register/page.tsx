@@ -34,6 +34,7 @@ function RegisterForm() {
   const [agreedToTerms, setAgreedToTerms] = useState(false)
   const [error, setError] = useState('')
   const [warning, setWarning] = useState('')
+  const [existingAccount, setExistingAccount] = useState(false)
   const [registeredRole, setRegisteredRole] = useState<UserRole | null>(null)
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false)
   const [isPending, startTransition] = useTransition()
@@ -60,6 +61,7 @@ function RegisterForm() {
     e.preventDefault()
     setError('')
     setWarning('')
+    setExistingAccount(false)
     setRegisteredRole(null)
 
     if (!agreedToTerms) {
@@ -94,6 +96,7 @@ function RegisterForm() {
       } else {
         if (result.error) console.error('Registration error:', result.error)
         setError(result.error || t('emailAlreadyExistsOrRegistrationFailed'))
+        setExistingAccount(Boolean(result.existingAccount))
         if (result.warning) {
           console.error('Profile save error:', result.warning)
           setWarning(result.warning)
@@ -132,6 +135,16 @@ function RegisterForm() {
               {error && (
                 <div className="p-3 text-sm text-red-600 bg-red-50 rounded-xl border border-red-100 whitespace-pre-wrap break-words">
                   {error}
+                  {existingAccount && (
+                    <div className="mt-2">
+                      <Link
+                        href="/login"
+                        className="font-semibold text-farmer-700 hover:underline"
+                      >
+                        Go to login
+                      </Link>
+                    </div>
+                  )}
                 </div>
               )}
               {warning && (

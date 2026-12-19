@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useTransition, useEffect } from 'react'
+import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useAuthStore } from '@/stores/auth-store'
+import { getDashboardPath } from '@/lib/auth-routes'
 import { useI18nStore } from '@/stores/i18n-store'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -14,7 +15,7 @@ import { Sprout, Mail, Lock, Loader2, Eye, EyeOff } from 'lucide-react'
 
 export default function LoginPage() {
   const router = useRouter()
-  const { login, isLoading, user } = useAuthStore()
+  const { login, isLoading } = useAuthStore()
   const t = useI18nStore((s) => s.t)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -29,15 +30,11 @@ export default function LoginPage() {
       const success = await login(email, password)
       if (success) {
         const u = useAuthStore.getState().user
-        const role = u?.role?.toLowerCase()
-        if (role === 'farmer') {
-          router.push('/farmer/dashboard')
-        } else if (role === 'buyer') {
-          router.push('/buyer/marketplace')
-        } else if (role === 'admin') {
-          router.push('/admin/dashboard')
-        } else {
+        const target = getDashboardPath(u?.role)
+        if (target === '/login') {
           setError(t('invalidEmailOrPassword'))
+        } else {
+          router.push(target)
         }
       } else {
         setError(t('invalidEmailOrPassword'))

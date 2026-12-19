@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { useAuthStore } from '@/stores/auth-store'
+import { AuthLoadingScreen, AuthErrorScreen, AccessDeniedScreen, ProfileWarningBanner } from '@/components/auth/AuthGuardScreens'
 import { useI18nStore } from '@/stores/i18n-store'
 import { useFarmerSettingsStore } from '@/stores/farmer-settings-store'
 import { notify } from '@/lib/notify'
@@ -45,7 +46,7 @@ export default function FarmerLayout({
 }) {
   const router = useRouter()
   const pathname = usePathname()
-  const { user, isAuthenticated, hydrated, logout, initialize } = useAuthStore()
+  const { user, isAuthenticated, hydrated, initialized, initializing, authError, profileWarning, logout, initialize } = useAuthStore()
   const { lang, setLang, t } = useI18nStore()
   const { speakTelugu } = useTeluguSpeech()
   const kyc = useFarmerSettingsStore((s) => s.kyc)
@@ -90,14 +91,26 @@ export default function FarmerLayout({
   }, [initialize])
 
   useEffect(() => {
-    if (!hydrated) return
-    if (!isAuthenticated || user?.role !== 'FARMER') {
+    if (!hydrated || !initialized || initializing || authError) return
+    if (!isAuthenticated || !user) {
       router.replace('/login')
     }
-  }, [hydrated, isAuthenticated, user, router])
+  }, [hydrated, initialized, initializing, authError, isAuthenticated, user, router])
 
-  if (!hydrated || !isAuthenticated || !user || user.role !== 'FARMER') {
-    return null
+  if (!hydrated || !initialized || initializing) {
+    return <AuthLoadingScreen message={lang === 'te' ? 'డాష్‌బోర్డ్ లోడ్ అవుతోంది...' : 'Loading dashboard...'} />
+  }
+
+  if (authError) {
+    return <AuthErrorScreen message={authError} onRetry={() => initialize(true)} />
+  }
+
+  if (!isAuthenticated || !user) {
+    return <AuthLoadingScreen message={lang === 'te' ? 'లాగిన్ పేజీకి వెళ్తోంది...' : 'Redirecting to login...'} />
+  }
+
+  if (user.role !== 'FARMER') {
+    return <AccessDeniedScreen requiredRole="FARMER" />
   }
 
   const navigation = [
@@ -336,6 +349,7 @@ export default function FarmerLayout({
 
           {/* Main Content */}
           <main className="flex-1 min-w-0 p-3 sm:p-4 lg:p-8">
+            {profileWarning && <ProfileWarningBanner message={profileWarning} onRetry={() => initialize(true)} />}
             {children}
           </main>
         </div>

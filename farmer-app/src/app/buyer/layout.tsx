@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useAuthStore } from '@/stores/auth-store'
+import { AuthLoadingScreen, AuthErrorScreen, AccessDeniedScreen, ProfileWarningBanner } from '@/components/auth/AuthGuardScreens'
 import { switchCartUser, useCartStore } from '@/stores/cart-store'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -28,7 +29,7 @@ export default function BuyerLayout({
   children: React.ReactNode
 }) {
   const router = useRouter()
-  const { user, isAuthenticated, hydrated, logout, initialize } = useAuthStore()
+  const { user, isAuthenticated, hydrated, initialized, initializing, authError, profileWarning, logout, initialize } = useAuthStore()
   const { items } = useCartStore()
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
@@ -37,11 +38,11 @@ export default function BuyerLayout({
   }, [initialize])
 
   useEffect(() => {
-    if (!hydrated) return
-    if (!isAuthenticated || user?.role !== 'BUYER') {
+    if (!hydrated || !initialized || initializing || authError) return
+    if (!isAuthenticated || !user) {
       router.replace('/login')
     }
-  }, [hydrated, isAuthenticated, user, router])
+  }, [hydrated, initialized, initializing, authError, isAuthenticated, user, router])
 
   useEffect(() => {
     switchCartUser(user?.id ?? null)
@@ -56,8 +57,20 @@ export default function BuyerLayout({
     return () => window.removeEventListener('keydown', onKey)
   }, [sidebarOpen])
 
-  if (!hydrated || !isAuthenticated || !user || user.role !== 'BUYER') {
-    return null
+  if (!hydrated || !initialized || initializing) {
+    return <AuthLoadingScreen message="Loading marketplace..." />
+  }
+
+  if (authError) {
+    return <AuthErrorScreen message={authError} onRetry={() => initialize(true)} />
+  }
+
+  if (!isAuthenticated || !user) {
+    return <AuthLoadingScreen message="Redirecting to login..." />
+  }
+
+  if (user.role !== 'BUYER') {
+    return <AccessDeniedScreen requiredRole="BUYER" />
   }
 
   const navigation = [
@@ -160,6 +173,7 @@ export default function BuyerLayout({
 
         {/* Main Content */}
         <main className="flex-1 min-w-0 p-3 sm:p-6 lg:p-8">
+          {profileWarning && <ProfileWarningBanner message={profileWarning} onRetry={() => initialize(true)} />}
           {children}
         </main>
       </div>
