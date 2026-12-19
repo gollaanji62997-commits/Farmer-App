@@ -285,7 +285,7 @@ async function fetchForecast(
   state: string,
   records: MandiRecord[],
 ): Promise<MandiForecast> {
-  const model = 'gemini-2.5-flash'
+  const model = 'gemini-3.5-flash-lite'
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
 
   const payload = {
