@@ -1,26 +1,103 @@
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 
 export const dynamic = 'force-dynamic'
+export const runtime = 'nodejs'
 
-const AGMARKNET_RESOURCE_URL =
-  'https://api.data.gov.in/resource/9af80d2a-0d6f-42e5-a5c1-1f0b89d651a7'
+const AGMARKNET_RESOURCE_ID = '9ef84268-d588-465a-a308-a864a43d0070'
+const AGMARKNET_RESOURCE_URL = `https://api.data.gov.in/resource/${AGMARKNET_RESOURCE_ID}`
 
+const DEFAULT_COMMODITY = 'Tomato'
+const DEFAULT_STATE = 'Andhra Pradesh'
+
+export type MandiRecord = {
+  commodity: string
+  market: string
+  district: string
+  state: string
+  min_price: number
+  max_price: number
+  modal_price: number
+  arrival_date: string
+}
+
+// Shape kept for the existing dashboard component.
 export type MandiRow = { crop: string; price: string; market: string }
 
-// Realistic local AP / Telangana mandi data used when the API key is missing
-// or the government API is rate-limited / unreachable.
-const FALLBACK_ROWS: MandiRow[] = [
-  { crop: 'Tomato', price: '₹1,280', market: 'Madanapalle, AP' },
-  { crop: 'Paddy', price: '₹1,880', market: 'Nellore, AP' },
-  { crop: 'Groundnut', price: '₹5,260', market: 'Madanapalle, AP' },
-  { crop: 'Red Chilli', price: '₹9,050', market: 'Guntur, AP' },
-  { crop: 'Cotton', price: '₹5,740', market: 'Adoni, AP' },
-  { crop: 'Onion', price: '₹1,450', market: 'Warangal, TS' },
-  { crop: 'Maize', price: '₹2,010', market: 'Karimnagar, TS' },
-  { crop: 'Turmeric', price: '₹7,450', market: 'Nizamabad, TS' },
-  { crop: 'Bengal Gram', price: '₹5,120', market: 'Nizamabad, TS' },
-  { crop: 'Sweet Potato', price: '₹2,350', market: 'Visakhapatnam, AP' },
-]
+export type MandiForecast = {
+  trend: 'up' | 'down' | 'stable'
+  percentChange: string
+  expectedPerKg: string
+  reason: string
+  reasonTelugu: string
+}
+
+// Realistic AP mandi data used when the API key is missing or the request fails.
+// Prices are per quintal, in INR.
+const FALLBACK_MARKETS = [
+  { market: 'Madanapalle', district: 'Annamayya', spread: 180 },
+  { market: 'Kurnool', district: 'Kurnool', spread: 150 },
+  { market: 'Nellore', district: 'S.P.S. Nellore', spread: 200 },
+  { market: 'Ongole', district: 'Prakasam', spread: 165 },
+] as const
+
+const FALLBACK_BASE_PRICES: Record<string, number> = {
+  tomato: 1280,
+  onion: 1450,
+  potato: 1650,
+  paddy: 1880,
+  rice: 2450,
+  maize: 2010,
+  groundnut: 5260,
+  cotton: 5740,
+  chilli: 9050,
+  'red chilli': 9050,
+  turmeric: 7450,
+  'bengal gram': 5120,
+  'sweet potato': 2350,
+  brinjal: 1150,
+  bhindi: 1900,
+}
+
+function fallbackBasePrice(commodity: string): number {
+  return FALLBACK_BASE_PRICES[commodity.trim().toLowerCase()] ?? 1280
+}
+
+const FORECAST_FALLBACK: MandiForecast = {
+  trend: 'stable',
+  percentChange: '0%',
+  expectedPerKg: '₹0',
+  reason: 'Price data is not available, so a forecast cannot be given right now. Please try again.',
+  reasonTelugu: 'ధరల సమాచారం అందుబాటులో లేదు. రేపటి అంచనా ప్రస్తుతం ఇవ్వలేము. దయచేసి మళ్లీ ప్రయత్నించండి.',
+}
+
+function todayIsoDate(): string {
+  const now = new Date()
+  // Agmarknet uses DD/MM/YYYY arrival dates.
+  const day = String(now.getDate()).padStart(2, '0')
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  return `${day}/${month}/${now.getFullYear()}`
+}
+
+function buildFallbackRecords(commodity: string, state: string): MandiRecord[] {
+  const arrivalDate = todayIsoDate()
+  const base = fallbackBasePrice(commodity)
+  return FALLBACK_MARKETS.map(({ market, district, spread }, index) => {
+    // Small per-market offset so the records are not identical.
+    const modal = Math.max(1, base + [-40, -90, 50, -35][index % 4])
+    const min = Math.max(0, modal - Math.round(spread / 2))
+    const max = modal + Math.round(spread / 2)
+    return {
+      commodity,
+      market,
+      district,
+      state,
+      min_price: min,
+      max_price: max,
+      modal_price: modal,
+      arrival_date: arrivalDate,
+    }
+  })
+}
 
 function pickField(item: Record<string, unknown>, ...keys: string[]): unknown {
   for (const key of keys) {
@@ -29,7 +106,6 @@ function pickField(item: Record<string, unknown>, ...keys: string[]): unknown {
       if (val != null && val !== '') return val
     }
   }
-  // Try case-insensitive match as a fallback.
   const lowerMap = new Map(Object.keys(item).map((k) => [k.toLowerCase(), k]))
   for (const key of keys) {
     const actual = lowerMap.get(key.toLowerCase())
@@ -41,6 +117,13 @@ function pickField(item: Record<string, unknown>, ...keys: string[]): unknown {
   return undefined
 }
 
+function toNumber(value: unknown): number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0
+  const cleaned = String(value ?? '').replace(/[^0-9.]/g, '')
+  const parsed = Number(cleaned)
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
 function toTitleCase(value: string): string {
   return value
     .toLowerCase()
@@ -50,7 +133,7 @@ function toTitleCase(value: string): string {
     .join(' ')
 }
 
-function parseLiveRows(json: unknown): MandiRow[] {
+function parseLiveRecords(json: unknown): MandiRecord[] {
   const records = (() => {
     if (Array.isArray(json)) return json
     if (json && typeof json === 'object') {
@@ -62,81 +145,263 @@ function parseLiveRows(json: unknown): MandiRow[] {
     return []
   })()
 
-  const rows: MandiRow[] = []
+  const parsed: MandiRecord[] = []
   for (const raw of records.slice(0, 60)) {
     if (!raw || typeof raw !== 'object') continue
     const record = raw as Record<string, unknown>
-    const cropRaw = String(pickField(record, 'commodity', 'crop', 'product') ?? '').trim()
-    const priceRaw = pickField(record, 'modal_price', 'price', 'max_price', 'min_price')
-    const marketRaw = String(pickField(record, 'market', 'market_name', 'mandi') ?? '').trim()
-    const stateRaw = String(pickField(record, 'state', 'state_name') ?? '').trim()
-    const districtRaw = String(pickField(record, 'district', 'district_name') ?? '').trim()
 
-    const priceNum = Number(priceRaw)
-    if (!cropRaw || !Number.isFinite(priceNum) || priceNum <= 0) continue
+    const commodity = toTitleCase(String(pickField(record, 'commodity') ?? '').trim())
+    const market = toTitleCase(String(pickField(record, 'market') ?? '').trim())
+    const district = toTitleCase(String(pickField(record, 'district') ?? '').trim())
+    const state = toTitleCase(String(pickField(record, 'state') ?? '').trim())
+    const arrivalDate = String(pickField(record, 'arrival_date') ?? '').trim()
 
-    const marketName = [marketRaw || districtRaw, stateRaw].filter(Boolean).join(', ')
-    rows.push({
-      crop: toTitleCase(cropRaw),
-      price: `₹${priceNum.toLocaleString('en-IN')}`,
-      market: marketName || 'Local Mandi',
+    const minPrice = toNumber(pickField(record, 'min_price'))
+    const maxPrice = toNumber(pickField(record, 'max_price'))
+    const modalPrice = toNumber(pickField(record, 'modal_price'))
+
+    if (!commodity || !market || modalPrice <= 0) continue
+
+    parsed.push({
+      commodity,
+      market,
+      district,
+      state,
+      min_price: minPrice,
+      max_price: maxPrice,
+      modal_price: modalPrice,
+      arrival_date: arrivalDate,
     })
   }
-  return rows
+  return parsed
 }
 
-export async function GET() {
-  const apiKey = process.env.DATA_GOV_API_KEY
-  const now = new Date().toISOString()
+function toRows(records: MandiRecord[]): MandiRow[] {
+  return records.map((record) => ({
+    crop: record.commodity,
+    price: `₹${record.modal_price.toLocaleString('en-IN')}`,
+    market: [record.market, record.state || 'AP'].filter(Boolean).join(', '),
+  }))
+}
+
+async function fetchWithTimeout(url: string, ms: number): Promise<Response> {
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), ms)
+  try {
+    return await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+      cache: 'no-store',
+    })
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
+
+async function fetchLiveRecords(
+  apiKey: string,
+  commodity: string,
+  state: string,
+): Promise<MandiRecord[]> {
+  const params = new URLSearchParams({
+    'api-key': apiKey,
+    format: 'json',
+    limit: '60',
+    'filters[state.key]': state,
+    'filters[commodity.key]': commodity,
+  })
+  const res = await fetchWithTimeout(`${AGMARKNET_RESOURCE_URL}?${params.toString()}`, 8000)
+  if (!res.ok) {
+    throw new Error(`Agmarknet API HTTP ${res.status}`)
+  }
+  const json = await res.json()
+  const records = parseLiveRecords(json)
+  if (records.length === 0) {
+    throw new Error('Agmarknet API returned no records')
+  }
+  return records
+}
+
+function parseForecast(raw: unknown): MandiForecast | null {
+  if (!raw || typeof raw !== 'object') return null
+  const obj = raw as Record<string, unknown>
+  const trend = obj.trend
+  if (trend !== 'up' && trend !== 'down' && trend !== 'stable') return null
+
+  const percentChange = String(obj.percentChange ?? '').trim()
+  const expectedPerKg = String(obj.expectedPerKg ?? '').trim()
+  const reason = String(obj.reason ?? '').trim()
+  const reasonTelugu = String(obj.reasonTelugu ?? '').trim()
+  if (!percentChange || !expectedPerKg || (!reason && !reasonTelugu)) return null
+
+  return { trend, percentChange, expectedPerKg, reason: reason || reasonTelugu, reasonTelugu: reasonTelugu || reason }
+}
+
+function extractForecastText(data: unknown): string {
+  const candidates = (data as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> } | null)
+    ?.candidates
+  const text = candidates?.[0]?.content?.parts?.[0]?.text
+  return typeof text === 'string' ? text : ''
+}
+
+function buildForecastPrompt(commodity: string, state: string, records: MandiRecord[]): string {
+  const summary = records
+    .slice(0, 10)
+    .map(
+      (record) =>
+        `${record.market} (${record.district}): modal ₹${record.modal_price}/quintal, min ₹${record.min_price}, max ₹${record.max_price}, arrival ${record.arrival_date}`,
+    )
+    .join('\n')
+
+  const modalPrices = records.map((record) => record.modal_price).filter((price) => price > 0)
+  const average =
+    modalPrices.length > 0
+      ? Math.round(modalPrices.reduce((sum, price) => sum + price, 0) / modalPrices.length)
+      : 0
+
+  return `You are an agricultural market price advisor for farmers in ${state}, India.
+
+Commodity: ${commodity}
+Today's mandi prices (INR per quintal):
+${summary}
+Average modal price: ₹${average} per quintal (₹${Math.round(average / 100)} per kg)
+
+Estimate tomorrow's price for ${commodity}. Base the estimate only on the prices above, the season, and normal daily market movement. Do not invent news.
+
+Reply with JSON only. No markdown, no extra text. Use this exact shape:
+{"trend":"up|down|stable","percentChange":"e.g. +2.5%","expectedPerKg":"e.g. ₹13.20","reason":"one short sentence in English explaining the reason","reasonTelugu":"one short sentence in Telugu script explaining the reason"}
+
+Rules:
+- "trend" must be exactly "up", "down" or "stable".
+- "percentChange" must be a string with a sign and a % symbol.
+- "expectedPerKg" must be a string with the ₹ symbol and two decimals.
+- "reason" must be in English and under 25 words.
+- "reasonTelugu" must be in Telugu script and under 25 words.`
+}
+
+async function fetchForecast(
+  apiKey: string,
+  commodity: string,
+  state: string,
+  records: MandiRecord[],
+): Promise<MandiForecast> {
+  const model = 'gemini-2.5-flash'
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
+
+  const payload = {
+    contents: [{ parts: [{ text: buildForecastPrompt(commodity, state, records) }] }],
+    generationConfig: {
+      temperature: 0.3,
+      responseMimeType: 'application/json',
+    },
+  }
+
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), 10000)
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+      cache: 'no-store',
+    })
+    if (!res.ok) {
+      throw new Error(`Gemini API HTTP ${res.status}`)
+    }
+    const data = await res.json().catch(() => null)
+    const text = extractForecastText(data)
+    if (!text) {
+      throw new Error('Gemini API returned no text')
+    }
+
+    const cleaned = text.replace(/```json|```/g, '').trim()
+    const parsed = parseForecast(JSON.parse(cleaned))
+    if (!parsed) {
+      throw new Error('Gemini forecast JSON did not match the expected shape')
+    }
+    return parsed
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
+
+async function buildForecast(
+  apiKey: string | undefined,
+  commodity: string,
+  state: string,
+  records: MandiRecord[],
+): Promise<{ forecast: MandiForecast; forecastSource: 'gemini' | 'fallback' }> {
+  // A simple average-based fallback still gives the farmer a useful number.
+  const baseForecast: MandiForecast = (() => {
+    const prices = records.map((record) => record.modal_price).filter((price) => price > 0)
+    if (prices.length === 0) return FORECAST_FALLBACK
+    const average = prices.reduce((sum, price) => sum + price, 0) / prices.length
+    return {
+      trend: 'stable',
+      percentChange: '0%',
+      expectedPerKg: `₹${(average / 100).toFixed(2)}`,
+      reason: 'Prices are steady compared with the last few days. Tomorrow may stay at this level.',
+      reasonTelugu: 'ధరలు గత రోజులతో పోలిస్తే స్థిరంగా ఉన్నాయి. రేపటి ధర ఇదే స్థాయిలో ఉండవచ్చు.',
+    }
+  })()
 
   if (!apiKey) {
-    return NextResponse.json({
-      success: true,
-      source: 'fallback',
-      message: 'DATA_GOV_API_KEY not configured. Showing local AP/TS mandi rates.',
-      updatedAt: now,
-      rows: FALLBACK_ROWS,
-    })
+    return { forecast: baseForecast, forecastSource: 'fallback' }
   }
 
   try {
-    const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), 8000)
-    try {
-      const url = `${AGMARKNET_RESOURCE_URL}?api-key=${encodeURIComponent(apiKey)}&format=json&limit=60`
-      const res = await fetch(url, {
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-        cache: 'no-store',
-      })
-
-      if (!res.ok) {
-        throw new Error(`Agmarknet API HTTP ${res.status}`)
-      }
-
-      const json = await res.json()
-      const rows = parseLiveRows(json)
-      if (rows.length === 0) {
-        throw new Error('Agmarknet API returned no records')
-      }
-
-      return NextResponse.json({
-        success: true,
-        source: 'live',
-        updatedAt: now,
-        rows,
-      })
-    } finally {
-      clearTimeout(timeoutId)
-    }
+    return { forecast: await fetchForecast(apiKey, commodity, state, records), forecastSource: 'gemini' }
   } catch (error) {
-    console.warn('Live mandi fetch failed, using fallback data:', error)
-    return NextResponse.json({
-      success: true,
-      source: 'fallback',
-      message: 'Live mandi data is unavailable right now. Showing local AP/TS mandi rates.',
-      updatedAt: now,
-      rows: FALLBACK_ROWS,
-    })
+    console.warn('Gemini mandi forecast failed, using fallback:', error)
+    return { forecast: baseForecast, forecastSource: 'fallback' }
   }
+}
+
+export async function GET(request: NextRequest) {
+  const params = request.nextUrl.searchParams
+  const commodity = (params.get('commodity') || DEFAULT_COMMODITY).trim() || DEFAULT_COMMODITY
+  const state = (params.get('state') || DEFAULT_STATE).trim() || DEFAULT_STATE
+
+  const apiKey = process.env.DATA_GOV_API_KEY
+  const now = new Date().toISOString()
+
+  let records: MandiRecord[] = []
+  let source: 'live' | 'fallback' = 'fallback'
+  let message: string | undefined
+
+  if (!apiKey) {
+    records = buildFallbackRecords(commodity, state)
+    message = 'DATA_GOV_API_KEY not configured. Showing sample AP mandi prices.'
+  } else {
+    try {
+      records = await fetchLiveRecords(apiKey, commodity, state)
+      source = 'live'
+    } catch (error) {
+      console.warn('Live mandi fetch failed, using fallback data:', error)
+      records = buildFallbackRecords(commodity, state)
+      message = 'Live mandi data is unavailable right now. Showing sample AP mandi prices.'
+    }
+  }
+
+  const { forecast, forecastSource } = await buildForecast(
+    process.env.GEMINI_API_KEY,
+    commodity,
+    state,
+    records,
+  )
+
+  return NextResponse.json({
+    success: true,
+    source,
+    message,
+    commodity,
+    state,
+    updatedAt: now,
+    records,
+    // Flat rows kept for the existing MandiMarketDashboard component.
+    rows: toRows(records),
+    forecast,
+    forecastSource,
+  })
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { usePathname } from 'next/navigation'
 import { Download, X } from 'lucide-react'
 
 interface BeforeInstallPromptEvent extends Event {
@@ -11,6 +12,7 @@ interface BeforeInstallPromptEvent extends Event {
 const DISMISS_KEY = 'farmer_app_install_dismissed_v1'
 
 export default function InstallAppBanner() {
+  const pathname = usePathname()
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [visible, setVisible] = useState(false)
   const [isIOS, setIsIOS] = useState(false)
@@ -81,7 +83,9 @@ export default function InstallAppBanner() {
     <div
       role="region"
       aria-label="Install app"
-      className="fixed left-1/2 bottom-4 z-[60] w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 rounded-2xl border border-green-200 bg-white/95 p-3 shadow-xl backdrop-blur"
+      className={`fixed left-1/2 z-[60] w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 rounded-2xl border border-green-200 bg-white/95 p-3 shadow-xl backdrop-blur ${
+        pathname === '/' ? 'bottom-24' : 'bottom-4'
+      }`}
       style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
     >
       <div className="flex items-center gap-3">

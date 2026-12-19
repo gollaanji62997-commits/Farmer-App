@@ -1,20 +1,25 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { usePathname } from 'next/navigation'
 import { useI18nStore } from '@/stores/i18n-store'
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
   const { t, setLang } = useI18nStore()
   const [mounted, setMounted] = useState(false)
+  const pathname = usePathname()
 
   useEffect(() => {
     setMounted(true)
   }, [])
 
+  // The home page has its own language toggle in the top bar.
+  const showFloatingSwitcher = pathname !== '/'
+
   return (
     <>
       {children}
-      <LanguageSwitcher t={t} setLang={setLang} mounted={mounted} />
+      {showFloatingSwitcher && <LanguageSwitcher t={t} setLang={setLang} mounted={mounted} />}
     </>
   )
 }

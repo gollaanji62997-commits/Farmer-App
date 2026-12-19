@@ -1,0 +1,339 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import {
+  Sprout,
+  Search,
+  Bell,
+  MapPin,
+  BadgeCheck,
+  Gavel,
+  FileText,
+  Truck,
+  ShieldCheck,
+  Home as HomeIcon,
+  Store,
+  ClipboardList,
+  Phone,
+  ShoppingCart,
+  Star,
+} from 'lucide-react'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import RoleAvatar from '@/components/common/RoleAvatar'
+import BottomNav from '@/components/home/BottomNav'
+import ProfileDialog from '@/components/home/ProfileDialog'
+import { Card, SectionHeading, ActionCard } from '@/components/home/ui'
+
+type Lot = {
+  id: string
+  title: string
+  village: string
+  qty: string
+  price: string
+  farmer: string
+  grade: string
+  rating: number
+  emoji: string
+}
+
+const LOTS: Lot[] = [
+  {
+    id: 'l1',
+    title: 'Madanapalle Tomato',
+    village: 'Madanapalle, Annamayya',
+    qty: '500 kg',
+    price: '₹26/kg',
+    farmer: 'Ramaiah',
+    grade: 'Verified Grade A',
+    rating: 4.8,
+    emoji: '🍅',
+  },
+  {
+    id: 'l2',
+    title: 'Kurnool Onion',
+    village: 'Kurnool',
+    qty: '300 kg',
+    price: '₹22/kg',
+    farmer: 'Narayana',
+    grade: 'Verified Grade A',
+    rating: 4.6,
+    emoji: '🧅',
+  },
+  {
+    id: 'l3',
+    title: 'Madanapalle Chilli',
+    village: 'Madanapalle, Annamayya',
+    qty: '150 kg',
+    price: '₹88/kg',
+    farmer: 'Lakshmi Devi',
+    grade: 'Verified Grade A',
+    rating: 4.9,
+    emoji: '🌶️',
+  },
+]
+
+const NOTIFICATIONS = [
+  { title: 'New harvest lot', detail: 'Ramaiah added 500 kg tomato at ₹26/kg.' },
+  { title: 'Bid accepted', detail: 'Your ₹22/kg bid on Kurnool onion was accepted.' },
+  { title: 'Truck on the way', detail: 'Order #FF-2041 leaves Madanapalle at 4:00 PM.' },
+]
+
+export default function BuyerView() {
+  const [query, setQuery] = useState('')
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [notifyOpen, setNotifyOpen] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+
+  const lots = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return LOTS
+    return LOTS.filter(
+      (lot) =>
+        lot.title.toLowerCase().includes(q) ||
+        lot.village.toLowerCase().includes(q) ||
+        lot.farmer.toLowerCase().includes(q),
+    )
+  }, [query])
+
+  const scrollToLots = () => {
+    document.getElementById('lots')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F7FAF7] pb-28 text-gray-900">
+      <header className="mx-auto w-full max-w-3xl px-4 pt-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#15803D] text-white shadow-sm">
+              <Sprout className="h-5 w-5" />
+            </span>
+            <p className="truncate text-base font-extrabold tracking-tight text-gray-900">
+              FreshFarm <span className="text-[#15803D]">AI</span>
+            </p>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setNotifyOpen(true)}
+              aria-label="Notifications"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-sm transition-colors hover:text-[#15803D]"
+            >
+              <Bell className="h-[18px] w-[18px]" />
+              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              aria-label="Open profile"
+              className="rounded-full transition-transform active:scale-95"
+            >
+              <RoleAvatar role="buyer" size={38} />
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 flex items-end justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="truncate text-lg font-extrabold tracking-tight text-gray-900">Welcome, Buyer</h1>
+            <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-gray-500">
+              <MapPin className="h-3 w-3 shrink-0 text-[#15803D]" />
+              Ramesh Kumar · Wholesale Trader, Madanapalle
+            </p>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-700">
+            <ShoppingCart className="h-3 w-3" />
+            Buyer
+          </span>
+        </div>
+
+        {/* Search */}
+        <div className="relative mt-3">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search crop or village..."
+            aria-label="Search crop or village"
+            className="w-full rounded-2xl border border-gray-200 bg-white py-3 pl-10 pr-4 text-sm text-gray-900 shadow-sm outline-none transition-colors placeholder:text-gray-400 focus:border-[#15803D] focus:ring-2 focus:ring-emerald-100"
+          />
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-3xl space-y-5 px-4 pt-4">
+        {note && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+            <span>{note}</span>
+            <button type="button" onClick={() => setNote(null)} className="text-[10px] font-bold underline">
+              Close
+            </button>
+          </div>
+        )}
+
+        {/* Live harvest lots */}
+        <section id="lots" className="scroll-mt-4">
+          <SectionHeading
+            title="Live Harvest Lots"
+            action={
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-gray-500">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                {lots.length} lots live
+              </span>
+            }
+          />
+
+          {lots.length === 0 ? (
+            <Card className="p-6 text-center text-sm text-gray-500">No lots match your search.</Card>
+          ) : (
+            <div className="space-y-3">
+              {lots.map((lot) => (
+                <Card key={lot.id} className="p-3.5">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#F7FAF7] text-2xl">
+                      {lot.emoji}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold text-gray-900">{lot.title}</p>
+                          <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-gray-500">
+                            <MapPin className="h-3 w-3 shrink-0 text-gray-400" />
+                            {lot.village}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className="text-lg font-extrabold leading-none tracking-tight text-[#15803D]">
+                            {lot.price}
+                          </p>
+                          <p className="mt-1 text-[10px] font-medium text-gray-500">{lot.qty}</p>
+                        </div>
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-[#15803D]">
+                          <BadgeCheck className="h-3 w-3" />
+                          {lot.grade}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
+                          <Star className="h-2.5 w-2.5 fill-amber-500 text-amber-500" />
+                          {lot.rating}
+                        </span>
+                        <span className="text-[10px] text-gray-500">by {lot.farmer}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setNote(`Bid panel opened for ${lot.title} (${lot.price}). Demo only.`)}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#15803D] px-2 py-2.5 text-[11px] font-bold text-white transition-colors hover:bg-[#166534]"
+                    >
+                      <Gavel className="h-3.5 w-3.5" />
+                      Bid Now
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNote(`Order placed for ${lot.qty} of ${lot.title}. Demo only.`)}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2 py-2.5 text-[11px] font-bold text-[#15803D] transition-colors hover:bg-emerald-100"
+                    >
+                      <ShoppingCart className="h-3.5 w-3.5" />
+                      Buy Now
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNote(`Calling ${lot.farmer}... (demo call screen)`)}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-gray-200 bg-white px-2 py-2.5 text-[11px] font-bold text-gray-700 transition-colors hover:bg-gray-50"
+                    >
+                      <Phone className="h-3.5 w-3.5" />
+                      Call Farmer
+                    </button>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* 2x2 actions */}
+        <section>
+          <SectionHeading title="Tools" />
+          <div className="grid grid-cols-2 gap-3">
+            <ActionCard
+              icon={Gavel}
+              title="Live Bids"
+              subtitle="Track your open bids"
+              tone="green"
+              onClick={scrollToLots}
+            />
+            <ActionCard
+              icon={FileText}
+              title="My Orders & Invoices"
+              subtitle="Past orders and bills"
+              tone="amber"
+              onClick={() => setNote('Orders and invoices panel is a demo in this build.')}
+            />
+            <ActionCard
+              icon={Truck}
+              title="Logistics Tracking"
+              subtitle="Follow your trucks live"
+              tone="blue"
+              onClick={() => setNote('Logistics tracking is a demo in this build.')}
+            />
+            <ActionCard
+              icon={ShieldCheck}
+              title="Verified Farmers"
+              subtitle="Check farmer KYC and grade"
+              tone="violet"
+              onClick={() => setNote('All listed farmers are KYC verified in this demo.')}
+            />
+          </div>
+        </section>
+
+        <p className="px-1 text-center text-[10px] text-gray-400">
+          FreshFarm AI · Harvest lot data is a sample for this demo
+        </p>
+      </main>
+
+      <BottomNav
+        tabs={[
+          {
+            key: 'home',
+            label: 'Home',
+            icon: HomeIcon,
+            active: true,
+            onClick: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
+          },
+          { key: 'browse', label: 'Browse', icon: Store, onClick: scrollToLots },
+          { key: 'bids', label: 'Live Bids', icon: Gavel, onClick: scrollToLots },
+          {
+            key: 'orders',
+            label: 'Orders',
+            icon: ClipboardList,
+            onClick: () => setNote('Orders and invoices panel is a demo in this build.'),
+          },
+          { key: 'profile', label: 'Profile', avatarRole: 'buyer', onClick: () => setProfileOpen(true) },
+        ]}
+      />
+
+      <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
+
+      <Dialog open={notifyOpen} onOpenChange={setNotifyOpen}>
+        <DialogContent className="max-w-md rounded-2xl border-gray-100 bg-white">
+          <DialogHeader>
+            <DialogTitle>Notifications</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2">
+            {NOTIFICATIONS.map((item) => (
+              <div key={item.title} className="rounded-xl border border-gray-100 bg-[#F7FAF7] p-3">
+                <p className="text-sm font-bold text-gray-900">{item.title}</p>
+                <p className="mt-0.5 text-xs text-gray-600">{item.detail}</p>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
