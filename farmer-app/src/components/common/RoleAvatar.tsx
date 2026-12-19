@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import type { AppRole } from '@/stores/useUserStore'
-import { ROLE_PROFILES } from '@/stores/useUserStore'
+import { mergeProfile, useProfileStore } from '@/stores/useProfileStore'
 
 const TONE: Record<AppRole, string> = {
   farmer: 'bg-emerald-100 text-emerald-800',
@@ -19,8 +19,11 @@ export default function RoleAvatar({
   size?: number
   className?: string
 }) {
-  const profile = ROLE_PROFILES[role]
-  const [failed, setFailed] = useState(false)
+  const edits = useProfileStore((s) => s.edits[role])
+  const profile = mergeProfile(role, edits)
+  // Remember which source failed, so a new saved photo is tried again.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const failed = failedSrc === profile.avatar
   const initials = profile.name
     .split(' ')
     .map((part) => part[0])
@@ -36,14 +39,14 @@ export default function RoleAvatar({
       {failed ? (
         <span className="flex h-full w-full items-center justify-center text-xs font-bold">{initials}</span>
       ) : (
-        // External portrait, so use a plain img instead of next/image.
+        // Portraits can be data URLs or external images, so use a plain img.
         <img
           src={profile.avatar}
           alt={`${profile.name} profile photo`}
           width={size}
           height={size}
           loading="lazy"
-          onError={() => setFailed(true)}
+          onError={() => setFailedSrc(profile.avatar)}
           className="h-full w-full object-cover"
         />
       )}

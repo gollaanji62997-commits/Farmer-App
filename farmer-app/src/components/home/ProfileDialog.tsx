@@ -1,10 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { BadgeCheck, Check, ChevronRight, LayoutDashboard, LogIn, Sprout } from 'lucide-react'
+import { BadgeCheck, Check, ChevronRight, LayoutDashboard, LogIn, Pencil, Sprout } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import RoleAvatar from '@/components/common/RoleAvatar'
-import { ROLE_LABELS, ROLE_PROFILES, type AppRole, useUserStore } from '@/stores/useUserStore'
+import { ROLE_LABELS, type AppRole, useUserStore } from '@/stores/useUserStore'
+import { mergeProfile, useProfileStore } from '@/stores/useProfileStore'
 
 const ROLES: AppRole[] = ['farmer', 'buyer', 'admin']
 
@@ -23,7 +24,8 @@ export default function ProfileDialog({
 }) {
   const role = useUserStore((s) => s.role)
   const setRole = useUserStore((s) => s.setRole)
-  const profile = ROLE_PROFILES[role]
+  const edits = useProfileStore((s) => s.edits[role])
+  const profile = mergeProfile(role, edits)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -41,12 +43,24 @@ export default function ProfileDialog({
                 <BadgeCheck className="h-4 w-4 shrink-0 text-emerald-600" />
               </p>
               <p className="truncate text-xs text-gray-500">{profile.place}</p>
+              {edits?.phone ? (
+                <p className="truncate text-[11px] font-medium text-gray-400">{edits.phone}</p>
+              ) : null}
               <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
                 <Sprout className="h-3 w-3" />
                 {ROLE_LABELS[role]}
               </span>
             </div>
           </div>
+
+          <Link
+            href="/profile"
+            onClick={() => onOpenChange(false)}
+            className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-[#15803D] px-4 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#166534]"
+          >
+            <Pencil className="h-4 w-4" />
+            Edit Profile
+          </Link>
 
           <div className="mt-5">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">

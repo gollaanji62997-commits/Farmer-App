@@ -29,6 +29,7 @@ import BottomNav from '@/components/home/BottomNav'
 import ProfileDialog from '@/components/home/ProfileDialog'
 import { Card, SectionHeading, ActionCard } from '@/components/home/ui'
 import { loadLangFromStorage, useI18nStore } from '@/stores/i18n-store'
+import { useActiveProfileDetails } from '@/stores/useProfileStore'
 
 const WEATHER_URL =
   'https://api.open-meteo.com/v1/forecast?latitude=13.5503&longitude=78.5029&current=temperature_2m,weather_code&timezone=auto'
@@ -87,6 +88,7 @@ const SCHEMES = [
 
 export default function FarmerView() {
   const setLang = useI18nStore((s) => s.setLang)
+  const profile = useActiveProfileDetails()
   // Home reads English first. Telugu comes from the EN / TE pill.
   const [lang, setLocalLang] = useState<'en' | 'te'>('en')
   const [voiceOpen, setVoiceOpen] = useState(false)
@@ -205,7 +207,7 @@ export default function FarmerView() {
               </h1>
               <p className="mt-1 flex items-center gap-1.5 truncate text-xs font-medium text-gray-500">
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-[#15803D]" />
-                Ramaiah · Madanapalle, AP
+                {profile.name} · {profile.place}
               </p>
               <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-[#15803D]">
                 <Sprout className="h-3 w-3" />

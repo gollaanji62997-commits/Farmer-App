@@ -1,7 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { TrendingUp, TrendingDown, Minus, RefreshCw, MapPin, Sparkles, Sprout } from 'lucide-react'
+import Link from 'next/link'
+import { TrendingUp, TrendingDown, Minus, RefreshCw, MapPin, Sparkles, Sprout, ChevronRight } from 'lucide-react'
+import { cropSlug } from '@/lib/mandi-detail'
 
 type MandiRecord = {
   commodity: string
@@ -41,6 +43,7 @@ const CROPS = [
 ] as const
 
 const STATE = 'Andhra Pradesh'
+const SELECTED_CROP_KEY = 'freshfarm-mandi-crop'
 
 function perKg(price: number): string {
   return `₹${(price / 100).toFixed(2)}`
@@ -184,6 +187,16 @@ export default function MandiLiveWidget() {
   }, [])
 
   useEffect(() => {
+    // Restore the crop the farmer looked at last time.
+    try {
+      const saved = localStorage.getItem(SELECTED_CROP_KEY)
+      if (saved && CROPS.some((crop) => crop.commodity === saved)) setCommodity(saved)
+    } catch {
+      // Storage can be blocked. Keep the default crop.
+    }
+  }, [])
+
+  useEffect(() => {
     mountedRef.current = true
     load(commodity)
     return () => {
@@ -248,11 +261,18 @@ export default function MandiLiveWidget() {
         {CROPS.map((crop) => {
           const active = crop.commodity === commodity
           return (
-            <button
+            <Link
               key={crop.commodity}
-              type="button"
-              onClick={() => setCommodity(crop.commodity)}
-              aria-pressed={active}
+              href={`/mandi/${cropSlug(crop.commodity)}`}
+              onClick={() => {
+                setCommodity(crop.commodity)
+                try {
+                  localStorage.setItem(SELECTED_CROP_KEY, crop.commodity)
+                } catch {
+                  // Ignore storage errors.
+                }
+              }}
+              aria-label={`Open ${crop.en} price details`}
               className={`flex shrink-0 flex-col items-center gap-1.5 rounded-2xl p-1 transition-all ${
                 active ? 'bg-emerald-50' : ''
               }`}
@@ -272,7 +292,7 @@ export default function MandiLiveWidget() {
               >
                 {crop.en}
               </span>
-            </button>
+            </Link>
           )
         })}
       </div>
@@ -336,6 +356,14 @@ export default function MandiLiveWidget() {
           {hint}
         </p>
       )}
+
+      <Link
+        href={`/mandi/${cropSlug(commodity)}`}
+        className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-emerald-100 bg-emerald-50/60 px-3.5 py-2.5 text-xs font-bold text-[#15803D] transition-colors hover:bg-emerald-50"
+      >
+        Full price trends, graph and sowing date
+        <ChevronRight className="h-4 w-4 shrink-0" />
+      </Link>
 
       {/* Market list */}
       <div className="mt-4">
