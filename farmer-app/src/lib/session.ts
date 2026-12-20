@@ -8,7 +8,11 @@ export type StoredUserSession = {
   createdAt: string
   village?: string
   district?: string
+  state?: string
+  mainCrops?: string[]
+  shopName?: string
   language?: string
+  profileCompleted?: boolean
 }
 
 export type StoredAdminSession = {
