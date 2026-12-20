@@ -1,0 +1,167 @@
+-- FreshFarm AI - Supabase schema
+-- Run this in the Supabase SQL editor to create all tables used by the app.
+-- Row Level Security is disabled for demo/admin use.
+
+create extension if not exists "uuid-ossp";
+
+create table if not exists profiles (
+  id uuid primary key,
+  full_name text,
+  name text,
+  email text,
+  role text default 'buyer',
+  phone text,
+  village text,
+  state text,
+  district text,
+  main_crops text,
+  kyc_status text default 'pending',
+  kyc_grade text default 'C',
+  rating numeric default 0,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+create table if not exists harvest_lots (
+  id text primary key,
+  farmer_id text,
+  farmer_name text,
+  crop_name text,
+  price_per_kg numeric,
+  quantity_kg numeric,
+  location text,
+  village text,
+  district text,
+  state text,
+  category text,
+  image_url text,
+  grade text,
+  rating numeric default 0,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+create table if not exists bids (
+  id text primary key,
+  lot_id text,
+  lot_title text,
+  buyer_id text,
+  buyer_name text,
+  farmer_id text,
+  bid_amount numeric,
+  quantity_kg numeric,
+  type text,
+  payment_mode text,
+  status text default 'open',
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+create table if not exists orders (
+  id text primary key,
+  buyer_id text,
+  buyer_name text,
+  farmer_id text,
+  farmer_name text,
+  crop_name text,
+  quantity_kg numeric,
+  price_per_kg numeric,
+  total_amount numeric,
+  payment_mode text,
+  status text default 'PENDING',
+  delivery_partner text,
+  tracking_id text,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+create table if not exists order_items (
+  id text primary key,
+  order_id text,
+  product_id text,
+  quantity numeric,
+  price numeric,
+  farmer_id text,
+  created_at timestamptz default now()
+);
+
+create table if not exists logistics_bookings (
+  id text primary key,
+  user_id text,
+  crop_volume numeric,
+  volume_unit text,
+  pickup_village text,
+  pickup_district text,
+  destination_mandi text,
+  vehicle_type text,
+  pooled boolean default false,
+  estimated_fare numeric,
+  driver_name text,
+  driver_phone text,
+  vehicle_number text,
+  status text default 'booked',
+  created_at timestamptz default now()
+);
+
+create table if not exists logistics_shipments (
+  id text primary key,
+  order_id text,
+  driver_name text,
+  driver_phone text,
+  vehicle_type text,
+  vehicle_number text,
+  pickup_location text,
+  drop_location text,
+  status text default 'pending',
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+create table if not exists mandi_rates (
+  id text primary key,
+  state text,
+  district text,
+  market text,
+  commodity text,
+  variety text,
+  grade text,
+  min_price numeric,
+  max_price numeric,
+  modal_price numeric,
+  arrival_date text,
+  created_at timestamptz default now()
+);
+
+create table if not exists disputes (
+  id text primary key,
+  reporter_id text,
+  reporter_name text,
+  reporter_role text,
+  subject text,
+  description text,
+  status text default 'open',
+  resolution text,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+create table if not exists announcements (
+  id text primary key,
+  title_en text,
+  title_te text,
+  body_en text,
+  body_te text,
+  created_at timestamptz default now()
+);
+
+-- Disable RLS for demo/admin use
+alter table profiles disable row level security;
+alter table harvest_lots disable row level security;
+alter table bids disable row level security;
+alter table orders disable row level security;
+alter table order_items disable row level security;
+alter table logistics_bookings disable row level security;
+alter table logistics_shipments disable row level security;
+alter table mandi_rates disable row level security;
+alter table disputes disable row level security;
+alter table announcements disable row level security;

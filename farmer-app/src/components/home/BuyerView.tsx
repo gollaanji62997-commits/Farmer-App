@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import {
   Sprout,
   Search,
@@ -91,6 +92,7 @@ const NOTIFICATIONS = [
 ]
 
 export default function BuyerView() {
+  const router = useRouter()
   const user = useAuthStore((s) => s.user)
   const [query, setQuery] = useState('')
   const [pooledLots, setPooledLots] = useState<ReturnType<typeof loadPoolLots>>([])
@@ -105,6 +107,8 @@ export default function BuyerView() {
   const [bidType, setBidType] = useState<'bid' | 'buy'>('bid')
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('cash_farm_gate')
   const [savingBid, setSavingBid] = useState(false)
+  const [bidAmount, setBidAmount] = useState('')
+  const [buyQty, setBuyQty] = useState('1')
 
   const allLots = useMemo(() => {
     const mappedPools: Lot[] = pooledLots.map((lot) => ({
@@ -142,11 +146,23 @@ export default function BuyerView() {
     setSelectedLot(lot)
     setBidType(type)
     setPaymentMode('cash_farm_gate')
+    setBidAmount('')
+    setBuyQty('1')
     setBidModalOpen(true)
   }
 
+  const currentPrice = parseFloat(String(selectedLot?.price || '').replace(/[^0-9.]/g, '')) || 0
+
   const confirmBid = async () => {
     if (!selectedLot) return
+    if (bidType === 'bid') {
+      const amt = parseFloat(bidAmount)
+      if (!amt || amt <= currentPrice) {
+        setNote(`Bid must be greater than current price ₹${currentPrice}/kg.`)
+        return
+      }
+    }
+    const qty = Math.max(1, parseFloat(buyQty) || 1)
     setSavingBid(true)
     const record = {
       id: `bid-${Date.now()}`,
@@ -157,13 +173,39 @@ export default function BuyerView() {
       createdAt: new Date().toISOString(),
     }
     try {
-      const { supabase } = await import('@/lib/supabase')
-      await supabase.from('bids').insert({
-        lot_id: selectedLot.id,
-        type: bidType,
-        payment_mode: paymentMode,
-        created_at: record.createdAt,
-      })
+      const { supabase, isSupabaseConfigured } = await import('@/lib/supabase')
+      if (bidType === 'bid') {
+        await supabase.from('bids').insert({
+          id: record.id,
+          lot_id: selectedLot.id,
+          lot_title: selectedLot.title,
+          bid_amount: parseFloat(bidAmount),
+          type: bidType,
+          payment_mode: paymentMode,
+          status: 'open',
+          created_at: record.createdAt,
+        })
+      } else {
+        const total = currentPrice * qty
+        const orderId = `ord-${Date.now()}`
+        await supabase.from('orders').insert({
+          id: orderId,
+          buyer_name: 'Buyer',
+          farmer_name: selectedLot.farmer,
+          crop_name: selectedLot.title,
+          quantity_kg: qty,
+          price_per_kg: currentPrice,
+          total_amount: total,
+          payment_mode: paymentMode,
+          status: 'PENDING',
+          created_at: record.createdAt,
+        })
+        try {
+          const existing = JSON.parse(localStorage.getItem('freshfarm_orders') || '[]')
+          existing.unshift({ id: orderId, buyer_name: 'Buyer', farmer_name: selectedLot.farmer, crop_name: selectedLot.title, quantity_kg: qty, total_amount: total, status: 'PENDING', created_at: record.createdAt })
+          localStorage.setItem('freshfarm_orders', JSON.stringify(existing.slice(0, 50)))
+        } catch {}
+      }
     } catch {
       // fallback to localStorage only
     }
@@ -173,6 +215,9 @@ export default function BuyerView() {
     )
     setBidModalOpen(false)
     setSavingBid(false)
+    if (bidType === 'buy') {
+      setTimeout(() => { window.location.href = '/orders' }, 500)
+    }
   }
 
   return (
@@ -339,7 +384,15 @@ export default function BuyerView() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setNote(`Calling ${lot.farmer}... (demo call screen)`)}
+                      onClick={() => {
+                        const phone = '9876543210'
+                        if (phone) {
+                          window.location.href = `tel:+91${phone}`
+                        } else {
+                          navigator.clipboard?.writeText(phone).catch(() => {})
+                          setNote(`Farmer ${lot.farmer}'s number copied to clipboard.`)
+                        }
+                      }}
                       className="inline-flex items-center justify-center gap-1 rounded-xl border border-gray-200 bg-white px-2 py-2.5 text-[11px] font-bold text-gray-700 transition-colors hover:bg-gray-50"
                     >
                       <Phone className="h-3.5 w-3.5" />
@@ -361,28 +414,28 @@ export default function BuyerView() {
               title="Live Bids"
               subtitle="Track your open bids"
               tone="green"
-              onClick={scrollToLots}
+              onClick={() => router.push('/bids')}
             />
             <ActionCard
               icon={FileText}
               title="My Orders & Invoices"
               subtitle="Past orders and bills"
               tone="amber"
-              onClick={() => setNote('Orders and invoices panel is a demo in this build.')}
+              onClick={() => router.push('/orders')}
             />
             <ActionCard
               icon={Truck}
               title="Logistics Tracking"
               subtitle="Follow your trucks live"
               tone="blue"
-              onClick={() => setNote('Logistics tracking is a demo in this build.')}
+              onClick={() => router.push('/logistics')}
             />
             <ActionCard
               icon={ShieldCheck}
               title="Verified Farmers"
               subtitle="Check farmer KYC and grade"
               tone="violet"
-              onClick={() => setNote('All listed farmers are KYC verified in this demo.')}
+              onClick={() => router.push('/farmers')}
             />
           </div>
         </section>
@@ -398,6 +451,18 @@ export default function BuyerView() {
             <DialogTitle>{bidType === 'bid' ? 'Place Bid' : 'Buy Now'}{selectedLot ? ` · ${selectedLot.title}` : ''}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
+            {bidType === 'bid' ? (
+              <div>
+                <label className="text-xs text-gray-600">Bid amount (₹/kg) — must be &gt; ₹{currentPrice}</label>
+                <input type="number" value={bidAmount} onChange={(e) => setBidAmount(e.target.value)} className="mt-1 w-full rounded-md border px-3 py-2 text-sm" placeholder="Enter bid amount" />
+              </div>
+            ) : (
+              <div>
+                <label className="text-xs text-gray-600">Quantity (kg)</label>
+                <input type="number" value={buyQty} onChange={(e) => setBuyQty(e.target.value)} className="mt-1 w-full rounded-md border px-3 py-2 text-sm" placeholder="Quantity in kg" />
+                <p className="mt-1 text-xs text-gray-500">Total: ₹{(currentPrice * (parseFloat(buyQty) || 0)).toFixed(0)}</p>
+              </div>
+            )}
             <p className="text-xs text-gray-500">Select how you will pay the farmer.</p>
             <div className="space-y-2">
               {PAYMENT_MODE_OPTIONS.map((opt) => (
@@ -441,7 +506,7 @@ export default function BuyerView() {
             key: 'orders',
             label: 'Orders',
             icon: ClipboardList,
-            onClick: () => setNote('Orders and invoices panel is a demo in this build.'),
+            onClick: () => router.push('/orders'),
           },
           { key: 'profile', label: 'Profile', avatarRole: 'buyer', onClick: () => setProfileOpen(true) },
         ]}

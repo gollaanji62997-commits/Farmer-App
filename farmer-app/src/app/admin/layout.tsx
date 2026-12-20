@@ -15,6 +15,11 @@ import {
   Settings,
   LogOut,
   Bell,
+  Gavel,
+  Truck,
+  MapPin,
+  AlertTriangle,
+  Download,
 } from 'lucide-react'
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -37,8 +42,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const navigation = [
     { name: 'Dashboard', href: '/admin', icon: LayoutDashboard },
     { name: 'Users', href: '/admin/users', icon: Users },
-    { name: 'Products', href: '/admin/products', icon: Package },
+    { name: 'Harvest Lots', href: '/admin/lots', icon: Package },
+    { name: 'Live Bids', href: '/admin/bids', icon: Gavel },
     { name: 'Orders', href: '/admin/orders', icon: ShoppingBag },
+    { name: 'Logistics', href: '/admin/logistics', icon: Truck },
+    { name: 'Mandi Rates', href: '/admin/mandi', icon: MapPin },
+    { name: 'Disputes', href: '/admin/disputes', icon: AlertTriangle },
+    { name: 'Reports', href: '/admin/reports', icon: Download },
     { name: 'Analytics', href: '/admin/analytics', icon: BarChart3 },
     { name: 'Settings', href: '/admin/settings', icon: Settings },
   ]
