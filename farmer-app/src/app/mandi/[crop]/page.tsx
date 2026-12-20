@@ -243,11 +243,12 @@ export default function MandiCropPage({ params }: { params: { crop: string } }) 
       const res = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' })
       const data = (await res.json().catch(() => null)) as MandiApiResponse | null
       if (!res.ok || !data || !Array.isArray(data.records)) throw new Error(`HTTP ${res.status}`)
-      setRecords(data.records)
+      const stateFiltered = data.records.filter((record) => record.state.toLowerCase().includes(STATE.toLowerCase()))
+      setRecords(stateFiltered)
       setForecast(data.forecast ?? null)
       setForecastSource(data.forecastSource === 'gemini' ? 'gemini' : 'fallback')
       setSource(data.source === 'live' || data.source === 'official_agmarknet' ? 'live' : 'fallback')
-      setHint(data.source === 'fallback' ? data.message ?? null : null)
+      setHint(data.message ?? null)
     } catch {
       setRecords([])
       setFailed(true)
@@ -346,7 +347,7 @@ export default function MandiCropPage({ params }: { params: { crop: string } }) 
   const prevDay = days[days.length - 2]
 
   return (
-    <div className="min-h-screen bg-[#F2F7F4] pb-10 text-gray-900">
+    <div className="min-h-screen bg-[#F2F7F4] pb-24 text-gray-900">
       <div className="mx-auto w-full max-w-md px-4 pt-4">
         {/* Header */}
         <div className="flex items-center gap-2">

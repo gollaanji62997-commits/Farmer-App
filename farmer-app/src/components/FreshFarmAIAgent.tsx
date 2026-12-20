@@ -214,11 +214,10 @@ export default function FreshFarmAIAgent() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="fixed bottom-24 right-4 z-50 flex items-center gap-2 rounded-full bg-gradient-to-r from-emerald-500 to-amber-500 px-4 py-4 text-white shadow-2xl shadow-emerald-400/60 ring-4 ring-white/70 transition-transform hover:scale-110 md:bottom-6 md:right-6"
+        className="fixed bottom-20 right-3 z-40 flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-r from-emerald-500 to-amber-500 text-white shadow-lg ring-2 ring-white/70 transition-transform hover:scale-110"
         aria-label="AI Helper"
       >
-        <Bot className="h-6 w-6" />
-        <span className="text-xs font-extrabold">AI Helper</span>
+        <Bot className="h-5 w-5" />
       </button>
 
       {open && (

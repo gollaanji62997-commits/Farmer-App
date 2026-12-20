@@ -111,7 +111,11 @@ export default function MandiMarketsPage() {
       })
       const data = (await res.json().catch(() => null)) as MandiApiResponse | null
       if (!res.ok || !data) throw new Error(`HTTP ${res.status}`)
-      setRecords(Array.isArray(data.records) ? data.records : [])
+      const incomingRecords = Array.isArray(data.records) ? data.records : []
+      const stateFiltered = state
+        ? incomingRecords.filter((record) => record.state.toLowerCase().includes(state.toLowerCase()))
+        : incomingRecords
+      setRecords(stateFiltered)
       setMarkets(Array.isArray(data.markets) ? data.markets : [])
       setDistricts(Array.isArray(data.districts) ? data.districts : [])
       setSource(data.source === 'official_agmarknet' || data.source === 'live' ? (data.source as any) : 'fallback')
@@ -183,7 +187,7 @@ export default function MandiMarketsPage() {
   const isLive = source === 'official_agmarknet' || source === 'live'
 
   return (
-    <div className="min-h-screen bg-[#F2F7F4] pb-10 text-gray-900">
+    <div className="min-h-screen bg-[#F2F7F4] pb-24 text-gray-900">
       <div className="mx-auto w-full max-w-4xl px-4 pt-4">
         <div className="flex items-center gap-2">
           <Link

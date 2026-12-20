@@ -466,14 +466,18 @@ export async function GET(request: NextRequest) {
       const reason = error instanceof Error ? error.message : String(error)
       console.warn('Agmarknet state fetch failed:', reason)
       agmarknetError = reason
-      const cached = stateRecordCache.get(forecastStateKey)
-      if (cached && cached.length) stateRecords = cached
+      const cached = (stateRecordCache.get(forecastStateKey) || []).filter((r) => r.state.toLowerCase().includes(forecastStateKey.toLowerCase()))
+      if (cached.length) stateRecords = cached
     }
   }
 
   // In-memory filtering from the cached state dataset.
   const filterRecords = (input: MandiRecord[]) => {
     let result = input
+    if (state) {
+      const stateNeedle = state.toLowerCase()
+      result = result.filter((record) => record.state.toLowerCase().includes(stateNeedle))
+    }
     if (district) {
       const needle = district.toLowerCase()
       result = result.filter((record) => record.district.toLowerCase().includes(needle))
@@ -492,7 +496,7 @@ export async function GET(request: NextRequest) {
 
   if (!apiKey) {
     message = 'DATA_GOV_API_KEY is not configured. Live mandi prices are unavailable.'
-    debugReason = message
+    debugReason = undefined
     // Last-resort live intelligence for a single selected district.
     if (district && geminiApiKey) {
       try {
@@ -507,7 +511,7 @@ export async function GET(request: NextRequest) {
         const geminiReason = geminiError instanceof Error ? geminiError.message : String(geminiError)
         console.warn('Gemini live intelligence failed:', geminiReason)
         // Graceful fallback: nearest major APMC cached rate.
-        const cached = stateRecordCache.get(forecastStateKey) || []
+        const cached = (stateRecordCache.get(forecastStateKey) || []).filter((r) => r.state.toLowerCase().includes(forecastStateKey.toLowerCase()))
         if (cached.length) {
           records = [cached[0]]
           source = 'official_agmarknet'
@@ -537,7 +541,7 @@ export async function GET(request: NextRequest) {
       } catch (geminiError) {
         const geminiReason = geminiError instanceof Error ? geminiError.message : String(geminiError)
         console.warn('Gemini live intelligence failed:', geminiReason)
-        const cached = stateRecordCache.get(forecastStateKey) || []
+        const cached = (stateRecordCache.get(forecastStateKey) || []).filter((r) => r.state.toLowerCase().includes(forecastStateKey.toLowerCase()))
         if (cached.length) {
           records = [cached[0]]
           source = 'official_agmarknet'
@@ -551,8 +555,8 @@ export async function GET(request: NextRequest) {
       }
     } else {
       records = []
-      message = agmarknetError ? 'Live mandi data is unavailable right now for this selection.' : 'Live mandi data is unavailable right now for this selection.'
-      debugReason = agmarknetError
+      message = `No official records uploaded yet for ${forecastStateKey} — try selecting another district or check back after the auction`
+      debugReason = undefined
     }
   } else {
     records = filterRecords(stateRecords)
@@ -573,7 +577,7 @@ export async function GET(request: NextRequest) {
       } catch (geminiError) {
         const geminiReason = geminiError instanceof Error ? geminiError.message : String(geminiError)
         console.warn('Gemini live intelligence failed:', geminiReason)
-        const cached = stateRecordCache.get(forecastStateKey) || []
+        const cached = (stateRecordCache.get(forecastStateKey) || []).filter((r) => r.state.toLowerCase().includes(forecastStateKey.toLowerCase()))
         if (cached.length) {
           records = [cached[0]]
           source = 'official_agmarknet'
@@ -586,7 +590,11 @@ export async function GET(request: NextRequest) {
         }
       }
     } else {
-      message = undefined
+      if (records.length === 0) {
+        message = `No official records uploaded yet for ${forecastStateKey} — try selecting another district or check back after the auction`
+      } else {
+        message = undefined
+      }
       debugReason = undefined
     }
   }
