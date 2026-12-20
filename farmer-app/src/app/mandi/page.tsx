@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import PriceAdvisoryCard from '@/components/mandi/PriceAdvisoryCard'
+import { INDIAN_DISTRICTS, INDIAN_STATES } from '@/data/indianDistricts'
 
 type MandiRecord = {
   commodity: string
@@ -26,23 +27,7 @@ type MandiApiResponse = {
   records?: MandiRecord[]
 }
 
-const STATES = [
-  'Andhra Pradesh',
-  'Telangana',
-  'Karnataka',
-  'Tamil Nadu',
-  'Maharashtra',
-  'Gujarat',
-  'Madhya Pradesh',
-  'Rajasthan',
-  'Uttar Pradesh',
-  'Punjab',
-  'Haryana',
-  'Bihar',
-  'West Bengal',
-  'Odisha',
-  'Kerala',
-]
+const STATES = INDIAN_STATES
 
 const COMMODITIES = [
   '',
@@ -154,6 +139,10 @@ export default function MandiMarketsPage() {
     return markets.filter((m) => m.toLowerCase().includes(needle))
   }, [markets, marketQuery])
 
+  const localDistricts = useMemo(() => INDIAN_DISTRICTS[state] ?? [], [state])
+
+
+
   const useGps = useCallback(async () => {
     if (!navigator.geolocation) {
       setGpsError('Geolocation is not supported by this browser.')
@@ -171,9 +160,13 @@ export default function MandiMarketsPage() {
           const addr = data?.address || {}
           const detectedState = addr.state || addr.region
           const detectedDistrict = addr.state_district || addr.county || addr.city_district
-          if (detectedState) setState(detectedState)
+          const matchedState = STATES.find((s) => s.toLowerCase() === String(detectedState || '').toLowerCase())
+          if (matchedState) setState(matchedState)
+          else if (detectedState) setState(detectedState)
           if (detectedDistrict) setDistrict(detectedDistrict)
+          else setDistrict('')
           setMarket('')
+          setMarketQuery('')
         } catch (err) {
           setGpsError('Could not detect location.')
         } finally {
@@ -208,7 +201,12 @@ export default function MandiMarketsPage() {
               State
               <select
                 value={state}
-                onChange={(e) => setState(e.target.value)}
+                onChange={(e) => {
+                  setState(e.target.value)
+                  setDistrict('')
+                  setMarket('')
+                  setMarketQuery('')
+                }}
                 className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
               >
                 {STATES.map((s) => (
@@ -219,19 +217,35 @@ export default function MandiMarketsPage() {
               </select>
             </label>
             <label className="text-xs font-bold text-gray-600">
-              District
+              District (searchable)
               <input
                 list="districts"
                 value={district}
                 onChange={(e) => setDistrict(e.target.value)}
-                placeholder="Type or select district"
+                placeholder="Type or select district (All Districts Overview if empty)"
                 className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
               />
               <datalist id="districts">
-                {districts.map((d) => (
+                {localDistricts.map((d) => (
                   <option key={d} value={d} />
                 ))}
               </datalist>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDistrict('')}
+                  className={`rounded-full border px-3 py-1 text-xs font-bold ${
+                    district === ''
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                      : 'border-gray-200 bg-white text-gray-600'
+                  }`}
+                >
+                  All Districts Overview
+                </button>
+                <span className="text-[10px] text-gray-400">
+                  {localDistricts.length} districts in {state}
+                </span>
+              </div>
             </label>
             <label className="text-xs font-bold text-gray-600">
               Commodity

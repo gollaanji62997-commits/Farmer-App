@@ -31,37 +31,6 @@ export type MandiForecast = {
   reasonTelugu: string
 }
 
-// Realistic AP mandi data used when the API key is missing or the request fails.
-// Prices are per quintal, in INR.
-const FALLBACK_MARKETS = [
-  { market: 'Madanapalle', district: 'Annamayya', spread: 180 },
-  { market: 'Kurnool', district: 'Kurnool', spread: 150 },
-  { market: 'Nellore', district: 'S.P.S. Nellore', spread: 200 },
-  { market: 'Ongole', district: 'Prakasam', spread: 165 },
-] as const
-
-const FALLBACK_BASE_PRICES: Record<string, number> = {
-  tomato: 1280,
-  onion: 1450,
-  potato: 1650,
-  paddy: 1880,
-  rice: 2450,
-  maize: 2010,
-  groundnut: 5260,
-  cotton: 5740,
-  chilli: 9050,
-  'red chilli': 9050,
-  turmeric: 7450,
-  'bengal gram': 5120,
-  'sweet potato': 2350,
-  brinjal: 1150,
-  bhindi: 1900,
-}
-
-function fallbackBasePrice(commodity: string): number {
-  return FALLBACK_BASE_PRICES[commodity.trim().toLowerCase()] ?? 1280
-}
-
 const FORECAST_FALLBACK: MandiForecast = {
   trend: 'stable',
   percentChange: '0%',
@@ -76,27 +45,6 @@ function todayIsoDate(): string {
   const day = String(now.getDate()).padStart(2, '0')
   const month = String(now.getMonth() + 1).padStart(2, '0')
   return `${day}/${month}/${now.getFullYear()}`
-}
-
-function buildFallbackRecords(commodity: string, state: string): MandiRecord[] {
-  const arrivalDate = todayIsoDate()
-  const base = fallbackBasePrice(commodity)
-  return FALLBACK_MARKETS.map(({ market, district, spread }, index) => {
-    // Small per-market offset so the records are not identical.
-    const modal = Math.max(1, base + [-40, -90, 50, -35][index % 4])
-    const min = Math.max(0, modal - Math.round(spread / 2))
-    const max = modal + Math.round(spread / 2)
-    return {
-      commodity,
-      market,
-      district,
-      state,
-      min_price: min,
-      max_price: max,
-      modal_price: modal,
-      arrival_date: arrivalDate,
-    }
-  })
 }
 
 function pickField(item: Record<string, unknown>, ...keys: string[]): unknown {
@@ -256,6 +204,94 @@ async function fetchLiveRecords(
   return records.slice(0, limit)
 }
 
+async function fetchGeminiLivePrice(
+  apiKey: string,
+  state: string,
+  district: string,
+  commodity: string,
+): Promise<MandiRecord | null> {
+  const model = 'gemini-3.5-flash-lite'
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
+  const today = todayIsoDate()
+  const prompt = `You are a live Indian agricultural mandi price assistant. Use Google Search to find the current live wholesale APMC market rate for ${commodity} in ${district}, ${state}, India.
+
+Return ONLY valid JSON with this exact shape (no markdown, no extra text):
+{"minPrice": number, "modalPrice": number, "maxPrice": number, "marketName": string, "district": string, "arrivalDate": string}
+
+Rules:
+- Prices must be per quintal in INR (Indian Rupees).
+- minPrice <= modalPrice <= maxPrice.
+- marketName is the APMC market name.
+- district should be "${district}".
+- arrivalDate in DD/MM/YYYY format for today or the latest available date (today is ${today}).
+- If no reliable live data exists, return null.
+`
+  const payload = {
+    contents: [{ parts: [{ text: prompt }] }],
+    tools: [{ googleSearch: {} }],
+    generationConfig: { temperature: 0.2 },
+  }
+
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), 15000)
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+      cache: 'no-store',
+    })
+    if (!res.ok) {
+      throw new Error(`Gemini API HTTP ${res.status}`)
+    }
+    const data = await res.json().catch(() => null)
+    const text = extractForecastText(data)
+    if (!text || text.trim().toLowerCase() === 'null') return null
+
+    const cleaned = text.replace(/```json|```/g, '').trim()
+    let parsed: Record<string, unknown> | null = null
+    try {
+      parsed = JSON.parse(cleaned)
+    } catch {
+      const match = cleaned.match(/\{[\s\S]*\}/)
+      if (match) {
+        try {
+          parsed = JSON.parse(match[0])
+        } catch {
+          parsed = null
+        }
+      }
+    }
+    if (!parsed || typeof parsed !== 'object') return null
+    if (parsed === null) return null
+
+    const minPrice = toNumber(parsed.minPrice ?? parsed.min_price)
+    const modalPrice = toNumber(parsed.modalPrice ?? parsed.modal_price)
+    const maxPrice = toNumber(parsed.maxPrice ?? parsed.max_price)
+    const marketName = toTitleCase(String(parsed.marketName ?? parsed.market ?? '').trim())
+    const parsedDistrict = toTitleCase(String(parsed.district ?? district).trim())
+    const arrivalDate = String(parsed.arrivalDate ?? parsed.arrival_date ?? today).trim() || today
+
+    if (modalPrice <= 0) return null
+    const safeMin = minPrice > 0 ? minPrice : modalPrice
+    const safeMax = maxPrice > 0 ? maxPrice : modalPrice
+
+    return {
+      commodity: toTitleCase(commodity),
+      market: marketName || `${district} APMC`,
+      district: parsedDistrict || toTitleCase(district),
+      state: toTitleCase(state),
+      min_price: safeMin,
+      max_price: safeMax,
+      modal_price: modalPrice,
+      arrival_date: arrivalDate,
+    }
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
+
 function parseForecast(raw: unknown): MandiForecast | null {
   if (!raw || typeof raw !== 'object') return null
   const obj = raw as Record<string, unknown>
@@ -405,7 +441,7 @@ export async function GET(request: NextRequest) {
   const now = new Date().toISOString()
 
   let records: MandiRecord[] = []
-  let source: 'official_agmarknet' | 'fallback' = 'fallback'
+  let source: 'official_agmarknet' | 'live' | 'fallback' = 'fallback'
   let message: string | undefined
   let debugReason: string | undefined
 
@@ -417,27 +453,60 @@ export async function GET(request: NextRequest) {
     limit,
   }
 
+  const geminiApiKey = (process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY)?.trim()
+
   if (!apiKey) {
-    records = buildFallbackRecords(commodity || DEFAULT_COMMODITY, state || DEFAULT_STATE)
-    message = 'DATA_GOV_API_KEY not configured. Showing sample AP mandi prices.'
+    message = 'DATA_GOV_API_KEY is not configured. Live mandi prices are unavailable.'
     debugReason = message
+    // Last-resort live intelligence for a single selected district.
+    if (district && geminiApiKey) {
+      const geminiRecord = await fetchGeminiLivePrice(geminiApiKey, state || DEFAULT_STATE, district, commodity || DEFAULT_COMMODITY)
+      if (geminiRecord) {
+        records = [geminiRecord]
+        source = 'live'
+        message = 'Live Market Intelligence'
+        debugReason = undefined
+      }
+    }
   } else {
     try {
       records = await fetchLiveRecords(apiKey, filters)
       source = 'official_agmarknet'
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
-      console.warn('Live mandi fetch failed, using fallback data:', reason)
-      records = buildFallbackRecords(commodity || DEFAULT_COMMODITY, state || DEFAULT_STATE)
-      message = 'Live mandi data is unavailable right now. Showing sample AP mandi prices.'
+      console.warn('Live mandi fetch failed, trying Gemini live intelligence:', reason)
       debugReason = reason
+      // Step B: if Agmarknet has 0 records, query Gemini with Google Search grounding.
+      if (district && geminiApiKey) {
+        try {
+          const geminiRecord = await fetchGeminiLivePrice(geminiApiKey, state || DEFAULT_STATE, district, commodity || DEFAULT_COMMODITY)
+          if (geminiRecord) {
+            records = [geminiRecord]
+            source = 'live'
+            message = 'Live Market Intelligence'
+            debugReason = undefined
+          } else {
+            records = []
+            message = 'Live mandi data is unavailable right now for this selection.'
+          }
+        } catch (geminiError) {
+          const geminiReason = geminiError instanceof Error ? geminiError.message : String(geminiError)
+          console.warn('Gemini live intelligence failed:', geminiReason)
+          records = []
+          message = 'Live mandi data is unavailable right now for this selection.'
+          debugReason = geminiReason
+        }
+      } else {
+        records = []
+        message = 'Live mandi data is unavailable right now for this selection.'
+      }
     }
   }
 
   const forecastCommodity = commodity || DEFAULT_COMMODITY
   const forecastState = state || DEFAULT_STATE
   const { forecast, forecastSource } = await buildForecast(
-    process.env.GEMINI_API_KEY,
+    geminiApiKey,
     forecastCommodity,
     forecastState,
     records,
