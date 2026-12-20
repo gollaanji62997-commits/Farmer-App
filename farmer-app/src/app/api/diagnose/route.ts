@@ -92,10 +92,10 @@ export async function POST(request: NextRequest) {
       return { res, data, text }
     }
 
-    let { res, data, text } = await callGemini('gemini-2.5-flash')
+    let { res, data, text } = await callGemini('gemini-3.8-flash')
 
     if (!res.ok && res.status === 404) {
-      const fallback = await callGemini('gemini-2.0-flash')
+      const fallback = await callGemini('gemini-3.8-flash')
       res = fallback.res
       data = fallback.data
       text = fallback.text
@@ -103,7 +103,7 @@ export async function POST(request: NextRequest) {
 
     if (!res.ok && (res.status === 429 || res.status === 503)) {
       await new Promise((resolve) => setTimeout(resolve, 1200))
-      const retry = await callGemini('gemini-2.5-flash')
+      const retry = await callGemini('gemini-3.8-flash')
       res = retry.res
       data = retry.data
       text = retry.text
