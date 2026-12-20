@@ -17,6 +17,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { useAuthStore } from '@/stores/auth-store'
 import { useI18nStore } from '@/stores/i18n-store'
+import { useLanguageStore } from '@/stores/useLanguageStore'
 import { useTeluguSpeech } from '@/hooks/useTeluguSpeech'
 import {
   User,
@@ -50,6 +51,8 @@ import {
 export default function FarmerSettingsPage() {
   const { user, updateProfile } = useAuthStore()
   const { lang } = useI18nStore()
+  const language = useLanguageStore((s) => s.lang)
+  const setLanguage = useLanguageStore((s) => s.setLang)
   const { speakTelugu } = useTeluguSpeech()
 
   // Account state
@@ -58,7 +61,7 @@ export default function FarmerSettingsPage() {
     email: user?.email || '',
     phone: user?.phone || '',
     location: user?.address || 'Nashik, Maharashtra',
-    language: 'en',
+    language: language,
   })
 
   // Notification state
@@ -254,7 +257,13 @@ export default function FarmerSettingsPage() {
                 </Label>
                 <Select
                   value={accountForm.language}
-                  onValueChange={(v) => setAccountForm({ ...accountForm, language: v })}
+                  onValueChange={(v) => {
+                    setAccountForm({ ...accountForm, language: v } as any)
+                    if (v === 'en' || v === 'hi' || v === 'kn' || v === 'mr' || v === 'te' || v === 'gu' || v === 'or' || v === 'pa' || v === 'bn' || v === 'ta') {
+                      setLanguage(v)
+                      useI18nStore.getState().setLang(v as any)
+                    }
+                  }}
                 >
                   <SelectTrigger className="w-full sm:w-[300px]">
                     <SelectValue />

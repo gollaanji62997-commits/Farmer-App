@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Camera, Check, MapPin, Phone, Sprout, User } from 'lucide-react'
+import { ArrowLeft, Camera, Check, Globe, MapPin, Phone, Sprout, User } from 'lucide-react'
 import { ROLE_LABELS, useUserStore, type AppRole } from '@/stores/useUserStore'
 import { mergeProfile, useProfileStore } from '@/stores/useProfileStore'
 import { useAuthStore } from '@/stores/auth-store'
@@ -315,6 +315,12 @@ export default function ProfilePage() {
           </button>
 
           <div className="mt-3 flex items-center justify-between">
+            <Link
+              href="/language?from=settings"
+              className="text-[11px] font-bold text-[#15803D] underline-offset-2 hover:underline"
+            >
+              Change language
+            </Link>
             <Link
               href="/"
               className="text-[11px] font-bold text-[#15803D] underline-offset-2 hover:underline"

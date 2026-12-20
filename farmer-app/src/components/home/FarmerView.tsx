@@ -90,7 +90,7 @@ export default function FarmerView() {
   const setLang = useI18nStore((s) => s.setLang)
   const profile = useActiveProfileDetails()
   // Home reads English first. Telugu comes from the EN / TE pill.
-  const [lang, setLocalLang] = useState<'en' | 'te'>('en')
+  const [lang, setLocalLang] = useState<string>('en')
   const [voiceOpen, setVoiceOpen] = useState(false)
   const [cameraOpen, setCameraOpen] = useState(false)
   const [transportOpen, setTransportOpen] = useState(false)
@@ -106,9 +106,9 @@ export default function FarmerView() {
     setLocalLang(loadLangFromStorage() ?? 'en')
   }, [])
 
-  const changeLang = (next: 'en' | 'te') => {
+  const changeLang = (next: string) => {
     setLocalLang(next)
-    setLang(next)
+    setLang(next as any)
   }
 
   useEffect(() => {
@@ -158,7 +158,7 @@ export default function FarmerView() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F2F7F4] pb-28 text-gray-900">
+    <div className="min-h-screen bg-gradient-to-br from-[#ECFDF5] via-[#F7FEE7] to-[#FFFBEB] pb-28 text-gray-900">
       <header className="mx-auto w-full max-w-md px-4 pt-4">
         <div className="rounded-3xl border border-emerald-100/80 bg-white p-4 shadow-[0_8px_30px_rgb(0,0,0,0.06)]">
           {/* Brand row */}

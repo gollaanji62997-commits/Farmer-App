@@ -14,6 +14,19 @@ export function getDashboardPath(role?: string | null): string {
   }
 }
 
+/** Home screen shown right after login / app launch. */
+export function getHomePath(role?: string | null): string {
+  switch (String(role ?? '').toUpperCase()) {
+    case 'ADMIN':
+      return '/admin'
+    case 'FARMER':
+    case 'BUYER':
+      return '/'
+    default:
+      return '/login'
+  }
+}
+
 export function getRoleLabel(role?: string | null): string {
   switch (String(role ?? '').toUpperCase()) {
     case 'ADMIN':

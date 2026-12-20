@@ -91,7 +91,7 @@ export interface OrderNotificationPayload {
   buyerId: string
   itemCount: number
   totalAmount: number
-  lang?: 'en' | 'te'
+  lang?: string
   orderId?: string
   /** Farmer phone number, when available, for WhatsApp click-to-chat. */
   farmerPhone?: string | null

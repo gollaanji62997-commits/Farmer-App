@@ -177,7 +177,7 @@ function TrendBadge({ trend }: { trend: "up" | "down" }) {
 // Module 1 — Mandi Market Rates
 // ---------------------------------------------------------------------------
 
-function MandiMarketRates({ lang }: { lang: 'en' | 'te' }) {
+function MandiMarketRates({ lang }: { lang: string }) {
   const [query, setQuery] = useState("");
   const filteredCrops = (Array.isArray(AP_CROPS) ? AP_CROPS : []).filter((crop) =>
     crop.name.toLowerCase().includes(query.toLowerCase().trim())
@@ -309,7 +309,7 @@ function estimateFare(vehicle: typeof VEHICLE_OPTIONS[number], distanceKm: numbe
   return Math.round(vehicle.baseFare + distanceKm * vehicle.perKm);
 }
 
-function FairTransportEstimator({ lang }: { lang: 'en' | 'te' }) {
+function FairTransportEstimator({ lang }: { lang: string }) {
   const [distance, setDistance] = useState(40);
   const [weight, setWeight] = useState(1.5);
 
@@ -428,7 +428,7 @@ function FairTransportEstimator({ lang }: { lang: 'en' | 'te' }) {
 // Module 3 — AI Crop Health & Leaf Disease Scanner
 // ---------------------------------------------------------------------------
 
-function CropHealthScanner({ lang }: { lang: 'en' | 'te' }) {
+function CropHealthScanner({ lang }: { lang: string }) {
   const [scanState, setScanState] = useState<"idle" | "scanning" | "done">("idle");
   const [selectedCrop, setSelectedCrop] = useState<typeof CROP_HEALTH_SAMPLES[number] | null>(null);
   const [diagnosis, setDiagnosis] = useState<typeof DIAGNOSIS_BY_CROP[string] | null>(null);
@@ -546,7 +546,7 @@ function CropHealthScanner({ lang }: { lang: 'en' | 'te' }) {
 // Module 4 — Voice Weather Forecast Alert
 // ---------------------------------------------------------------------------
 
-function VoiceWeatherAlert({ lang }: { lang: 'en' | 'te' }) {
+function VoiceWeatherAlert({ lang }: { lang: string }) {
   const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [alertPlayed, setAlertPlayed] = useState(false);

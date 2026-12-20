@@ -100,7 +100,7 @@ export default function BuyerView() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7FAF7] pb-28 text-gray-900">
+    <div className="min-h-screen bg-gradient-to-br from-[#ECFDF5] via-[#F7FEE7] to-[#FFFBEB] pb-28 text-gray-900">
       <header className="mx-auto w-full max-w-3xl px-4 pt-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">

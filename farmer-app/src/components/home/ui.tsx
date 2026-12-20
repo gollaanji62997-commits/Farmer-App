@@ -48,11 +48,11 @@ export function ActionCard({
 }) {
   const tones = {
     green: 'bg-emerald-100 text-[#15803D]',
-    amber: 'bg-amber-100 text-amber-700',
-    teal: 'bg-teal-100 text-teal-700',
-    slate: 'bg-green-100 text-green-800',
-    blue: 'bg-teal-100 text-teal-700',
-    violet: 'bg-green-100 text-green-800',
+    amber: 'bg-amber-100 text-[#D97706]',
+    teal: 'bg-teal-100 text-[#0D9488]',
+    slate: 'bg-blue-100 text-[#2563EB]',
+    blue: 'bg-blue-100 text-[#2563EB]',
+    violet: 'bg-blue-100 text-[#2563EB]',
   }
   return (
     <button

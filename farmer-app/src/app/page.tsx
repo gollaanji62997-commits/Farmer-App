@@ -1,35 +1,50 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { Sprout } from 'lucide-react'
+import { useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import FarmerView from '@/components/home/FarmerView'
 import BuyerView from '@/components/home/BuyerView'
-import AdminView from '@/components/home/AdminView'
+import { useAuthStore } from '@/stores/auth-store'
 import { useUserStore } from '@/stores/useUserStore'
+import { getHomePath } from '@/lib/auth-routes'
+import AppSplash from '@/components/common/AppSplash'
 
 export default function Home() {
+  const router = useRouter()
+  const user = useAuthStore((s) => s.user)
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
+  const hydrated = useAuthStore((s) => s.hydrated)
+  const initialized = useAuthStore((s) => s.initialized)
+  const initializing = useAuthStore((s) => s.initializing)
+  const initialize = useAuthStore((s) => s.initialize)
   const role = useUserStore((s) => s.role)
-  // The role lives in localStorage. Wait for the browser before picking a view.
-  const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
-    setMounted(true)
-  }, [])
+    initialize()
+  }, [initialize])
 
-  if (!mounted) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F2F7F4]">
-        <div className="flex items-center gap-2 text-gray-400">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#15803D] text-white">
-            <Sprout className="h-5 w-5" />
-          </span>
-          <span className="text-sm font-bold tracking-tight">FreshFarm AI</span>
-        </div>
-      </div>
-    )
+  useEffect(() => {
+    if (!hydrated || !initialized || initializing) return
+    if (!isAuthenticated || !user) {
+      router.replace('/login')
+      return
+    }
+    if (user.role === 'ADMIN') {
+      router.replace('/admin')
+    }
+  }, [hydrated, initialized, initializing, isAuthenticated, user, router])
+
+  if (!hydrated || !initialized || initializing) {
+    return <AppSplash message="Loading FreshFarm AI..." />
+  }
+  if (!isAuthenticated || !user) {
+    return <AppSplash message="Redirecting to login..." />
+  }
+  if (user.role === 'ADMIN') {
+    return <AppSplash message="Redirecting to command center..." />
   }
 
-  if (role === 'buyer') return <BuyerView />
-  if (role === 'admin') return <AdminView />
+  const effectiveRole = user.role === 'BUYER' ? 'buyer' : role
+  if (effectiveRole === 'buyer') return <BuyerView />
   return <FarmerView />
 }

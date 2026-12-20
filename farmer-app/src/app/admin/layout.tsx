@@ -3,59 +3,39 @@
 import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { useAuthStore } from '@/stores/auth-store'
-import { AuthLoadingScreen, AuthErrorScreen, AccessDeniedScreen, ProfileWarningBanner } from '@/components/auth/AuthGuardScreens'
-import { Button } from '@/components/ui/button'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { 
-  Shield, 
-  LayoutDashboard, 
-  Users, 
-  Package, 
-  ShoppingBag, 
+import { useAdminStore } from '@/stores/admin-store'
+import AppSplash from '@/components/common/AppSplash'
+import {
+  Shield,
+  LayoutDashboard,
+  Users,
+  Package,
+  ShoppingBag,
   BarChart3,
   Settings,
   LogOut,
-  Bell
+  Bell,
 } from 'lucide-react'
 
-export default function AdminLayout({
-  children,
-}: {
-  children: React.ReactNode
-}) {
+export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
-  const { user, isAuthenticated, hydrated, initialized, initializing, authError, profileWarning, logout, initialize } = useAuthStore()
+  const { admin, isAuthenticated, hydrated, isLoading, logout } = useAdminStore()
 
   useEffect(() => {
-    initialize()
-  }, [initialize])
-
-  useEffect(() => {
-    if (!hydrated || !initialized || initializing || authError) return
-    if (!isAuthenticated || !user) {
-      router.replace('/login')
+    if (hydrated && !isAuthenticated) {
+      router.replace('/admin/login')
     }
-  }, [hydrated, initialized, initializing, authError, isAuthenticated, user, router])
+  }, [hydrated, isAuthenticated, router])
 
-  if (!hydrated || !initialized || initializing) {
-    return <AuthLoadingScreen message="Loading admin dashboard..." />
+  if (!hydrated) {
+    return <AppSplash message="Loading admin portal..." />
   }
-
-  if (authError) {
-    return <AuthErrorScreen message={authError} onRetry={() => initialize(true)} />
-  }
-
-  if (!isAuthenticated || !user) {
-    return <AuthLoadingScreen message="Redirecting to login..." />
-  }
-
-  if (user.role !== 'ADMIN') {
-    return <AccessDeniedScreen requiredRole="ADMIN" />
+  if (!isAuthenticated || !admin) {
+    return <AppSplash message="Redirecting to admin login..." />
   }
 
   const navigation = [
-    { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
+    { name: 'Dashboard', href: '/admin', icon: LayoutDashboard },
     { name: 'Users', href: '/admin/users', icon: Users },
     { name: 'Products', href: '/admin/products', icon: Package },
     { name: 'Orders', href: '/admin/orders', icon: ShoppingBag },
@@ -64,56 +44,71 @@ export default function AdminLayout({
   ]
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center h-16">
-            <Link href="/admin/dashboard" className="flex items-center gap-2">
-              <Shield className="h-6 w-6 text-indigo-600" />
-              <span className="text-xl font-bold">Admin Panel</span>
-            </Link>
-            <div className="flex items-center gap-4">
-              <Button variant="ghost" size="icon" className="relative">
-                <Bell className="h-5 w-5" />
-                <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
-              </Button>
-              <div className="flex items-center gap-3">
-                <Avatar>
-                  <AvatarFallback className="bg-indigo-100 text-indigo-700">
-                    {user.name.split(' ').map(n => n[0]).join('')}
-                  </AvatarFallback>
-                </Avatar>
-                <div>
-                  <p className="text-sm font-medium">{user.name}</p>
-                  <p className="text-xs text-muted-foreground">Admin</p>
-                </div>
+    <div className="min-h-screen bg-gradient-to-br from-[#022c22] via-[#064e3b] to-[#0b1220]">
+      <header className="sticky top-0 z-40 border-b border-amber-400/15 bg-[#022c22]/80 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+          <Link href="/admin" className="flex items-center gap-2">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 text-[#022c22] shadow-lg shadow-amber-900/30">
+              <Shield className="h-5 w-5" />
+            </span>
+            <span className="text-lg font-bold tracking-tight text-white">FreshFarm AI</span>
+            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-amber-300">
+              Command Center
+            </span>
+          </Link>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              className="relative rounded-full p-2 text-emerald-200/70 transition hover:bg-white/5 hover:text-white"
+            >
+              <Bell className="h-5 w-5" />
+              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500" />
+            </button>
+            <div className="flex items-center gap-3 rounded-full border border-amber-400/20 bg-white/5 px-3 py-1.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-amber-400 to-amber-600 text-xs font-bold text-[#022c22]">
+                {admin.name.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase()}
+              </span>
+              <div className="hidden sm:block">
+                <p className="text-sm font-semibold text-white">{admin.name}</p>
+                <p className="text-[11px] text-emerald-200/60">{admin.email}</p>
               </div>
-              <Button variant="ghost" size="icon" onClick={logout}>
-                <LogOut className="h-5 w-5" />
-              </Button>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                logout()
+                router.replace('/admin/login')
+              }}
+              disabled={isLoading}
+              className="rounded-full p-2 text-emerald-200/70 transition hover:bg-white/5 hover:text-white"
+              aria-label="Log out"
+            >
+              <LogOut className="h-5 w-5" />
+            </button>
           </div>
         </div>
       </header>
-      <div className="flex">
-        <aside className="w-64 bg-white border-r min-h-[calc(100vh-4rem)]">
-          <nav className="p-4 space-y-1">
-            {(Array.isArray(navigation) ? navigation : []).map((item) => (
+
+      <div className="mx-auto flex max-w-7xl">
+        <aside className="hidden w-64 shrink-0 border-r border-amber-400/10 p-4 lg:block">
+          <nav className="space-y-1">
+            {navigation.map((item) => (
               <Link
                 key={item.name}
                 href={item.href}
-                className="flex items-center gap-3 px-3 py-2 rounded-md text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 transition-colors"
+                className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-emerald-100/80 transition hover:bg-white/5 hover:text-white"
               >
-                <item.icon className="h-5 w-5" />
+                <item.icon className="h-5 w-5 text-amber-300" />
                 {item.name}
               </Link>
             ))}
           </nav>
+          <div className="mt-6 rounded-2xl border border-amber-400/20 bg-amber-500/5 p-4">
+            <p className="text-xs font-semibold uppercase tracking-widest text-amber-300">Admin Portal</p>
+            <p className="mt-1 text-xs text-emerald-200/70">Separate session from the Farmer/Buyer app.</p>
+          </div>
         </aside>
-        <main className="flex-1 p-6 lg:p-8">
-          {profileWarning && <ProfileWarningBanner message={profileWarning} onRetry={() => initialize(true)} />}
-          {children}
-        </main>
+        <main className="min-h-[calc(100vh-4rem)] flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
     </div>
   )

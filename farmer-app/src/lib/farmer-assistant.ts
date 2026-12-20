@@ -5,7 +5,7 @@ export interface AssistantContext {
   orders: Order[]
   products: Product[]
   farmerIds: string[]
-  lang: 'en' | 'te'
+  lang: string
 }
 
 function toDate(value: unknown): Date {

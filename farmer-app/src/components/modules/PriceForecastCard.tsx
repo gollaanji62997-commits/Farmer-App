@@ -22,7 +22,7 @@ function formatRupees(value: number): string {
   }).format(value)
 }
 
-function TrendBadge({ trend, lang }: { trend: PriceTrend; lang: 'en' | 'te' }) {
+function TrendBadge({ trend, lang }: { trend: PriceTrend; lang: string }) {
   const styles =
     trend === 'up'
       ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'

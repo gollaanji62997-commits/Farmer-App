@@ -1,2 +1,5 @@
-import { redirect } from 'next/navigation'
-export default function AdminPage() { redirect('/admin/dashboard') }
+import AdminView from '@/components/home/AdminView'
+
+export default function AdminPage() {
+  return <AdminView />
+}

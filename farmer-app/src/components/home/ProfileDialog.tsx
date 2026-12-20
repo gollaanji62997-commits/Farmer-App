@@ -1,18 +1,20 @@
 'use client'
 
 import Link from 'next/link'
-import { BadgeCheck, Check, ChevronRight, LayoutDashboard, LogIn, Pencil, Sprout } from 'lucide-react'
+import { BadgeCheck, Check, ChevronRight, Globe, LayoutDashboard, LogIn, LogOut, Pencil, Sprout } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import RoleAvatar from '@/components/common/RoleAvatar'
 import { ROLE_LABELS, type AppRole, useUserStore } from '@/stores/useUserStore'
 import { mergeProfile, useProfileStore } from '@/stores/useProfileStore'
+import { useAuthStore } from '@/stores/auth-store'
+import { useRouter } from 'next/navigation'
 
-const ROLES: AppRole[] = ['farmer', 'buyer', 'admin']
+const ROLES: AppRole[] = ['farmer', 'buyer']
 
 const DASHBOARDS: Record<AppRole, string> = {
   farmer: '/farmer/dashboard',
   buyer: '/buyer/marketplace',
-  admin: '/admin/dashboard',
+  admin: '/admin',
 }
 
 export default function ProfileDialog({
@@ -22,8 +24,10 @@ export default function ProfileDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const router = useRouter()
   const role = useUserStore((s) => s.role)
   const setRole = useUserStore((s) => s.setRole)
+  const logout = useAuthStore((s) => s.logout)
   const edits = useProfileStore((s) => s.edits[role])
   const profile = mergeProfile(role, edits)
 
@@ -108,6 +112,17 @@ export default function ProfileDialog({
               <ChevronRight className="h-4 w-4 text-gray-400" />
             </Link>
             <Link
+              href="/language"
+              onClick={() => onOpenChange(false)}
+              className="flex items-center justify-between rounded-xl border border-gray-200 bg-white px-3.5 py-3 text-sm font-semibold text-gray-800 transition-colors hover:border-emerald-300 hover:bg-emerald-50/40"
+            >
+              <span className="flex items-center gap-2">
+                <Globe className="h-4 w-4 text-[#15803D]" />
+                Change language
+              </span>
+              <ChevronRight className="h-4 w-4 text-gray-400" />
+            </Link>
+            <Link
               href="/login"
               onClick={() => onOpenChange(false)}
               className="flex items-center justify-between rounded-xl border border-gray-200 bg-white px-3.5 py-3 text-sm font-semibold text-gray-800 transition-colors hover:border-emerald-300 hover:bg-emerald-50/40"
@@ -118,6 +133,21 @@ export default function ProfileDialog({
               </span>
               <ChevronRight className="h-4 w-4 text-gray-400" />
             </Link>
+            <button
+              type="button"
+              onClick={async () => {
+                onOpenChange(false)
+                await logout()
+                router.replace('/login')
+              }}
+              className="flex w-full items-center justify-between rounded-xl border border-gray-200 bg-white px-3.5 py-3 text-sm font-semibold text-red-600 transition-colors hover:border-red-200 hover:bg-red-50"
+            >
+              <span className="flex items-center gap-2">
+                <LogOut className="h-4 w-4" />
+                Log out
+              </span>
+              <ChevronRight className="h-4 w-4 text-gray-400" />
+            </button>
           </div>
         </div>
       </DialogContent>

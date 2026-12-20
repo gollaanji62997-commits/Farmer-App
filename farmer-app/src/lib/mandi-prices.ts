@@ -120,7 +120,7 @@ export function getCropForecast(crop: MandiCrop): CropForecast {
   return { crop, prices, trend, changePercent }
 }
 
-export function getForecastRecommendation(trend: PriceTrend, lang: 'en' | 'te'): string {
+export function getForecastRecommendation(trend: PriceTrend, lang: string): string {
   if (lang === 'te') {
     if (trend === 'up') return '2-3 రోజులు నిల్వ చేసి మంచి ధరకు అమ్మండి.'
     if (trend === 'down') return 'ఇప్పుడే అమ్మడం ఉత్తమం.'

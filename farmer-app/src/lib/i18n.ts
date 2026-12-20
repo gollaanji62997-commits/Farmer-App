@@ -1,4 +1,5 @@
-export type I18nLang = 'en' | 'te'
+export type I18nLang =
+  | 'en' | 'hi' | 'kn' | 'mr' | 'te' | 'gu' | 'or' | 'pa' | 'bn' | 'ta'
 
 export type I18nDict = {
   // Commons
