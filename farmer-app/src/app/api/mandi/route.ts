@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
+export const revalidate = 300
 
 const AGMARKNET_RESOURCE_ID = '9ef84268-d588-465a-a308-a864a43d0070'
 const AGMARKNET_RESOURCE_URL = `https://api.data.gov.in/resource/${AGMARKNET_RESOURCE_ID}`
@@ -191,35 +191,69 @@ async function fetchWithTimeout(url: string, ms: number): Promise<Response> {
     return await fetch(url, {
       headers: { Accept: 'application/json' },
       signal: controller.signal,
-      cache: 'no-store',
+      next: { revalidate: 300 },
     })
   } finally {
     clearTimeout(timeoutId)
   }
 }
 
+function parseArrivalDate(value: string): number {
+  const parts = value.split('/')
+  if (parts.length === 3) {
+    const [day, month, year] = parts.map((part) => Number(part))
+    if (day && month && year) {
+      return new Date(year, month - 1, day).getTime()
+    }
+  }
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime()
+}
+
+type FetchFilters = {
+  state?: string
+  district?: string
+  market?: string
+  commodity?: string
+  limit?: number
+}
+
 async function fetchLiveRecords(
   apiKey: string,
-  commodity: string,
-  state: string,
+  filters: FetchFilters,
 ): Promise<MandiRecord[]> {
+  const limit = filters.limit ?? 100
   const params = new URLSearchParams({
     'api-key': apiKey,
     format: 'json',
-    limit: '60',
-    'filters[state.key]': state,
-    'filters[commodity.key]': commodity,
+    limit: String(limit),
   })
-  const res = await fetchWithTimeout(`${AGMARKNET_RESOURCE_URL}?${params.toString()}`, 8000)
+  if (filters.state) params.set('filters[state]', filters.state)
+  if (filters.district) params.set('filters[district]', filters.district)
+  if (filters.commodity) params.set('filters[commodity]', filters.commodity)
+  if (filters.market) params.set('filters[market]', filters.market)
+  const res = await fetchWithTimeout(`${AGMARKNET_RESOURCE_URL}?${params.toString()}`, 12000)
   if (!res.ok) {
-    throw new Error(`Agmarknet API HTTP ${res.status}`)
+    const body = await res.text().catch(() => '')
+    throw new Error(`Agmarknet API HTTP ${res.status}${body ? `: ${body.slice(0, 200)}` : ''}`)
   }
   const json = await res.json()
-  const records = parseLiveRecords(json)
+  let records = parseLiveRecords(json)
+  // Client-side partial, case-insensitive matching for district/market when the
+  // upstream filter is exact-match only.
+  if (filters.district) {
+    const needle = filters.district.toLowerCase()
+    records = records.filter((record) => record.district.toLowerCase().includes(needle))
+  }
+  if (filters.market) {
+    const needle = filters.market.toLowerCase()
+    records = records.filter((record) => record.market.toLowerCase().includes(needle))
+  }
+  records.sort((a, b) => parseArrivalDate(b.arrival_date) - parseArrivalDate(a.arrival_date))
   if (records.length === 0) {
     throw new Error('Agmarknet API returned no records')
   }
-  return records
+  return records.slice(0, limit)
 }
 
 function parseForecast(raw: unknown): MandiForecast | null {
@@ -360,44 +394,73 @@ async function buildForecast(
 
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams
-  const commodity = (params.get('commodity') || DEFAULT_COMMODITY).trim() || DEFAULT_COMMODITY
-  const state = (params.get('state') || DEFAULT_STATE).trim() || DEFAULT_STATE
+  const commodity = (params.get('commodity') || '').trim()
+  const state = (params.get('state') || '').trim()
+  const district = (params.get('district') || '').trim()
+  const market = (params.get('market') || '').trim()
+  const limitRaw = Number(params.get('limit') || '100')
+  const limit = Number.isFinite(limitRaw) ? Math.min(500, Math.max(1, Math.floor(limitRaw))) : 100
 
-  const apiKey = process.env.DATA_GOV_API_KEY
+  const apiKey = (process.env.DATA_GOV_API_KEY || process.env.AGMARKNET_API_KEY)?.trim()
   const now = new Date().toISOString()
 
   let records: MandiRecord[] = []
-  let source: 'live' | 'fallback' = 'fallback'
+  let source: 'official_agmarknet' | 'fallback' = 'fallback'
   let message: string | undefined
+  let debugReason: string | undefined
+
+  const filters = {
+    state: state || undefined,
+    district: district || undefined,
+    market: market || undefined,
+    commodity: commodity || undefined,
+    limit,
+  }
 
   if (!apiKey) {
-    records = buildFallbackRecords(commodity, state)
+    records = buildFallbackRecords(commodity || DEFAULT_COMMODITY, state || DEFAULT_STATE)
     message = 'DATA_GOV_API_KEY not configured. Showing sample AP mandi prices.'
+    debugReason = message
   } else {
     try {
-      records = await fetchLiveRecords(apiKey, commodity, state)
-      source = 'live'
+      records = await fetchLiveRecords(apiKey, filters)
+      source = 'official_agmarknet'
     } catch (error) {
-      console.warn('Live mandi fetch failed, using fallback data:', error)
-      records = buildFallbackRecords(commodity, state)
+      const reason = error instanceof Error ? error.message : String(error)
+      console.warn('Live mandi fetch failed, using fallback data:', reason)
+      records = buildFallbackRecords(commodity || DEFAULT_COMMODITY, state || DEFAULT_STATE)
       message = 'Live mandi data is unavailable right now. Showing sample AP mandi prices.'
+      debugReason = reason
     }
   }
 
+  const forecastCommodity = commodity || DEFAULT_COMMODITY
+  const forecastState = state || DEFAULT_STATE
   const { forecast, forecastSource } = await buildForecast(
     process.env.GEMINI_API_KEY,
-    commodity,
-    state,
+    forecastCommodity,
+    forecastState,
     records,
   )
+
+  const markets = Array.from(new Set(records.map((record) => record.market).filter(Boolean))).sort()
+  const districts = Array.from(new Set(records.map((record) => record.district).filter(Boolean))).sort()
+  const lastUpdated = records[0]?.arrival_date ?? null
 
   return NextResponse.json({
     success: true,
     source,
     message,
-    commodity,
-    state,
+    debugReason,
+    commodity: forecastCommodity,
+    state: forecastState,
+    district: district || undefined,
+    market: market || undefined,
+    limit,
     updatedAt: now,
+    lastUpdated,
+    markets,
+    districts,
     records,
     // Flat rows kept for the existing MandiMarketDashboard component.
     rows: toRows(records),

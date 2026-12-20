@@ -46,8 +46,9 @@ type MandiForecast = {
 
 type MandiApiResponse = {
   success?: boolean
-  source?: 'live' | 'fallback'
+  source?: 'live' | 'official_agmarknet' | 'fallback'
   message?: string
+  debugReason?: string
   records?: MandiRecord[]
   forecast?: MandiForecast
   forecastSource?: 'gemini' | 'fallback'
@@ -75,6 +76,39 @@ function formatDate(iso: string): string {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
+  })
+}
+
+function parseArrivalParts(value: string): { day: number; month: number; year: number } | null {
+  const parts = value.split('/')
+  if (parts.length === 3) {
+    const [day, month, year] = parts.map((part) => Number(part))
+    if (day && month && year) return { day, month, year }
+  }
+  const isoParts = value.split('-').map(Number)
+  if (isoParts.length === 3 && isoParts[0] > 1000) {
+    const [year, month, day] = isoParts
+    if (day && month && year) return { day, month, year }
+  }
+  return null
+}
+
+function formatArrivalDate(value: string): string {
+  const parts = parseArrivalParts(value)
+  if (!parts) return value
+  return new Date(parts.year, parts.month - 1, parts.day).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
+function formatArrivalShort(value: string): string {
+  const parts = parseArrivalParts(value)
+  if (!parts) return value
+  return new Date(parts.year, parts.month - 1, parts.day).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
   })
 }
 
@@ -211,7 +245,7 @@ export default function MandiCropPage({ params }: { params: { crop: string } }) 
       setRecords(data.records)
       setForecast(data.forecast ?? null)
       setForecastSource(data.forecastSource === 'gemini' ? 'gemini' : 'fallback')
-      setSource(data.source === 'live' ? 'live' : 'fallback')
+      setSource(data.source === 'live' || data.source === 'official_agmarknet' ? 'live' : 'fallback')
       setHint(data.source === 'fallback' ? data.message ?? null : null)
     } catch {
       setRecords([])
@@ -238,8 +272,8 @@ export default function MandiCropPage({ params }: { params: { crop: string } }) 
           modal: mainMarket.modal_price,
         }
       : null
-    return buildHistory(crop, today, 7)
-  }, [crop, mainMarket])
+    return buildHistory(crop, today, 7, source === 'live' ? mainMarket?.arrival_date : undefined)
+  }, [crop, mainMarket, source])
 
   const visibleDays = useMemo(() => {
     const list = [...days].reverse()
@@ -421,7 +455,14 @@ export default function MandiCropPage({ params }: { params: { crop: string } }) 
             </div>
           </div>
           <p className="mt-2 text-center text-[10px] font-semibold text-gray-500">
-            Per {unitInfo.short} · {source === 'live' ? 'live mandi data' : 'sample mandi data'}
+            Per {unitInfo.short} ·{' '}
+            {source === 'live' ? (
+              <span className="inline-flex rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                Official Agmarknet APMC • {formatArrivalDate(mainMarket?.arrival_date ?? '')}
+              </span>
+            ) : (
+              'sample mandi data'
+            )}
           </p>
         </section>
 
@@ -471,7 +512,11 @@ export default function MandiCropPage({ params }: { params: { crop: string } }) 
                 return (
                   <li key={day.iso} className="flex items-center justify-between gap-2 py-2.5">
                     <span className="w-16 shrink-0 text-[11px] font-bold text-gray-800">
-                      {index === days.length - 1 ? 'Today' : day.label}
+                      {index === days.length - 1
+                        ? source === 'live' && mainMarket?.arrival_date
+                          ? formatArrivalShort(mainMarket.arrival_date)
+                          : 'Today'
+                        : day.label}
                     </span>
                     <span className="inline-flex shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[9px] font-bold text-gray-600">
                       {unitInfo.label}
@@ -479,20 +524,26 @@ export default function MandiCropPage({ params }: { params: { crop: string } }) 
                     <span className="flex-1 text-right text-[11px] font-bold text-gray-900">
                       {formatPrice(day.min, unitInfo.divisor)} – {formatPrice(day.max, unitInfo.divisor)}
                     </span>
-                    <span
-                      className={`inline-flex w-11 shrink-0 items-center justify-end gap-0.5 text-[10px] font-extrabold ${
-                        same ? 'text-gray-400' : up ? 'text-emerald-600' : 'text-rose-500'
-                      }`}
-                    >
-                      {same ? (
-                        <Minus className="h-3 w-3" />
-                      ) : up ? (
-                        <TrendingUp className="h-3 w-3" />
-                      ) : (
-                        <TrendingDown className="h-3 w-3" />
-                      )}
-                      {same ? '0%' : `${up ? '+' : ''}${Math.round((diff / (older?.modal || 1)) * 100)}%`}
-                    </span>
+                    {source === 'live' ? (
+                      <span className="inline-flex w-11 shrink-0 items-center justify-end text-[10px] font-extrabold text-gray-400">
+                        —
+                      </span>
+                    ) : (
+                      <span
+                        className={`inline-flex w-11 shrink-0 items-center justify-end gap-0.5 text-[10px] font-extrabold ${
+                          same ? 'text-gray-400' : up ? 'text-emerald-600' : 'text-rose-500'
+                        }`}
+                      >
+                        {same ? (
+                          <Minus className="h-3 w-3" />
+                        ) : up ? (
+                          <TrendingUp className="h-3 w-3" />
+                        ) : (
+                          <TrendingDown className="h-3 w-3" />
+                        )}
+                        {same ? '0%' : `${up ? '+' : ''}${Math.round((diff / (older?.modal || 1)) * 100)}%`}
+                      </span>
+                    )}
                   </li>
                 )
               })}

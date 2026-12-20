@@ -65,18 +65,51 @@ function dayLabel(iso: string): string {
  * arrival date only, so earlier days are estimated from today with a stable
  * per-crop pattern. The newest day is always the true record range.
  */
+function parseArrivalDateToDate(value: string): Date | null {
+  const parts = value.split('/')
+  if (parts.length === 3) {
+    const [day, month, year] = parts.map((part) => Number(part))
+    if (day && month && year) {
+      const date = new Date(year, month - 1, day)
+      date.setHours(12, 0, 0, 0)
+      return date
+    }
+  }
+  const isoParts = value.split('-').map(Number)
+  if (isoParts.length === 3 && isoParts[0] > 1000) {
+    const [year, month, day] = isoParts
+    if (day && month && year) {
+      const date = new Date(year, month - 1, day)
+      date.setHours(12, 0, 0, 0)
+      return date
+    }
+  }
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return null
+  parsed.setHours(12, 0, 0, 0)
+  return parsed
+}
+
 export function buildHistory(
   crop: CropMeta,
   today: { min: number; max: number; modal: number } | null,
   days = 7,
+  arrivalDate?: string,
 ): PriceDay[] {
+  const endDate = arrivalDate ? parseArrivalDateToDate(arrivalDate) ?? new Date() : new Date()
+  endDate.setHours(12, 0, 0, 0)
+
   const base = today?.modal && today.modal > 0 ? today.modal : crop.baseQuintal
   const spread = today && today.max > today.min ? today.max - today.min : Math.max(120, Math.round(base * 0.14))
   const seedBase = crop.slug.split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0)
 
   const list: PriceDay[] = []
   for (let ago = days - 1; ago >= 0; ago -= 1) {
-    const iso = isoDay(ago)
+    const date = new Date(endDate)
+    date.setDate(endDate.getDate() - ago)
+    const month = String(date.getMonth() + 1).padStart(2, '0')
+    const day = String(date.getDate()).padStart(2, '0')
+    const iso = `${date.getFullYear()}-${month}-${day}`
     if (ago === 0 && today && today.modal > 0) {
       list.push({ label: dayLabel(iso), iso, min: today.min, max: today.max, modal: today.modal })
       continue

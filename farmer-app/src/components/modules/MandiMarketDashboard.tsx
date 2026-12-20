@@ -12,7 +12,7 @@ type MandiRow = { crop: string; price: string; market: string }
 
 type MandiApiResponse = {
   success?: boolean
-  source?: 'live' | 'fallback'
+  source?: 'live' | 'official_agmarknet' | 'fallback'
   message?: string
   updatedAt?: string
   rows?: MandiRow[]
@@ -57,7 +57,7 @@ export default function MandiMarketDashboard() {
         }
         if (!mountedRef.current) return
         setRows(data.rows)
-        setSource(data.source === 'live' ? 'live' : 'fallback')
+        setSource(data.source === 'live' || data.source === 'official_agmarknet' ? 'live' : 'fallback')
         if (data.source === 'fallback' && data.message) {
           setFetchError(data.message)
         }

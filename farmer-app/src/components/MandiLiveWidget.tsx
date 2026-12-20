@@ -26,7 +26,7 @@ type MandiForecast = {
 
 type MandiApiResponse = {
   success?: boolean
-  source?: 'live' | 'fallback'
+  source?: 'live' | 'official_agmarknet' | 'fallback'
   message?: string
   updatedAt?: string
   records?: MandiRecord[]
@@ -166,7 +166,7 @@ export default function MandiLiveWidget() {
         setRecords(data.records)
         setForecast(data.forecast ?? null)
         setForecastSource(data.forecastSource === 'gemini' ? 'gemini' : 'fallback')
-        setSource(data.source === 'live' ? 'live' : 'fallback')
+        setSource(data.source === 'live' || data.source === 'official_agmarknet' ? 'live' : 'fallback')
         setUpdatedAt(data.updatedAt)
         setHint(data.source === 'fallback' ? data.message ?? null : null)
       } finally {
