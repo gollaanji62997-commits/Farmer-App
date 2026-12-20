@@ -45,7 +45,7 @@ interface AuthStore {
   profileWarning: string | null
   /** Phone number being verified with an OTP. */
   pendingPhone: string | null
-  login: (email: string, password: string) => Promise<boolean>
+  login: (email: string, password: string, expectedRole?: 'FARMER' | 'BUYER') => Promise<boolean>
   register: (email: string, password: string, name: string, role: UserRole, phone?: string, village?: string) => Promise<RegisterResult>
   sendOtp: (phone: string) => Promise<OtpResult>
   verifyOtp: (phone: string, otp: string) => Promise<OtpResult>
@@ -279,7 +279,7 @@ export const useAuthStore = create<AuthStore>()(
       profileWarning: null,
       pendingPhone: null,
 
-      login: async (email: string, password: string) => {
+      login: async (email: string, password: string, expectedRole?: 'FARMER' | 'BUYER') => {
         set({ isLoading: true, authError: null, profileWarning: null })
         try {
           const { data, error } = await withTimeout(
@@ -301,6 +301,16 @@ export const useAuthStore = create<AuthStore>()(
           if (user.role === 'ADMIN') {
             await supabase.auth.signOut().catch(() => {})
             set({ isLoading: false, authError: 'Admin accounts must use the Admin Portal at /admin/login.' })
+            return false
+          }
+
+          if (expectedRole && user.role !== expectedRole) {
+            await supabase.auth.signOut().catch(() => {})
+            const message =
+              expectedRole === 'FARMER'
+                ? 'This email is not registered as a Farmer account.'
+                : 'This email is not registered as a Buyer account.'
+            set({ isLoading: false, authError: message })
             return false
           }
 
@@ -676,7 +686,10 @@ export const useAuthStore = create<AuthStore>()(
           if (error) {
             if (isMissingSessionError(error)) {
               if (stored) {
+                clearUserSession()
                 set({
+                  user: null,
+                  isAuthenticated: false,
                   initializing: false,
                   initialized: true,
                   hydrated: true,
@@ -718,7 +731,10 @@ export const useAuthStore = create<AuthStore>()(
 
           if (!data.user) {
             if (stored) {
+              clearUserSession()
               set({
+                user: null,
+                isAuthenticated: false,
                 initializing: false,
                 initialized: true,
                 hydrated: true,

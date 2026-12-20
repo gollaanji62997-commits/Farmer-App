@@ -1,15 +1,13 @@
 'use client'
 
 import Link from 'next/link'
-import { BadgeCheck, Check, ChevronRight, Globe, LayoutDashboard, LogIn, LogOut, Pencil, Sprout } from 'lucide-react'
+import { BadgeCheck, ChevronRight, Globe, LayoutDashboard, LogIn, LogOut, Pencil, Sprout } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import RoleAvatar from '@/components/common/RoleAvatar'
-import { ROLE_LABELS, type AppRole, useUserStore } from '@/stores/useUserStore'
+import { ROLE_LABELS, type AppRole } from '@/stores/useUserStore'
 import { mergeProfile, useProfileStore } from '@/stores/useProfileStore'
 import { useAuthStore } from '@/stores/auth-store'
 import { useRouter } from 'next/navigation'
-
-const ROLES: AppRole[] = ['farmer', 'buyer', 'admin']
 
 const DASHBOARDS: Record<AppRole, string> = {
   farmer: '/farmer/dashboard',
@@ -25,11 +23,11 @@ export default function ProfileDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const router = useRouter()
-  const role = useUserStore((s) => s.role)
-  const setRole = useUserStore((s) => s.setRole)
-  const logout = useAuthStore((s) => s.logout)
   const authUser = useAuthStore((s) => s.user)
   const isAuth = useAuthStore((s) => s.isAuthenticated)
+  const logout = useAuthStore((s) => s.logout)
+  const role: AppRole =
+    authUser?.role === 'BUYER' ? 'buyer' : authUser?.role === 'ADMIN' ? 'admin' : 'farmer'
   const edits = useProfileStore((s) => s.edits[role])
   const profile = mergeProfile(role, edits)
 
@@ -85,39 +83,6 @@ export default function ProfileDialog({
             Edit Profile
           </Link>
 
-          <div className="mt-5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
-              Switch role (demo)
-            </p>
-            <div className="mt-2 grid grid-cols-3 gap-2">
-              {ROLES.map((item) => {
-                const active = item === role
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setRole(item)}
-                    aria-pressed={active}
-                    className={`flex flex-col items-center gap-1.5 rounded-xl border p-2.5 text-[11px] font-semibold transition-colors ${
-                      active
-                        ? 'border-[#15803D] bg-emerald-50 text-[#15803D]'
-                        : 'border-gray-200 bg-white text-gray-600 hover:border-emerald-300 hover:bg-emerald-50/50'
-                    }`}
-                  >
-                    <RoleAvatar role={item} size={30} className="ring-1" />
-                    <span className="flex items-center gap-0.5">
-                      {ROLE_LABELS[item]}
-                      {active && <Check className="h-3 w-3" />}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-            <p className="mt-2 text-[10px] text-gray-400">
-              Changes the view on this device only. Your login stays the same.
-            </p>
-          </div>
-
           <div className="mt-5 space-y-2">
             <Link
               href={DASHBOARDS[role]}
@@ -127,17 +92,6 @@ export default function ProfileDialog({
               <span className="flex items-center gap-2">
                 <LayoutDashboard className="h-4 w-4 text-[#15803D]" />
                 Open {ROLE_LABELS[role]} dashboard
-              </span>
-              <ChevronRight className="h-4 w-4 text-gray-400" />
-            </Link>
-            <Link
-              href="/admin"
-              onClick={() => onOpenChange(false)}
-              className="flex items-center justify-between rounded-xl border border-gray-200 bg-white px-3.5 py-3 text-sm font-semibold text-gray-800 transition-colors hover:border-emerald-300 hover:bg-emerald-50/40"
-            >
-              <span className="flex items-center gap-2">
-                <LayoutDashboard className="h-4 w-4 text-[#15803D]" />
-                Open Admin dashboard
               </span>
               <ChevronRight className="h-4 w-4 text-gray-400" />
             </Link>

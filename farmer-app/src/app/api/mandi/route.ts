@@ -488,7 +488,7 @@ export async function GET(request: NextRequest) {
     }
     if (commodity) {
       const needle = commodity.toLowerCase()
-      result = result.filter((record) => record.commodity.toLowerCase().includes(needle))
+      result = result.filter((record) => record.commodity.trim().toLowerCase() === needle)
     }
     result = [...result].sort((a, b) => parseArrivalDate(b.arrival_date) - parseArrivalDate(a.arrival_date))
     return result.slice(0, limit)

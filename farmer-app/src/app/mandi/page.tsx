@@ -389,7 +389,7 @@ export default function MandiMarketsPage() {
             </div>
           ) : records.length === 0 ? (
             <p className="mt-3 rounded-xl bg-gray-50 px-3 py-5 text-center text-xs text-gray-500">
-              {message || `No official mandi records available for ${state} right now. Try another district or check back after the auction.`}
+              {message ? 'See the notice above for details.' : `No official mandi records available for ${state} right now. Try another district or check back after the auction.`}
             </p>
           ) : (
             <div className="mt-3 overflow-x-auto">

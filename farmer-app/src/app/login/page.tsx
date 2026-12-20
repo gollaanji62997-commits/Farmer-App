@@ -27,6 +27,7 @@ import { INDIAN_DISTRICTS } from '@/data/indianDistricts'
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  signOut,
   signInWithPopup,
   GoogleAuthProvider,
   setPersistence,
@@ -235,6 +236,18 @@ export default function LoginPage() {
     }
   }
 
+  const fetchSupabaseRole = async (uid: string): Promise<string | null> => {
+    if (!isSupabaseConfigured) return null
+    try {
+      const { data } = await supabase.from('profiles').select('role').eq('id', uid).maybeSingle()
+      const r = (data as { role?: string } | null)?.role
+      if (r) return String(r).toLowerCase()
+    } catch {
+      // ignore
+    }
+    return null
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
@@ -267,7 +280,21 @@ export default function LoginPage() {
       } else {
         const cred = await signInWithEmailAndPassword(auth, email.trim(), password)
         const stored = loadUserSession()
-        const userRole: 'FARMER' | 'BUYER' = stored?.role === 'BUYER' ? 'BUYER' : role === 'BUYER' ? 'BUYER' : 'FARMER'
+        const actualRole = await fetchSupabaseRole(cred.user.uid)
+        const selectedRole: 'FARMER' | 'BUYER' = role
+        if (actualRole && actualRole !== selectedRole.toLowerCase()) {
+          await signOut(auth).catch(() => {})
+          setError(
+            selectedRole === 'FARMER'
+              ? 'This email is not registered as a Farmer account.'
+              : 'This email is not registered as a Buyer account.',
+          )
+          redirectingRef.current = false
+          setBusy(false)
+          return
+        }
+        const userRole: 'FARMER' | 'BUYER' =
+          actualRole === 'buyer' ? 'BUYER' : actualRole === 'farmer' ? 'FARMER' : selectedRole
         await completeLogin(cred.user.uid, cred.user.email || email.trim(), userRole, stored)
       }
     } catch (err: any) {
@@ -291,7 +318,21 @@ export default function LoginPage() {
       const provider = new GoogleAuthProvider()
       const cred = await signInWithPopup(auth, provider)
       const stored = loadUserSession()
-      const userRole: 'FARMER' | 'BUYER' = stored?.role === 'BUYER' ? 'BUYER' : role === 'BUYER' ? 'BUYER' : 'FARMER'
+      const actualRole = await fetchSupabaseRole(cred.user.uid)
+      const selectedRole: 'FARMER' | 'BUYER' = role
+      if (actualRole && actualRole !== selectedRole.toLowerCase()) {
+        await signOut(auth).catch(() => {})
+        setError(
+          selectedRole === 'FARMER'
+            ? 'This email is not registered as a Farmer account.'
+            : 'This email is not registered as a Buyer account.',
+        )
+        redirectingRef.current = false
+        setBusy(false)
+        return
+      }
+      const userRole: 'FARMER' | 'BUYER' =
+        actualRole === 'buyer' ? 'BUYER' : actualRole === 'farmer' ? 'FARMER' : selectedRole
       await syncSupabaseProfile(cred.user.uid, cred.user.email || '', cred.user.displayName || '', userRole, '', '', '')
       await completeLogin(cred.user.uid, cred.user.email || '', userRole, stored)
     } catch (err: any) {

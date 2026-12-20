@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation'
 import FarmerView from '@/components/home/FarmerView'
 import BuyerView from '@/components/home/BuyerView'
 import { useAuthStore } from '@/stores/auth-store'
-import { useUserStore } from '@/stores/useUserStore'
 import { getHomePath } from '@/lib/auth-routes'
 import AppSplash from '@/components/common/AppSplash'
 
@@ -17,7 +16,6 @@ export default function Home() {
   const initialized = useAuthStore((s) => s.initialized)
   const initializing = useAuthStore((s) => s.initializing)
   const initialize = useAuthStore((s) => s.initialize)
-  const role = useUserStore((s) => s.role)
 
   useEffect(() => {
     initialize()
@@ -44,7 +42,7 @@ export default function Home() {
     return <AppSplash message="Redirecting to command center..." />
   }
 
-  const effectiveRole = user.role === 'BUYER' ? 'buyer' : role
+  const effectiveRole = user.role === 'BUYER' ? 'buyer' : 'farmer'
   if (effectiveRole === 'buyer') return <BuyerView />
   return <FarmerView />
 }

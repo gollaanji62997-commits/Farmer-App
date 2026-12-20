@@ -1,12 +1,14 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import {
   Sprout,
   Users,
   Store,
   IndianRupee,
   Clock,
+  Package,
+  ShoppingBag,
   Check,
   X,
   Bell,
@@ -24,6 +26,7 @@ import BottomNav from '@/components/home/BottomNav'
 import ProfileDialog from '@/components/home/ProfileDialog'
 import { Card, SectionHeading } from '@/components/home/ui'
 import { isBuyerVerified, setBuyerVerified } from '@/lib/buyer-trust'
+import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 
 const VOLUME = [
   { day: 'Mon', value: 3.2 },
@@ -49,10 +52,11 @@ const INITIAL_QUEUE: QueueRow[] = [
 ]
 
 const KPIS = [
-  { label: 'Total Farmers', value: '1,240', icon: Users, tone: 'bg-emerald-50 text-[#15803D]', trend: '+18 this week' },
-  { label: 'Registered Buyers', value: '318', icon: Store, tone: 'bg-amber-50 text-amber-700', trend: '+6 this week' },
-  { label: 'Daily Volume', value: '₹4.8L', icon: IndianRupee, tone: 'bg-sky-50 text-sky-700', trend: '+12% vs yesterday' },
-  { label: 'Pending Approvals', value: '14', icon: Clock, tone: 'bg-violet-50 text-violet-700', trend: '3 need documents' },
+  { key: 'farmers', label: 'Total Farmers', icon: Users, tone: 'bg-emerald-50 text-[#15803D]', trend: 'Registered farmers' },
+  { key: 'buyers', label: 'Total Buyers', icon: Store, tone: 'bg-amber-50 text-amber-700', trend: 'Registered buyers' },
+  { key: 'lots', label: 'Active Harvest Lots', icon: Package, tone: 'bg-sky-50 text-sky-700', trend: 'Live lots' },
+  { key: 'orders', label: 'Live Orders', icon: ShoppingBag, tone: 'bg-violet-50 text-violet-700', trend: 'Open orders' },
+  { key: 'escrow', label: 'Total Escrow Revenue', icon: IndianRupee, tone: 'bg-emerald-50 text-[#15803D]', trend: 'Escrow value' },
 ]
 
 const NOTIFICATIONS = [
@@ -64,6 +68,46 @@ const NOTIFICATIONS = [
 export default function AdminView() {
   const [queue, setQueue] = useState<QueueRow[]>(INITIAL_QUEUE)
   const [approved, setApproved] = useState<string[]>([])
+  const [kpiValues, setKpiValues] = useState<Record<string, string>>({
+    farmers: '—',
+    buyers: '—',
+    lots: '—',
+    orders: '—',
+    escrow: '—',
+  })
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return
+    let active = true
+    const load = async () => {
+      try {
+        const [farmersRes, buyersRes, lotsRes, ordersRes] = await Promise.all([
+          supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'farmer'),
+          supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'buyer'),
+          supabase.from('harvest_lots').select('id', { count: 'exact', head: true }),
+          supabase.from('orders').select('id,total_amount,status', { count: 'exact' }),
+        ])
+        if (!active) return
+        const escrow = (Array.isArray(ordersRes.data) ? ordersRes.data : []).reduce(
+          (sum: number, o: any) => sum + Number(o?.total_amount || 0),
+          0,
+        )
+        setKpiValues({
+          farmers: String(farmersRes.count ?? 0),
+          buyers: String(buyersRes.count ?? 0),
+          lots: String(lotsRes.count ?? 0),
+          orders: String(ordersRes.count ?? 0),
+          escrow: `₹${escrow.toLocaleString('en-IN')}`,
+        })
+      } catch (err) {
+        console.error('admin kpi load error:', err)
+      }
+    }
+    load()
+    return () => {
+      active = false
+    }
+  }, [])
   const [rejected, setRejected] = useState<string[]>([])
   const [profileOpen, setProfileOpen] = useState(false)
   const [buyerQueue, setBuyerQueue] = useState([
@@ -152,7 +196,7 @@ export default function AdminView() {
                     <kpi.icon className="h-[18px] w-[18px]" />
                   </span>
                 </div>
-                <p className="mt-2.5 text-xl font-extrabold tracking-tight text-gray-900">{kpi.value}</p>
+                <p className="mt-2.5 text-xl font-extrabold tracking-tight text-gray-900">{kpiValues[kpi.key]}</p>
                 <p className="text-[11px] font-semibold text-gray-500">{kpi.label}</p>
                 <p className="mt-1 text-[9px] font-medium text-emerald-600">{kpi.trend}</p>
               </Card>

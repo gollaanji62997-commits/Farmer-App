@@ -1025,7 +1025,7 @@ export default function FarmerView() {
                 }}
                 className="w-full rounded-xl bg-[#1E6F3D] px-4 py-2 text-sm font-bold text-white"
               >
-                {t('లిస్ట్ చేయండి', 'List to harvest_lots')}
+                {t('వేలంలో పెట్టండి', 'Add to Live Auction / వేలంలో పెట్టండి')}
               </button>
             )}
           </div>
