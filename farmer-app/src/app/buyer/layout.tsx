@@ -11,6 +11,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import NotificationBell from '@/components/common/NotificationBell'
 import { Toaster } from '@/components/ui/toaster'
+import FreshFarmAIAgent from '@/components/FreshFarmAIAgent'
 import {
   Sprout,
   ShoppingCart,
@@ -178,6 +179,7 @@ export default function BuyerLayout({
         </main>
       </div>
       <Toaster />
+      <FreshFarmAIAgent />
     </div>
   )
 }
