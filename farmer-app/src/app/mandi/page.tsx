@@ -113,7 +113,7 @@ export default function MandiMarketsPage() {
       if (!res.ok || !data) throw new Error(`HTTP ${res.status}`)
       const incomingRecords = Array.isArray(data.records) ? data.records : []
       const stateFiltered = state
-        ? incomingRecords.filter((record) => record.state.toLowerCase().includes(state.toLowerCase()))
+        ? incomingRecords.filter((record) => record.state.trim().toLowerCase() === state.trim().toLowerCase())
         : incomingRecords
       setRecords(stateFiltered)
       setMarkets(Array.isArray(data.markets) ? data.markets : [])
@@ -221,19 +221,19 @@ export default function MandiMarketsPage() {
               </select>
             </label>
             <label className="text-xs font-bold text-gray-600">
-              District (searchable)
-              <input
-                list="districts"
+              District
+              <select
                 value={district}
                 onChange={(e) => setDistrict(e.target.value)}
-                placeholder="Type or select district (All Districts Overview if empty)"
-                className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
-              />
-              <datalist id="districts">
+                className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 pr-8 text-sm"
+              >
+                <option value="">All Districts (Overview)</option>
                 {localDistricts.map((d) => (
-                  <option key={d} value={d} />
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
                 ))}
-              </datalist>
+              </select>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -382,7 +382,7 @@ export default function MandiMarketsPage() {
             </div>
           ) : records.length === 0 ? (
             <p className="mt-3 rounded-xl bg-gray-50 px-3 py-5 text-center text-xs text-gray-500">
-              No mandi records for this selection.
+              {message || `No official mandi records available for ${state} right now. Try another district or check back after the auction.`}
             </p>
           ) : (
             <div className="mt-3 overflow-x-auto">

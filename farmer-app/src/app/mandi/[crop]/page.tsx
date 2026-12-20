@@ -243,7 +243,7 @@ export default function MandiCropPage({ params }: { params: { crop: string } }) 
       const res = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' })
       const data = (await res.json().catch(() => null)) as MandiApiResponse | null
       if (!res.ok || !data || !Array.isArray(data.records)) throw new Error(`HTTP ${res.status}`)
-      const stateFiltered = data.records.filter((record) => record.state.toLowerCase().includes(STATE.toLowerCase()))
+      const stateFiltered = data.records.filter((record) => record.state.trim().toLowerCase() === STATE.trim().toLowerCase())
       setRecords(stateFiltered)
       setForecast(data.forecast ?? null)
       setForecastSource(data.forecastSource === 'gemini' ? 'gemini' : 'fallback')

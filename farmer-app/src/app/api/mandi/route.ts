@@ -101,7 +101,7 @@ function parseLiveRecords(json: unknown): MandiRecord[] {
   })()
 
   const parsed: MandiRecord[] = []
-  for (const raw of records.slice(0, 60)) {
+  for (const raw of records) {
     if (!raw || typeof raw !== 'object') continue
     const record = raw as Record<string, unknown>
 
@@ -466,7 +466,7 @@ export async function GET(request: NextRequest) {
       const reason = error instanceof Error ? error.message : String(error)
       console.warn('Agmarknet state fetch failed:', reason)
       agmarknetError = reason
-      const cached = (stateRecordCache.get(forecastStateKey) || []).filter((r) => r.state.toLowerCase().includes(forecastStateKey.toLowerCase()))
+      const cached = (stateRecordCache.get(forecastStateKey) || []).filter((r) => r.state.trim().toLowerCase() === forecastStateKey.trim().toLowerCase())
       if (cached.length) stateRecords = cached
     }
   }
@@ -475,8 +475,8 @@ export async function GET(request: NextRequest) {
   const filterRecords = (input: MandiRecord[]) => {
     let result = input
     if (state) {
-      const stateNeedle = state.toLowerCase()
-      result = result.filter((record) => record.state.toLowerCase().includes(stateNeedle))
+      const stateNeedle = state.trim().toLowerCase()
+      result = result.filter((record) => record.state.trim().toLowerCase() === stateNeedle)
     }
     if (district) {
       const needle = district.toLowerCase()
@@ -511,7 +511,7 @@ export async function GET(request: NextRequest) {
         const geminiReason = geminiError instanceof Error ? geminiError.message : String(geminiError)
         console.warn('Gemini live intelligence failed:', geminiReason)
         // Graceful fallback: nearest major APMC cached rate.
-        const cached = (stateRecordCache.get(forecastStateKey) || []).filter((r) => r.state.toLowerCase().includes(forecastStateKey.toLowerCase()))
+        const cached = (stateRecordCache.get(forecastStateKey) || []).filter((r) => r.state.trim().toLowerCase() === forecastStateKey.trim().toLowerCase())
         if (cached.length) {
           records = [cached[0]]
           source = 'official_agmarknet'
@@ -541,7 +541,7 @@ export async function GET(request: NextRequest) {
       } catch (geminiError) {
         const geminiReason = geminiError instanceof Error ? geminiError.message : String(geminiError)
         console.warn('Gemini live intelligence failed:', geminiReason)
-        const cached = (stateRecordCache.get(forecastStateKey) || []).filter((r) => r.state.toLowerCase().includes(forecastStateKey.toLowerCase()))
+        const cached = (stateRecordCache.get(forecastStateKey) || []).filter((r) => r.state.trim().toLowerCase() === forecastStateKey.trim().toLowerCase())
         if (cached.length) {
           records = [cached[0]]
           source = 'official_agmarknet'
@@ -577,7 +577,7 @@ export async function GET(request: NextRequest) {
       } catch (geminiError) {
         const geminiReason = geminiError instanceof Error ? geminiError.message : String(geminiError)
         console.warn('Gemini live intelligence failed:', geminiReason)
-        const cached = (stateRecordCache.get(forecastStateKey) || []).filter((r) => r.state.toLowerCase().includes(forecastStateKey.toLowerCase()))
+        const cached = (stateRecordCache.get(forecastStateKey) || []).filter((r) => r.state.trim().toLowerCase() === forecastStateKey.trim().toLowerCase())
         if (cached.length) {
           records = [cached[0]]
           source = 'official_agmarknet'
