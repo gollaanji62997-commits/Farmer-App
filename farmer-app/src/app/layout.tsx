@@ -1,21 +1,22 @@
 import type { Metadata, Viewport } from 'next'
-import { Inter } from 'next/font/google'
+import { Inter, Noto_Sans_Telugu } from 'next/font/google'
 import { I18nProvider } from '@/components/providers/i18n-provider'
 import ServiceWorkerRegister from '@/components/common/ServiceWorkerRegister'
 import InstallAppBanner from '@/components/common/InstallAppBanner'
 import FreshFarmAIAgent from '@/components/FreshFarmAIAgent'
 import './globals.css'
 
-const inter = Inter({ subsets: ['latin'] })
+const inter = Inter({ subsets: ['latin'], variable: '--font-inter' })
+const notoTelugu = Noto_Sans_Telugu({ subsets: ['telugu'], weight: ['400', '500', '600', '700'], variable: '--font-noto-telugu' })
 
 export const metadata: Metadata = {
-  title: 'Farmer App — Local Farmer Marketplace',
+  title: 'FreshFarm AI — Farmer Portal',
   description: 'Fresh produce directly from local farmers to your table',
   manifest: '/manifest.json',
-  applicationName: 'Farmer App',
+  applicationName: 'FreshFarm AI',
   appleWebApp: {
     capable: true,
-    title: 'Farmer App',
+    title: 'FreshFarm AI',
     statusBarStyle: 'default',
   },
   formatDetection: {
@@ -39,7 +40,7 @@ export const viewport: Viewport = {
   maximumScale: 5,
   userScalable: true,
   viewportFit: 'cover',
-  themeColor: '#15803d',
+  themeColor: '#14532D',
 }
 
 export default function RootLayout({
@@ -49,7 +50,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className={inter.className}>
+      <body className={`${inter.variable} ${notoTelugu.variable} ${inter.className} font-sans`}>
         <I18nProvider>{children}</I18nProvider>
         <InstallAppBanner />
         <ServiceWorkerRegister />
