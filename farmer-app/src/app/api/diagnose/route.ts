@@ -9,29 +9,33 @@ type DiagnoseBody = {
 
 const MAX_BASE64_LENGTH = 8 * 1024 * 1024
 
-const PROMPT = `You are an expert plant pathologist. Analyze the uploaded photo with strict honesty.
+const PROMPT = `You are an expert Indian agricultural plant pathologist. Analyze the uploaded crop leaf photo and identify the SINGLE most likely disease. NEVER use vague language like 'might be', 'could be', 'or', or list 2-3 possible diseases. Return strictly JSON with:
+- is_crop_leaf (boolean)
+- crop_name (string)
+- disease_name (string - EXACTLY ONE specific disease name in English and Telugu, e.g. 'Leaf Spot Disease (ఆకు మచ్చ తెగులు)', or 'Healthy Leaf (ఆరోగ్యకరమైన ఆకు)')
+- confidence (number 0-100)
+- symptoms (1 short sentence explaining why it matches this exact disease)
+- exact_medicine (1 specific fungicide/pesticide name with exact dosage per liter of water)
+- prevention (1 short actionable step)
+If the image is too blurry or not a crop leaf, set is_crop_leaf: false or confidence < 50 and ask the farmer to retake a clear, close-up photo in bright daylight.
 
-First verify whether the image actually shows a real plant/crop leaf (is_crop_leaf: boolean).
-If it is a human face, body part, wall, floor, remote, text screenshot, animal, or blurry/dark non-leaf object, return:
-{ "is_crop_leaf": false, "confidence": 0, "message_te": "ఇది పంట ఆకు కాదు / Not a crop leaf", "message_en": "ఇది పంట ఆకు కాదు / Not a crop leaf" }
-
-ONLY if is_crop_leaf === true, identify the exact real crop, disease (or healthy status), real visual symptoms seen in that photo, accurate confidence %, and practical pesticide/organic treatment.
+First verify whether the image actually shows a real plant/crop leaf. If it is a human face, body part, wall, floor, remote, text screenshot, animal, or blurry/dark non-leaf object, return:
+{ "is_crop_leaf": false, "confidence": 0, "message_te": "ఇది పంట ఆకు కాదు / Not a crop leaf", "message_en": "ఇది పంట ఆకు కాదు / Not a crop leaf", "symptoms": "Please retake a clear, close-up photo in bright daylight." }
 
 Return ONLY valid JSON. When is_crop_leaf is true use this shape:
 {
   "is_crop_leaf": true,
-  "crop": "exact crop name",
-  "disease": "exact disease name or Healthy",
-  "symptoms": ["real visual symptom 1", "real visual symptom 2"],
+  "crop_name": "exact crop name",
+  "disease_name": "EXACTLY ONE specific disease name in English and Telugu",
   "confidence": 0-100,
-  "treatment": {
-    "pesticide": "practical pesticide/chemical name",
-    "dosage": "practical dosage",
-    "organic": "practical organic treatment"
-  }
+  "symptoms": "1 short sentence explaining why it matches this exact disease",
+  "exact_medicine": "1 specific fungicide/pesticide name with exact dosage per liter of water",
+  "prevention": "1 short actionable step",
+  "message_te": "",
+  "message_en": ""
 }
 When is_crop_leaf is false return exactly:
-{ "is_crop_leaf": false, "confidence": 0, "message_te": "ఇది పంట ఆకు కాదు / Not a crop leaf", "message_en": "ఇది పంట ఆకు కాదు / Not a crop leaf" }`
+{ "is_crop_leaf": false, "confidence": 0, "message_te": "ఇది పంట ఆకు కాదు / Not a crop leaf", "message_en": "ఇది పంట ఆకు కాదు / Not a crop leaf", "symptoms": "Please retake a clear, close-up photo in bright daylight." }`
 
 function geminiErrorDetails(data: unknown, text: string, status: number): string {
   if (data && typeof data === 'object') {

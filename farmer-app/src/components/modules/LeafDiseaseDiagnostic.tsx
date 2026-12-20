@@ -31,21 +31,21 @@ interface DiagnosisResult {
   confidence: number
   message_te?: string
   message_en?: string
-  crop?: string
-  disease?: string
-  symptoms?: string[]
-  treatment?: Treatment | null
+  crop_name?: string
+  disease_name?: string
+  symptoms?: string
+  exact_medicine?: string
+  prevention?: string
 }
 
 function buildSpokenSummary(d: DiagnosisResult): string {
   if (d.is_crop_leaf) {
     const parts: string[] = []
-    if (d.crop) parts.push(`Crop: ${d.crop}.`)
-    if (d.disease) parts.push(`Disease: ${d.disease}.`)
+    if (d.crop_name) parts.push(`Crop: ${d.crop_name}.`)
+    if (d.disease_name) parts.push(`Disease: ${d.disease_name}.`)
     if (typeof d.confidence === 'number') parts.push(`Confidence: ${d.confidence} percent.`)
-    if (d.treatment?.pesticide) parts.push(`Pesticide: ${d.treatment.pesticide}.`)
-    if (d.treatment?.dosage) parts.push(`Dosage: ${d.treatment.dosage}.`)
-    if (d.treatment?.organic) parts.push(`Organic: ${d.treatment.organic}.`)
+    if (d.exact_medicine) parts.push(`Medicine: ${d.exact_medicine}.`)
+    if (d.prevention) parts.push(`Prevention: ${d.prevention}.`)
     return parts.join(' ')
   }
   return d.message_en || d.message_te || ''
@@ -639,7 +639,7 @@ export default function LeafDiseaseDiagnostic() {
                     <div className="flex items-center gap-2">
                       <Leaf className="h-4 w-4 text-emerald-700" />
                       <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-bold text-white">
-                        {diagnosis.crop || 'Crop'}
+                        {diagnosis.crop_name || 'Crop'}
                       </span>
                     </div>
                     <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
@@ -647,33 +647,30 @@ export default function LeafDiseaseDiagnostic() {
                     </span>
                   </div>
                   <h3 className="text-base font-bold text-gray-900">Confirmed Diagnosis</h3>
-                  <p className="text-lg font-extrabold text-emerald-800">{diagnosis.disease || ''}</p>
-                  {(diagnosis.symptoms?.length ?? 0) > 0 && (
+                  <p className="text-lg font-extrabold text-emerald-800">{diagnosis.disease_name || ''}</p>
+                  {diagnosis.symptoms && (
                     <div>
-                      <p className="mb-1 text-xs font-semibold text-gray-600">Visual proof</p>
-                      <ul className="list-disc space-y-1 pl-5 text-sm text-gray-700">
-                        {diagnosis.symptoms!.map((symptom, idx) => (
-                          <li key={idx}>{symptom}</li>
-                        ))}
-                      </ul>
+                      <p className="mb-1 text-xs font-semibold text-gray-600">Why this matches</p>
+                      <p className="text-sm text-gray-700">{diagnosis.symptoms}</p>
                     </div>
                   )}
                 </div>
 
-                {/* Box 2: Medicine & Materials */}
-                {diagnosis.treatment && (
+                {/* Box 2: Medicine & Prevention */}
+                {(diagnosis.exact_medicine || diagnosis.prevention) && (
                   <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/60 p-4">
                     <p className="text-sm font-bold text-blue-800">Show at Pesticide Shop</p>
                     <div className="space-y-1 text-sm text-gray-800">
-                      <p>
-                        <span className="font-semibold">Pesticide:</span> {diagnosis.treatment.pesticide}
-                      </p>
-                      <p>
-                        <span className="font-semibold">Dosage:</span> {diagnosis.treatment.dosage}
-                      </p>
-                      <p>
-                        <span className="font-semibold">Organic:</span> {diagnosis.treatment.organic}
-                      </p>
+                      {diagnosis.exact_medicine && (
+                        <p>
+                          <span className="font-semibold">Exact medicine &amp; dosage:</span> {diagnosis.exact_medicine}
+                        </p>
+                      )}
+                      {diagnosis.prevention && (
+                        <p>
+                          <span className="font-semibold">Prevention:</span> {diagnosis.prevention}
+                        </p>
+                      )}
                     </div>
                   </div>
                 )}
