@@ -43,7 +43,13 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (hydrated && initialized && !initializing && isAuthenticated && user) {
-      const target = user.role === 'BUYER' ? '/buyer' : '/farmer'
+      let complete = false
+      try {
+        complete = window.localStorage.getItem('freshfarm_profile_complete') === 'true'
+      } catch {
+        complete = false
+      }
+      const target = complete ? (user.role === 'BUYER' ? '/buyer' : '/farmer') : '/profile/setup'
       router.replace(target)
     }
   }, [hydrated, initialized, initializing, isAuthenticated, user, router])
@@ -84,6 +90,11 @@ export default function LoginPage() {
   }
 
   const isProfileComplete = () => {
+    try {
+      if (window.localStorage.getItem('freshfarm_profile_complete') === 'true') return true
+    } catch {
+      // ignore
+    }
     const stored = loadUserSession()
     if (stored?.profileCompleted) return true
     if (stored?.district && stored?.state && stored?.name && stored.name !== `Farmer ${digits.slice(-4)}`) return true
@@ -106,7 +117,15 @@ export default function LoginPage() {
     if (stored) {
       saveUserSession({ ...stored, role, phone: digits, language: lang })
     }
-    const target = isProfileComplete() ? (role === 'BUYER' ? '/buyer' : '/farmer') : '/profile/setup'
+    let complete = isProfileComplete()
+    if (!complete) {
+      try {
+        complete = window.localStorage.getItem('freshfarm_profile_complete') === 'true'
+      } catch {
+        complete = false
+      }
+    }
+    const target = complete ? (role === 'BUYER' ? '/buyer' : '/farmer') : '/profile/setup'
     router.replace(target)
   }
 

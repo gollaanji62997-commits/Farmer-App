@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import Link from 'next/link'
-import { Sprout, Mic, Loader2, Check, ArrowLeft } from 'lucide-react'
+import { Sprout, Mic, Loader2, Check } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth-store'
 import { useLanguageStore } from '@/stores/useLanguageStore'
 import { useUserStore } from '@/stores/useUserStore'
@@ -18,6 +17,8 @@ const CROPS = [
   { key: 'Chilli', te: 'మిరప', en: 'Chilli', emoji: '🌶️' },
   { key: 'Rice', te: 'వరి', en: 'Rice', emoji: '🍚' },
 ]
+
+const PROFILE_COMPLETE_KEY = 'freshfarm_profile_complete'
 
 export default function ProfileSetupPage() {
   const router = useRouter()
@@ -35,11 +36,11 @@ export default function ProfileSetupPage() {
   } = useAuthStore()
   const setAppRole = useUserStore((s) => s.setRole)
 
+  // All hooks at the top, no early returns before them.
   const [name, setName] = useState('')
   const [state, setState] = useState('Andhra Pradesh')
-  const [district, setDistrict] = useState('')
+  const [district, setDistrict] = useState('S.P.S. Nellore')
   const [selectedCrops, setSelectedCrops] = useState<string[]>([])
-  const [shopName, setShopName] = useState('')
   const [listening, setListening] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -50,6 +51,17 @@ export default function ProfileSetupPage() {
   useEffect(() => {
     initialize()
   }, [initialize])
+
+  useEffect(() => {
+    // Returning users: skip profile setup entirely.
+    try {
+      if (typeof window !== 'undefined' && window.localStorage.getItem(PROFILE_COMPLETE_KEY) === 'true') {
+        router.replace(role === 'BUYER' ? '/buyer' : '/farmer')
+      }
+    } catch {
+      // ignore
+    }
+  }, [role, router])
 
   useEffect(() => {
     if (hydrated && initialized && !initializing && (!isAuthenticated || !user)) {
@@ -135,7 +147,7 @@ export default function ProfileSetupPage() {
     // Save to Supabase (best effort)
     try {
       if (isSupabaseConfigured && user?.id) {
-        await supabase.auth.updateUser({ data: { full_name: cleanName, village: district, role: role.toLowerCase() } })
+        await supabase.auth.updateUser({ data: { full_name: cleanName, village: district, role: role.toLowerCase(), state, district, mainCrops: selectedCrops } })
         await supabase
           .from('profiles')
           .upsert(
@@ -153,7 +165,7 @@ export default function ProfileSetupPage() {
       console.warn('Supabase profile save failed:', e)
     }
 
-    // localStorage fallback
+    // localStorage fallback + complete flag
     try {
       updateProfile({ name: cleanName, address: `${district}, ${state}` })
       const stored = loadUserSession()
@@ -165,7 +177,6 @@ export default function ProfileSetupPage() {
           state,
           district,
           mainCrops: role === 'FARMER' ? selectedCrops : [],
-          shopName: role === 'BUYER' ? shopName.trim() : undefined,
           profileCompleted: true,
           language: lang,
         })
@@ -179,11 +190,11 @@ export default function ProfileSetupPage() {
           state,
           district,
           mainCrops: role === 'FARMER' ? selectedCrops : [],
-          shopName: role === 'BUYER' ? shopName.trim() : undefined,
           profileCompleted: true,
           language: lang,
         })
       }
+      window.localStorage.setItem(PROFILE_COMPLETE_KEY, 'true')
     } catch (e) {
       console.warn('localStorage profile save failed:', e)
     }
@@ -229,11 +240,7 @@ export default function ProfileSetupPage() {
           <div className="inline-flex mt-2 px-3 py-1 rounded-full bg-emerald-100 text-[#15803D] text-xs font-bold">
             అడుగు 1/1 (Step 1 of 1)
           </div>
-          <p className="text-sm text-gray-500 mt-2">
-            {role === 'FARMER'
-              ? 'రైతు ప్రొఫైల్ పూర్తి చేయండి'
-              : 'బయర్ ప్రొఫైల్ పూర్తి చేయండి'}
-          </p>
+          <p className="text-sm text-gray-500 mt-2">రైతు ప్రొఫైల్ పూర్తి చేయండి</p>
         </div>
 
         {error && (
@@ -289,48 +296,33 @@ export default function ProfileSetupPage() {
           </div>
         </div>
 
-        {/* Crops / Shop */}
-        {role === 'FARMER' ? (
-          <div className="mb-5">
-            <p className="text-sm font-bold text-gray-800 mb-1">మీ ముఖ్య పంటలు (Select Main Crops)</p>
-            <p className="text-xs text-gray-500 mb-3">పండించే పంటలను ఎంచుకోండి (Tap to select)</p>
-            <div className="grid grid-cols-4 gap-2">
-              {CROPS.map((c) => {
-                const selected = selectedCrops.includes(c.key)
-                return (
-                  <button
-                    key={c.key}
-                    type="button"
-                    onClick={() => toggleCrop(c.key)}
-                    className={`relative rounded-xl border-2 p-2 text-center transition ${selected ? 'border-[#15803D] bg-emerald-50' : 'border-gray-200 bg-white'}`}
-                  >
-                    {selected && (
-                      <span className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#15803D] text-white">
-                        <Check className="h-3 w-3" />
-                      </span>
-                    )}
-                    <div className="text-2xl">{c.emoji}</div>
-                    <p className="text-[10px] font-bold text-gray-900 mt-1">{c.te}</p>
-                    <p className="text-[9px] text-gray-500">{c.en}</p>
-                  </button>
-                )
-              })}
-            </div>
+        {/* Crops */}
+        <div className="mb-5">
+          <p className="text-sm font-bold text-gray-800 mb-1">మీ ముఖ్య పంటలు (Select Main Crops)</p>
+          <p className="text-xs text-gray-500 mb-3">పండించే పంటలను ఎంచుకోండి (Tap to select)</p>
+          <div className="grid grid-cols-4 gap-2">
+            {CROPS.map((c) => {
+              const selected = selectedCrops.includes(c.key)
+              return (
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => toggleCrop(c.key)}
+                  className={`relative rounded-xl border-2 p-2 text-center transition ${selected ? 'border-[#15803D] bg-emerald-50' : 'border-gray-200 bg-white'}`}
+                >
+                  {selected && (
+                    <span className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#15803D] text-white">
+                      <Check className="h-3 w-3" />
+                    </span>
+                  )}
+                  <div className="text-2xl">{c.emoji}</div>
+                  <p className="text-[10px] font-bold text-gray-900 mt-1">{c.te}</p>
+                  <p className="text-[9px] text-gray-500">{c.en}</p>
+                </button>
+              )
+            })}
           </div>
-        ) : (
-          <div className="mb-5">
-            <label className="block text-sm font-bold text-gray-800 mb-2">
-              షాప్ / వ్యాపారం పేరు (Shop / Business Name)
-            </label>
-            <input
-              type="text"
-              placeholder="Optional"
-              value={shopName}
-              onChange={(e) => setShopName(e.target.value)}
-              className="w-full h-12 rounded-xl border border-gray-200 focus:border-[#15803D] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900 px-3"
-            />
-          </div>
-        )}
+        </div>
 
         <button
           type="button"
