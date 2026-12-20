@@ -21,22 +21,34 @@ import { useLanguageStore, getSavedLanguage } from '@/stores/useLanguageStore'
 import { LANGUAGES, type LanguageCode } from '@/lib/translations'
 
 interface Treatment {
-  chemicalName: string
-  dosagePerLiter: string
-  dosagePerAcre: string
-  applicationMethod: string
-  organicOption: string
+  pesticide: string
+  dosage: string
+  organic: string
 }
 
 interface DiagnosisResult {
-  status: 'not_a_leaf' | 'unclear' | 'diagnosed'
-  detectedObject: string
-  cropName: string
-  diseaseName: string
+  is_crop_leaf: boolean
   confidence: number
-  visualProof: string[]
-  treatment: Treatment | null
-  spokenSummary: string
+  message_te?: string
+  message_en?: string
+  crop?: string
+  disease?: string
+  symptoms?: string[]
+  treatment?: Treatment | null
+}
+
+function buildSpokenSummary(d: DiagnosisResult): string {
+  if (d.is_crop_leaf) {
+    const parts: string[] = []
+    if (d.crop) parts.push(`Crop: ${d.crop}.`)
+    if (d.disease) parts.push(`Disease: ${d.disease}.`)
+    if (typeof d.confidence === 'number') parts.push(`Confidence: ${d.confidence} percent.`)
+    if (d.treatment?.pesticide) parts.push(`Pesticide: ${d.treatment.pesticide}.`)
+    if (d.treatment?.dosage) parts.push(`Dosage: ${d.treatment.dosage}.`)
+    if (d.treatment?.organic) parts.push(`Organic: ${d.treatment.organic}.`)
+    return parts.join(' ')
+  }
+  return d.message_en || d.message_te || ''
 }
 
 const VOICE_LOCALE: Record<LanguageCode, string> = {
@@ -141,11 +153,12 @@ export default function LeafDiseaseDiagnostic() {
   }, [])
 
   const startReadAloud = useCallback(() => {
-    if (!diagnosis?.spokenSummary) {
+    const summary = diagnosis ? buildSpokenSummary(diagnosis) : ''
+    if (!summary) {
       setSpeechError('There is no advice to read aloud.')
       return
     }
-    speakText(diagnosis.spokenSummary, selectedLanguage)
+    speakText(summary, selectedLanguage)
   }, [diagnosis, selectedLanguage, speakText])
 
   /** Stop the live preview and release the camera on every path. */
@@ -296,9 +309,10 @@ export default function LeafDiseaseDiagnostic() {
         if (first.ok && first.data) {
           const data = first.data as DiagnosisResult
           setDiagnosis(data)
-          if (data.spokenSummary) {
+          const summary = buildSpokenSummary(data)
+          if (summary) {
             // Auto-read after state update.
-            setTimeout(() => speakText(data.spokenSummary, selectedLanguage), 100)
+            setTimeout(() => speakText(summary, selectedLanguage), 100)
           }
         } else {
           setError(first.message || 'Leaf diagnosis service failed')
@@ -377,14 +391,9 @@ export default function LeafDiseaseDiagnostic() {
     }
   }, [preview])
 
-  const isDiagnosed = diagnosis?.status === 'diagnosed'
-  const isNotLeaf = diagnosis?.status === 'not_a_leaf'
-  const isUnclear = diagnosis?.status === 'unclear'
+  const isCropLeaf = diagnosis?.is_crop_leaf === true
+  const isNotLeaf = diagnosis?.is_crop_leaf === false
 
-  const whatsappText =
-    isDiagnosed && diagnosis?.treatment
-      ? `Crop: ${diagnosis.cropName}\nDisease: ${diagnosis.diseaseName}\nMedicine: ${diagnosis.treatment.chemicalName}\nDosage per liter: ${diagnosis.treatment.dosagePerLiter}\nDosage per acre: ${diagnosis.treatment.dosagePerAcre}\nApplication: ${diagnosis.treatment.applicationMethod}\nOrganic: ${diagnosis.treatment.organicOption}`
-      : ''
 
   return (
     <Card className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
@@ -595,6 +604,7 @@ export default function LeafDiseaseDiagnostic() {
         {diagnosis && (
           <div className="space-y-4">
             {/* Voice controls at top */}
+            {isCropLeaf && (
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
@@ -618,9 +628,10 @@ export default function LeafDiseaseDiagnostic() {
               </Button>
               {isSpeaking && <span className="text-xs text-gray-500">Reading aloud…</span>}
             </div>
+            )}
             {speechError && <p className="text-sm text-red-600">{speechError}</p>}
 
-            {isDiagnosed && diagnosis.treatment && (
+            {isCropLeaf && (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 {/* Box 1: Diagnosis */}
                 <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
@@ -628,7 +639,7 @@ export default function LeafDiseaseDiagnostic() {
                     <div className="flex items-center gap-2">
                       <Leaf className="h-4 w-4 text-emerald-700" />
                       <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-bold text-white">
-                        {diagnosis.cropName}
+                        {diagnosis.crop || 'Crop'}
                       </span>
                     </div>
                     <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
@@ -636,60 +647,57 @@ export default function LeafDiseaseDiagnostic() {
                     </span>
                   </div>
                   <h3 className="text-base font-bold text-gray-900">Confirmed Diagnosis</h3>
-                  <p className="text-lg font-extrabold text-emerald-800">{diagnosis.diseaseName}</p>
-                  <div>
-                    <p className="mb-1 text-xs font-semibold text-gray-600">Visual proof</p>
-                    <ul className="list-disc space-y-1 pl-5 text-sm text-gray-700">
-                      {diagnosis.visualProof.map((symptom, idx) => (
-                        <li key={idx}>{symptom}</li>
-                      ))}
-                    </ul>
-                  </div>
+                  <p className="text-lg font-extrabold text-emerald-800">{diagnosis.disease || ''}</p>
+                  {(diagnosis.symptoms?.length ?? 0) > 0 && (
+                    <div>
+                      <p className="mb-1 text-xs font-semibold text-gray-600">Visual proof</p>
+                      <ul className="list-disc space-y-1 pl-5 text-sm text-gray-700">
+                        {diagnosis.symptoms!.map((symptom, idx) => (
+                          <li key={idx}>{symptom}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
 
                 {/* Box 2: Medicine & Materials */}
-                <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/60 p-4">
-                  <p className="text-sm font-bold text-blue-800">Show at Pesticide Shop</p>
-                  <div className="space-y-1 text-sm text-gray-800">
-                    <p>
-                      <span className="font-semibold">Chemical:</span> {diagnosis.treatment.chemicalName}
-                    </p>
-                    <p>
-                      <span className="font-semibold">Dosage per liter:</span> {diagnosis.treatment.dosagePerLiter}
-                    </p>
-                    <p>
-                      <span className="font-semibold">Dosage per acre:</span> {diagnosis.treatment.dosagePerAcre}
-                    </p>
-                    <p>
-                      <span className="font-semibold">Application:</span> {diagnosis.treatment.applicationMethod}
-                    </p>
-                    <p>
-                      <span className="font-semibold">Organic option:</span> {diagnosis.treatment.organicOption}
-                    </p>
+                {diagnosis.treatment && (
+                  <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/60 p-4">
+                    <p className="text-sm font-bold text-blue-800">Show at Pesticide Shop</p>
+                    <div className="space-y-1 text-sm text-gray-800">
+                      <p>
+                        <span className="font-semibold">Pesticide:</span> {diagnosis.treatment.pesticide}
+                      </p>
+                      <p>
+                        <span className="font-semibold">Dosage:</span> {diagnosis.treatment.dosage}
+                      </p>
+                      <p>
+                        <span className="font-semibold">Organic:</span> {diagnosis.treatment.organic}
+                      </p>
+                    </div>
                   </div>
-                  <a
-                    href={`https://wa.me/?text=${encodeURIComponent(whatsappText)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-xl bg-green-600 px-4 py-2 text-sm font-bold text-white"
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                    Share to WhatsApp
-                  </a>
-                </div>
+                )}
               </div>
             )}
 
-            {(isNotLeaf || isUnclear) && (
+            {isNotLeaf && (
               <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
                 <div className="flex items-center gap-2 text-sm font-semibold text-amber-800">
                   <AlertTriangle className="h-4 w-4" />
-                  {isNotLeaf ? 'Not a leaf' : 'Unclear photo'}
+                  Not a crop leaf
                 </div>
-                <p className="mt-2 text-base font-bold text-gray-900">
-                  {isNotLeaf ? diagnosis.detectedObject : diagnosis.detectedObject}
+                <p className="mt-2 text-sm text-amber-700">
+                  {selectedLanguage === 'te'
+                    ? (diagnosis.message_te || diagnosis.message_en || 'Not a crop leaf. Please capture a clear photo of a plant leaf.')
+                    : (diagnosis.message_en || diagnosis.message_te || 'Not a crop leaf. Please capture a clear photo of a plant leaf.')}
                 </p>
-                <p className="mt-1 text-sm text-amber-700">{diagnosis.spokenSummary}</p>
+                <Button
+                  type="button"
+                  onClick={resetImage}
+                  className="mt-3 rounded-xl bg-amber-600 text-white hover:bg-amber-700"
+                >
+                  Retake Photo
+                </Button>
               </div>
             )}
           </div>
