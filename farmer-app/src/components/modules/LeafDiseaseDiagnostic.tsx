@@ -275,27 +275,34 @@ export default function LeafDiseaseDiagnostic() {
       }> => {
         const base64 = await compressImageToBase64(targetFile)
 
-        const res = await fetch('/api/diagnose', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            imageBase64: base64,
-            mimeType: 'image/jpeg',
-            language: selectedLanguage,
-            crop: selectedCrop,
-          }),
-        })
+        const controller = new AbortController()
+        const timeoutId = setTimeout(() => controller.abort(), 25000)
+        try {
+          const res = await fetch('/api/diagnose', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              imageBase64: base64,
+              mimeType: 'image/jpeg',
+              language: selectedLanguage,
+              crop: selectedCrop,
+            }),
+            signal: controller.signal,
+          })
 
-        const data = await res.json().catch(() => null)
-        if (!res.ok || !data?.success) {
-          return {
-            ok: false,
-            status: data?.status || res.status,
-            message: data?.message || 'Leaf diagnosis service failed',
+          const data = await res.json().catch(() => null)
+          if (!res.ok || !data?.success) {
+            return {
+              ok: false,
+              status: data?.status || res.status,
+              message: data?.message || 'Leaf diagnosis service failed',
+            }
           }
-        }
 
-        return { ok: true, data }
+          return { ok: true, data }
+        } finally {
+          clearTimeout(timeoutId)
+        }
       }
 
       try {
@@ -318,7 +325,12 @@ export default function LeafDiseaseDiagnostic() {
           setError(first.message || 'Leaf diagnosis service failed')
         }
       } catch (err: unknown) {
-        setError((err as { message?: string })?.message || 'Something went wrong.')
+        const name = (err as { name?: string })?.name || ''
+        if (name === 'AbortError') {
+          setError('సమయం మించిపోయింది, మళ్ళీ ప్రయత్నించండి / Request timed out, please try again')
+        } else {
+          setError((err as { message?: string })?.message || 'Something went wrong.')
+        }
       } finally {
         if (mountedRef.current) setIsAnalyzing(false)
       }
