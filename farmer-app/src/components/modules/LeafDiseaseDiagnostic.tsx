@@ -33,6 +33,8 @@ export default function LeafDiseaseDiagnostic() {
   const [result, setResult] = useState<DiseaseAnalysisResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [selectedLanguage, setSelectedLanguage] = useState<'Telugu' | 'Hindi' | 'English'>('Telugu')
+  const [selectedCrop, setSelectedCrop] = useState('Auto-Detect')
+  const [diagnosisData, setDiagnosisData] = useState<any>(null)
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [speechError, setSpeechError] = useState<string | null>(null)
   const [cameraActive, setCameraActive] = useState(false)
@@ -235,6 +237,7 @@ export default function LeafDiseaseDiagnostic() {
     })
     setFile(null)
     setResult(null)
+    setDiagnosisData(null)
     setError(null)
     setCameraError(null)
   }, [stopCamera, stopSpeech])
@@ -249,16 +252,17 @@ export default function LeafDiseaseDiagnostic() {
       setResult(null)
       stopSpeech()
 
-      const attemptRequest = async (): Promise<{ ok: boolean; reply?: string; status?: number; message?: string }> => {
-        const base64 = (await fileToBase64(targetFile)).replace(/^data:image\/\w+;base64,/, '')
+      const attemptRequest = async (): Promise<{ ok: boolean; reply?: string; status?: number; message?: string; data?: any }> => {
+        const base64 = await compressImageToBase64(targetFile)
 
         const res = await fetch('/api/diagnose', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             imageBase64: base64,
-            mimeType: targetFile.type || 'image/jpeg',
+            mimeType: 'image/jpeg',
             language: selectedLanguage,
+            crop: selectedCrop,
           }),
         })
 
@@ -271,7 +275,7 @@ export default function LeafDiseaseDiagnostic() {
           }
         }
 
-        return { ok: true, reply: data.reply || 'No advice generated. Please try again.' }
+        return { ok: true, reply: data.reply, data }
       }
 
       const parseGeminiResponse = (raw: string): DiseaseAnalysisResult => {
@@ -348,7 +352,19 @@ export default function LeafDiseaseDiagnostic() {
           first = await attemptRequest()
         }
 
-        if (first.ok && first.reply) {
+        if (first.ok && (first as any).data) {
+          const data = (first as any).data
+          setDiagnosisData(data)
+          const unclear = data.status !== 'clear' || (typeof data.confidence === 'number' && data.confidence < 75)
+          setResult({
+            visible: Array.isArray(data.visualProof) ? data.visualProof.join('\n') : '',
+            diagnosis: data.diseaseName || 'Unknown',
+            care: data.prescription?.applicationMethod || (unclear ? 'Retake a clearer photo.' : 'Consult local agriculture officer.'),
+            prevention: data.prescription?.organicOption || 'Follow local best practices.',
+            confidence: typeof data.confidence === 'number' ? `${data.confidence}%` : 'Estimated',
+            clearEnough: !unclear,
+          })
+        } else if (first.ok && first.reply) {
           setResult(parseGeminiResponse(first.reply))
         } else {
           setResult({
@@ -373,7 +389,7 @@ export default function LeafDiseaseDiagnostic() {
         if (mountedRef.current) setIsAnalyzing(false)
       }
     },
-    [file, selectedLanguage, stopSpeech],
+    [file, selectedLanguage, selectedCrop, stopSpeech],
   )
 
   /** Grab the current video frame, stop the camera, then diagnose it. */
@@ -590,6 +606,24 @@ export default function LeafDiseaseDiagnostic() {
           </div>
         )}
 
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-gray-600">Select Crop</p>
+          <div className="flex flex-wrap gap-2">
+            {(['Auto-Detect', 'Tomato', 'Chilli', 'Onion', 'Jowar', 'Cotton', 'Paddy'] as const).map((crop) => (
+              <button
+                key={crop}
+                type="button"
+                onClick={() => setSelectedCrop(crop)}
+                className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                  selectedCrop === crop ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                }`}
+              >
+                {crop}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="flex flex-wrap gap-2">
           {(['Telugu', 'Hindi', 'English'] as const).map((lang) => (
             <button
@@ -688,6 +722,25 @@ export default function LeafDiseaseDiagnostic() {
           </div>
         )}
 
+        {diagnosisData?.prescription && (
+          <div className="space-y-2 rounded-xl border border-blue-200 bg-blue-50/60 p-4">
+            <p className="text-sm font-bold text-blue-800">Show at Pesticide Shop</p>
+            <p className="text-sm text-gray-800"><span className="font-semibold">Chemical:</span> {diagnosisData.prescription.chemicalName}</p>
+            <p className="text-sm text-gray-800"><span className="font-semibold">Dosage per liter:</span> {diagnosisData.prescription.dosagePerLiter}</p>
+            <p className="text-sm text-gray-800"><span className="font-semibold">Dosage per acre:</span> {diagnosisData.prescription.dosagePerAcre}</p>
+            <p className="text-sm text-gray-800"><span className="font-semibold">Application:</span> {diagnosisData.prescription.applicationMethod}</p>
+            <p className="text-sm text-gray-800"><span className="font-semibold">Organic option:</span> {diagnosisData.prescription.organicOption}</p>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(`Diagnosis: ${diagnosisData.diseaseName}\nChemical: ${diagnosisData.prescription.chemicalName}\nDosage: ${diagnosisData.prescription.dosagePerLiter}`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-xl bg-green-600 px-4 py-2 text-sm font-bold text-white"
+            >
+              Share on WhatsApp
+            </a>
+          </div>
+        )}
+
         {result && !result.clearEnough && (
           <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-amber-800">
@@ -715,6 +768,37 @@ const mapGeminiSection = (label: string, value: string) => {
     </div>
   )
 }
+
+const compressImageToBase64 = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const img = new Image()
+    const url = URL.createObjectURL(file)
+    img.onload = () => {
+      URL.revokeObjectURL(url)
+      const max = 1024
+      let { width, height } = img
+      if (width > max || height > max) {
+        const scale = Math.min(max / width, max / height)
+        width = Math.round(width * scale)
+        height = Math.round(height * scale)
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) {
+        reject(new Error('Canvas not supported'))
+        return
+      }
+      ctx.drawImage(img, 0, 0, width, height)
+      resolve(canvas.toDataURL('image/jpeg', 0.85).replace(/^data:image\/\w+;base64,/, ''))
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      reject(new Error('Failed to load image'))
+    }
+    img.src = url
+  })
 
 const fileToBase64 = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {

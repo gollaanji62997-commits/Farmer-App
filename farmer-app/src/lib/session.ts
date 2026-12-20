@@ -6,6 +6,9 @@ export type StoredUserSession = {
   role: 'FARMER' | 'BUYER'
   provider: 'demo' | 'supabase'
   createdAt: string
+  village?: string
+  district?: string
+  language?: string
 }
 
 export type StoredAdminSession = {

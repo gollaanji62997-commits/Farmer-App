@@ -3,18 +3,20 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Sprout, Phone, KeyRound, Loader2, ArrowRight, ShieldCheck, UserRound, ShoppingCart } from 'lucide-react'
+import { Sprout, Phone, KeyRound, Loader2, ArrowRight, ShieldCheck, UserRound, ShoppingCart, MapPin } from 'lucide-react'
 import { useAuthStore, isSmsGatewayConfigured } from '@/stores/auth-store'
 import { useLanguageStore } from '@/stores/useLanguageStore'
 import { getHomePath } from '@/lib/auth-routes'
+import { saveUserSession, loadUserSession } from '@/lib/session'
 import AppSplash from '@/components/common/AppSplash'
 
-type Step = 'phone' | 'otp' | 'role'
+type Step = 'details' | 'otp'
 
 export default function LoginPage() {
   const router = useRouter()
   const t = useLanguageStore((s) => s.t)
   const lang = useLanguageStore((s) => s.lang)
+  const setLang = useLanguageStore((s) => s.setLang)
   const {
     user,
     isAuthenticated,
@@ -25,10 +27,16 @@ export default function LoginPage() {
     sendOtp,
     verifyOtp,
     setUserRole,
+    updateProfile,
     pendingPhone,
   } = useAuthStore()
 
-  const [step, setStep] = useState<Step>('phone')
+  const [quickLogin, setQuickLogin] = useState(false)
+  const [step, setStep] = useState<Step>('details')
+  const [fullName, setFullName] = useState('')
+  const [village, setVillage] = useState('')
+  const [district, setDistrict] = useState('')
+  const [role, setRole] = useState<'FARMER' | 'BUYER'>('FARMER')
   const [phone, setPhone] = useState('')
   const [otp, setOtp] = useState('')
   const [demoMode, setDemoMode] = useState(false)
@@ -50,22 +58,42 @@ export default function LoginPage() {
     if (pendingPhone && !phone) setPhone(pendingPhone)
   }, [pendingPhone, phone])
 
+  const digits = phone.replace(/\D/g, '').slice(-10)
+
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
     setInfo('')
+    if (!quickLogin) {
+      if (!fullName.trim()) {
+        setError('Please enter your full name.')
+        return
+      }
+      if (!village.trim()) {
+        setError('Please enter your village or town.')
+        return
+      }
+      if (!district.trim()) {
+        setError('Please enter your district.')
+        return
+      }
+    }
+    if (digits.length !== 10) {
+      setError('Please enter a valid 10-digit mobile number.')
+      return
+    }
     setBusy(true)
     const result = await sendOtp(phone)
     setBusy(false)
     if (!result.success) {
-      setError(result.error || t('invalidMobile'))
+      setError(result.error || 'Could not send OTP.')
       return
     }
     setDemoMode(result.demo)
     if (result.demo) {
-      setInfo(t('demoOtpHint'))
+      setInfo('Demo mode: use OTP 123456.')
     } else {
-      setInfo(`${t('otpSubtitle')} +91 ${phone.replace(/\D/g, '').slice(-10)}`)
+      setInfo(`OTP sent to +91 ${digits}`)
     }
     setStep('otp')
   }
@@ -77,70 +105,60 @@ export default function LoginPage() {
     const result = await verifyOtp(phone, otp)
     setBusy(false)
     if (!result.success) {
-      setError(result.error || t('invalidOtp'))
+      setError(result.error || 'Invalid OTP.')
       return
     }
-    setStep('role')
-  }
-
-  const handleRole = (role: 'FARMER' | 'BUYER') => {
-    setUserRole(role)
+    if (!quickLogin) {
+      setUserRole(role)
+      updateProfile({ name: fullName.trim(), address: `${village.trim()}, ${district.trim()}` })
+      const stored = loadUserSession()
+      if (stored) {
+        saveUserSession({
+          ...stored,
+          name: fullName.trim(),
+          phone: digits,
+          role,
+          village: village.trim(),
+          district: district.trim(),
+          language: lang,
+        })
+      }
+    } else {
+      const stored = loadUserSession()
+      if (stored) {
+        saveUserSession({ ...stored, language: lang })
+      }
+    }
     const hasLanguage = typeof window !== 'undefined' && window.localStorage.getItem('freshfarm_language')
     router.replace(hasLanguage ? getHomePath(role) : '/language')
   }
 
   if (!hydrated || !initialized || initializing) {
-    return <AppSplash message={t('loading')} />
+    return <AppSplash message="Loading FreshFarm AI..." />
   }
   if (isAuthenticated && user) {
-    return <AppSplash message={t('loading')} />
+    return <AppSplash message="Loading FreshFarm AI..." />
   }
 
-  const digits = phone.replace(/\D/g, '').slice(-10)
-
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#ECFDF5] via-[#F7FEE7] to-[#FFFBEB] flex items-center justify-center p-4 relative overflow-hidden">
+    <div className="min-h-screen bg-gradient-to-br from-[#0F766E] via-[#15803D] to-[#D97706] flex items-center justify-center p-4 relative overflow-hidden">
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute -top-32 -right-32 w-72 h-72 bg-emerald-300/20 rounded-full blur-3xl" />
+        <div className="absolute -top-32 -right-32 w-72 h-72 bg-white/10 rounded-full blur-3xl" />
         <div className="absolute -bottom-32 -left-32 w-72 h-72 bg-amber-300/20 rounded-full blur-3xl" />
       </div>
 
       <div className="w-full max-w-md relative z-10">
-        <div className="text-center mb-8">
+        <div className="text-center mb-6">
           <div className="inline-flex items-center gap-3">
-            <div className="bg-gradient-to-br from-[#15803D] to-[#0D9488] p-3 rounded-2xl text-white shadow-lg shadow-emerald-900/20">
+            <div className="bg-white/20 backdrop-blur-sm p-3 rounded-2xl text-white shadow-lg">
               <Sprout className="h-8 w-8" />
             </div>
-            <span className="text-3xl font-bold text-gray-900 tracking-tight">FreshFarm AI</span>
+            <span className="text-3xl font-bold text-white tracking-tight">FreshFarm AI</span>
           </div>
-          <p className="text-gray-500 mt-2 text-sm">{t('tagline')}</p>
+          <p className="text-white/80 mt-2 text-sm">Welcome, farmer. Register in one minute.</p>
         </div>
 
-        <div className="bg-white/95 backdrop-blur-xl border border-emerald-100 rounded-3xl shadow-[0_10px_35px_rgba(21,128,61,0.08)] p-6">
-          {/* Step indicator */}
-          <div className="flex items-center justify-center gap-2 mb-6">
-            {['phone', 'otp', 'role'].map((s, index) => {
-              const active = step === s
-              const done = ['phone', 'otp', 'role'].indexOf(step) > index
-              return (
-                <div key={s} className="flex items-center gap-2">
-                  <span
-                    className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold transition-colors ${
-                      done
-                        ? 'bg-[#15803D] text-white'
-                        : active
-                        ? 'bg-gradient-to-br from-[#15803D] to-[#D97706] text-white'
-                        : 'bg-gray-100 text-gray-400'
-                    }`}
-                  >
-                    {done ? '✓' : index + 1}
-                  </span>
-                  {index < 2 && <span className={`h-0.5 w-8 rounded ${done ? 'bg-[#15803D]' : 'bg-gray-200'}`} />}
-                </div>
-              )
-            })}
-          </div>
-
+        <div className="bg-white/95 backdrop-blur-xl border border-white/40 rounded-3xl shadow-2xl p-6">
           {error && (
             <div className="mb-4 p-3 text-sm text-red-600 bg-red-50 rounded-xl border border-red-100">{error}</div>
           )}
@@ -148,15 +166,83 @@ export default function LoginPage() {
             <div className="mb-4 p-3 text-sm text-emerald-700 bg-emerald-50 rounded-xl border border-emerald-100">{info}</div>
           )}
 
-          {step === 'phone' && (
+          {step === 'details' && (
             <form onSubmit={handleSendOtp} className="space-y-4">
               <div className="text-center">
-                <h2 className="text-xl font-bold text-gray-900">{t('loginTitle')}</h2>
-                <p className="text-sm text-gray-500 mt-1">{t('loginSubtitle')}</p>
+                <h2 className="text-xl font-bold text-gray-900">{quickLogin ? 'Quick Mobile Login' : 'Create your account'}</h2>
+                <p className="text-sm text-gray-500 mt-1">
+                  {quickLogin ? 'Enter your mobile number to continue.' : 'Tell us about yourself and your farm.'}
+                </p>
               </div>
 
+              {!quickLogin && (
+                <>
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium text-gray-700">Full Name</label>
+                    <div className="relative">
+                      <UserRound className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                      <input
+                        type="text"
+                        placeholder="e.g. Ramesh Reddy"
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        className="w-full pl-10 h-12 rounded-xl border border-gray-200 focus:border-[#15803D] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium text-gray-700">Village / Town</label>
+                    <div className="relative">
+                      <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                      <input
+                        type="text"
+                        placeholder="e.g. Madanapalle"
+                        value={village}
+                        onChange={(e) => setVillage(e.target.value)}
+                        className="w-full pl-10 h-12 rounded-xl border border-gray-200 focus:border-[#15803D] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium text-gray-700">District</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Annamayya"
+                      value={district}
+                      onChange={(e) => setDistrict(e.target.value)}
+                      className="w-full h-12 rounded-xl border border-gray-200 focus:border-[#15803D] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900 px-3"
+                      required
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium text-gray-700">I am a</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(['FARMER', 'BUYER'] as const).map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => setRole(r)}
+                          className={`h-12 rounded-xl border font-semibold transition ${
+                            role === r
+                              ? 'border-[#15803D] bg-emerald-50 text-[#15803D]'
+                              : 'border-gray-200 bg-white text-gray-600'
+                          }`}
+                        >
+                          {r === 'FARMER' ? '🧑‍🌾 Farmer' : '🛒 Buyer'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+
               <div className="space-y-2">
-                <label htmlFor="phone" className="text-sm font-medium text-gray-700">{t('mobileNumber')}</label>
+                <label className="text-sm font-medium text-gray-700">Mobile Number (+91)</label>
                 <div className="flex items-center gap-2">
                   <span className="flex h-12 items-center justify-center rounded-xl border border-gray-200 bg-gray-50 px-3 text-sm font-semibold text-gray-700">
                     +91
@@ -164,74 +250,78 @@ export default function LoginPage() {
                   <div className="relative flex-1">
                     <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                     <input
-                      id="phone"
                       type="tel"
                       inputMode="numeric"
                       maxLength={10}
-                      placeholder={t('mobilePlaceholder')}
+                      placeholder="98765 43210"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
                       className="w-full pl-10 h-12 rounded-xl border border-gray-200 focus:border-[#15803D] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900"
                       required
                     />
                   </div>
+                  <button
+                    type="submit"
+                    disabled={busy || digits.length !== 10}
+                    className="h-12 px-4 rounded-xl bg-gradient-to-r from-[#15803D] to-[#0D9488] text-white font-semibold shadow-lg disabled:opacity-60 inline-flex items-center gap-2"
+                  >
+                    {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
+                    Send OTP
+                  </button>
                 </div>
               </div>
 
               {!isSmsGatewayConfigured() && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
                   <ShieldCheck className="inline h-3.5 w-3.5 mr-1" />
-                  {t('demoOtpHint')}
+                  Demo mode: OTP is 123456.
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={busy || digits.length !== 10}
-                className="w-full h-12 rounded-xl bg-gradient-to-r from-[#15803D] to-[#0D9488] text-white font-semibold shadow-lg shadow-emerald-900/20 transition hover:shadow-xl active:scale-[0.98] disabled:opacity-60 flex items-center justify-center gap-2"
-              >
-                {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <ArrowRight className="h-5 w-5" />}
-                {busy ? t('loading') : t('sendOtp')}
-              </button>
+              <div className="text-center text-sm text-gray-500">
+                {quickLogin ? (
+                  <button type="button" onClick={() => setQuickLogin(false)} className="text-[#15803D] font-semibold hover:underline">
+                    Need to register? Create account
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => setQuickLogin(true)} className="text-[#15803D] font-semibold hover:underline">
+                    Already registered? Quick Mobile Login
+                  </button>
+                )}
+              </div>
             </form>
           )}
 
           {step === 'otp' && (
             <form onSubmit={handleVerifyOtp} className="space-y-4">
               <div className="text-center">
-                <h2 className="text-xl font-bold text-gray-900">{t('otpTitle')}</h2>
-                <p className="text-sm text-gray-500 mt-1">
-                  {t('otpSubtitle')} +91 {digits}
-                </p>
+                <h2 className="text-xl font-bold text-gray-900">Verify OTP</h2>
+                <p className="text-sm text-gray-500 mt-1">Enter the 6-digit code sent to +91 {digits}</p>
               </div>
 
-              <div className="space-y-2">
-                <label htmlFor="otp" className="text-sm font-medium text-gray-700">OTP</label>
-                <input
-                  id="otp"
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  placeholder="• • • • • •"
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  className="w-full h-14 rounded-xl border border-gray-200 text-center text-2xl tracking-[0.5em] font-bold focus:border-[#15803D] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900"
-                  required
-                />
-              </div>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="• • • • • •"
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                className="w-full h-14 rounded-xl border border-gray-200 text-center text-2xl tracking-[0.5em] font-bold focus:border-[#15803D] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900"
+                required
+              />
 
               <div className="flex items-center justify-between text-xs">
                 <button
                   type="button"
                   onClick={() => {
-                    setStep('phone')
+                    setStep('details')
                     setOtp('')
                     setError('')
                     setInfo('')
                   }}
                   className="text-[#15803D] font-semibold hover:underline"
                 >
-                  {t('changeNumber')}
+                  Change number
                 </button>
                 <button
                   type="button"
@@ -240,81 +330,33 @@ export default function LoginPage() {
                     const result = await sendOtp(phone)
                     setBusy(false)
                     if (result.success) {
-                      setInfo(result.demo ? t('demoOtpHint') : `${t('otpSubtitle')} +91 ${digits}`)
+                      setInfo(result.demo ? 'Demo mode: OTP is 123456.' : `OTP sent to +91 ${digits}`)
                     } else {
-                      setError(result.error || t('invalidMobile'))
+                      setError(result.error || 'Could not send OTP.')
                     }
                   }}
                   className="text-gray-500 hover:text-[#15803D] font-medium"
                   disabled={busy}
                 >
-                  {t('resendOtp')}
+                  Resend OTP
                 </button>
               </div>
 
               <button
                 type="submit"
                 disabled={busy || otp.length !== 6}
-                className="w-full h-12 rounded-xl bg-gradient-to-r from-[#15803D] to-[#0D9488] text-white font-semibold shadow-lg shadow-emerald-900/20 transition hover:shadow-xl active:scale-[0.98] disabled:opacity-60 flex items-center justify-center gap-2"
+                className="w-full h-12 rounded-xl bg-gradient-to-r from-[#15803D] to-[#0D9488] text-white font-semibold shadow-lg disabled:opacity-60 flex items-center justify-center gap-2"
               >
                 {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <KeyRound className="h-5 w-5" />}
-                {busy ? t('loading') : t('verifyOtp')}
+                {busy ? 'Verifying...' : 'Verify & Continue'}
               </button>
             </form>
           )}
-
-          {step === 'role' && (
-            <div className="space-y-4">
-              <div className="text-center">
-                <h2 className="text-xl font-bold text-gray-900">{t('chooseRoleTitle')}</h2>
-                <p className="text-sm text-gray-500 mt-1">{t('chooseRoleSubtitle')}</p>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3">
-                <button
-                  type="button"
-                  onClick={() => handleRole('FARMER')}
-                  className="group flex items-center gap-4 rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50 to-white p-4 text-left transition hover:border-[#15803D] hover:shadow-md active:scale-[0.99]"
-                >
-                  <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#15803D] text-white shadow-sm">
-                    <UserRound className="h-6 w-6" />
-                  </span>
-                  <span className="flex-1">
-                    <span className="block text-base font-bold text-gray-900">{t('proceedAsFarmer')}</span>
-                    <span className="block text-xs text-gray-500">{t('farmerDesc')}</span>
-                  </span>
-                  <ArrowRight className="h-5 w-5 text-gray-300 group-hover:text-[#15803D]" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleRole('BUYER')}
-                  className="group flex items-center gap-4 rounded-2xl border border-amber-100 bg-gradient-to-r from-amber-50 to-white p-4 text-left transition hover:border-[#D97706] hover:shadow-md active:scale-[0.99]"
-                >
-                  <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#D97706] text-white shadow-sm">
-                    <ShoppingCart className="h-6 w-6" />
-                  </span>
-                  <span className="flex-1">
-                    <span className="block text-base font-bold text-gray-900">{t('proceedAsBuyer')}</span>
-                    <span className="block text-xs text-gray-500">{t('buyerDesc')}</span>
-                  </span>
-                  <ArrowRight className="h-5 w-5 text-gray-300 group-hover:text-[#D97706]" />
-                </button>
-              </div>
-
-              <p className="text-center text-[11px] text-gray-400">
-                {t('adminPortal')}?{' '}
-                <Link href="/admin/login" className="font-semibold text-gray-600 hover:text-[#15803D] underline">
-                  {t('adminPortal')}
-                </Link>
-              </p>
-            </div>
-          )}
         </div>
 
-        <div className="mt-6 text-center">
-          <Link href="/language" className="text-sm font-medium text-gray-500 hover:text-[#15803D]">
-            {t('changeLanguage')}
+        <div className="mt-4 text-center">
+          <Link href="/language" className="text-sm font-medium text-white/90 hover:text-white">
+            Change language
           </Link>
         </div>
       </div>

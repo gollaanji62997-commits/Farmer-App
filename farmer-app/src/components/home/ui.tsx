@@ -43,16 +43,18 @@ export function ActionCard({
   icon: LucideIcon
   title: string
   subtitle: string
-  tone?: 'green' | 'amber' | 'teal' | 'slate' | 'blue' | 'violet'
+  tone?: 'green' | 'amber' | 'teal' | 'slate' | 'blue' | 'violet' | 'coral' | 'indigo'
   onClick?: () => void
 }) {
   const tones = {
-    green: 'bg-emerald-100 text-[#15803D]',
-    amber: 'bg-amber-100 text-[#D97706]',
-    teal: 'bg-teal-100 text-[#0D9488]',
-    slate: 'bg-blue-100 text-[#2563EB]',
-    blue: 'bg-blue-100 text-[#2563EB]',
-    violet: 'bg-blue-100 text-[#2563EB]',
+    green: 'bg-[#ECFDF5] text-[#059669]',
+    amber: 'bg-[#FFFBEB] text-[#D97706]',
+    teal: 'bg-[#F0FDFA] text-[#0D9488]',
+    slate: 'bg-[#EFF6FF] text-[#2563EB]',
+    blue: 'bg-[#EFF6FF] text-[#2563EB]',
+    violet: 'bg-[#EEF2FF] text-[#4F46E5]',
+    coral: 'bg-[#FFF7ED] text-[#EA580C]',
+    indigo: 'bg-[#EEF2FF] text-[#4F46E5]',
   }
   return (
     <button
