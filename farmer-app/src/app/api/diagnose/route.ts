@@ -95,7 +95,7 @@ export async function POST(request: NextRequest) {
     let { res, data, text } = await callGemini('gemini-2.5-flash')
 
     if (!res.ok && res.status === 404) {
-      const fallback = await callGemini('gemini-1.5-flash')
+      const fallback = await callGemini('gemini-2.0-flash')
       res = fallback.res
       data = fallback.data
       text = fallback.text
