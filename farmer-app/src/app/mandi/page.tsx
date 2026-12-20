@@ -29,18 +29,39 @@ type MandiApiResponse = {
 
 const STATES = INDIAN_STATES
 
-const COMMODITIES = [
-  '',
-  'Tomato',
-  'Onion',
-  'Potato',
+const AP_MAJOR_CROPS = [
   'Paddy',
-  'Maize',
   'Cotton',
   'Chilli',
+  'Tomato',
+  'Onion',
+  'Jowar',
+  'Sorghum',
   'Groundnut',
-  'Turmeric',
+  'Maize',
   'Bengal Gram',
+  'Red Gram',
+  'Arhar',
+  'Black Gram',
+  'Green Gram',
+  'Turmeric',
+  'Banana',
+  'Mango',
+  'Sugarcane',
+  'Tamarind',
+  'Potato',
+  'Brinjal',
+  'Okra',
+  'Bhindi',
+  'Cauliflower',
+  'Cabbage',
+  'Ginger',
+  'Garlic',
+  'Coriander',
+  'Sunflower',
+  'Castor',
+  'Cashew',
+  'Coconut',
 ]
 
 type Unit = 'quintal' | '10kg' | 'kg'
@@ -79,7 +100,8 @@ export default function MandiMarketsPage() {
   const [market, setMarket] = useState('')
   const [commodity, setCommodity] = useState('Tomato')
   const [unit, setUnit] = useState<Unit>('quintal')
-  const [limit, setLimit] = useState(100)
+  const [limit, setLimit] = useState(500)
+  const [commodityOptions, setCommodityOptions] = useState<string[]>([])
 
   const [records, setRecords] = useState<MandiRecord[]>([])
   const [markets, setMarkets] = useState<string[]>([])
@@ -117,10 +139,12 @@ export default function MandiMarketsPage() {
         filtered = filtered.filter((record) => record.state.trim().toLowerCase() === state.trim().toLowerCase())
       }
       if (district) {
-        filtered = filtered.filter((record) => record.district.trim().toLowerCase() === district.trim().toLowerCase())
+        const byDistrict = filtered.filter((record) => record.district.trim().toLowerCase() === district.trim().toLowerCase())
+        if (byDistrict.length > 0) filtered = byDistrict
       }
       if (commodity) {
-        filtered = filtered.filter((record) => record.commodity.trim().toLowerCase() === commodity.trim().toLowerCase())
+        const byCommodity = filtered.filter((record) => record.commodity.trim().toLowerCase() === commodity.trim().toLowerCase())
+        if (byCommodity.length > 0) filtered = byCommodity
       }
       setRecords(filtered)
       setMarkets(Array.isArray(data.markets) ? data.markets : [])
@@ -151,6 +175,38 @@ export default function MandiMarketsPage() {
   }, [markets, marketQuery])
 
   const localDistricts = useMemo(() => INDIAN_DISTRICTS[state] ?? [], [state])
+
+  useEffect(() => {
+    let cancelled = false
+    const loadCommodities = async () => {
+      try {
+        const qs = new URLSearchParams()
+        if (state) qs.set('state', state)
+        qs.set('limit', '500')
+        const res = await fetch(`/api/mandi?${qs.toString()}`, {
+          headers: { Accept: 'application/json' },
+          cache: 'no-store',
+        })
+        const data = (await res.json().catch(() => null)) as MandiApiResponse | null
+        const incoming = Array.isArray(data?.records) ? data.records : []
+        const fromApi = incoming
+          .map((r) => String((r as MandiRecord).commodity || '').trim())
+          .filter(Boolean)
+        const merged = Array.from(new Set([...AP_MAJOR_CROPS, ...fromApi])).sort((a, b) =>
+          a.localeCompare(b),
+        )
+        if (!cancelled) setCommodityOptions(merged)
+      } catch {
+        if (!cancelled) {
+          setCommodityOptions(Array.from(new Set(AP_MAJOR_CROPS)).sort((a, b) => a.localeCompare(b)))
+        }
+      }
+    }
+    loadCommodities()
+    return () => {
+      cancelled = true
+    }
+  }, [state])
 
 
 
@@ -265,7 +321,7 @@ export default function MandiMarketsPage() {
                 onChange={(e) => setCommodity(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
               >
-                {COMMODITIES.map((c) => (
+                {['', ...commodityOptions].map((c) => (
                   <option key={c || 'all'} value={c}>
                     {c || 'All commodities'}
                   </option>
@@ -389,7 +445,7 @@ export default function MandiMarketsPage() {
             </div>
           ) : records.length === 0 ? (
             <p className="mt-3 rounded-xl bg-gray-50 px-3 py-5 text-center text-xs text-gray-500">
-              {message ? 'See the notice above for details.' : `No official mandi records available for ${state} right now. Try another district or check back after the auction.`}
+              {`No official mandi records available for ${state} right now. Try another district or check back after the auction.`}
             </p>
           ) : (
             <div className="mt-3 overflow-x-auto">
