@@ -4,6 +4,24 @@
 
 create extension if not exists "uuid-ossp";
 
+create table if not exists users (
+  id text primary key,
+  full_name text,
+  name text,
+  email text,
+  role text default 'buyer',
+  phone text,
+  village text,
+  state text,
+  district text,
+  main_crops text,
+  kyc_status text default 'pending',
+  kyc_grade text default 'C',
+  rating numeric default 0,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
 create table if not exists profiles (
   id uuid primary key,
   full_name text,
@@ -155,6 +173,7 @@ create table if not exists announcements (
 );
 
 -- Disable RLS for demo/admin use
+alter table users disable row level security;
 alter table profiles disable row level security;
 alter table harvest_lots disable row level security;
 alter table bids disable row level security;
