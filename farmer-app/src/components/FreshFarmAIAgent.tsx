@@ -63,9 +63,6 @@ export default function FreshFarmAIAgent() {
     if (storeLang) setSelectedLanguage(storeLang)
   }, [storeLang])
 
-  // Hide on admin and login routes.
-  if (pathname?.startsWith('/admin') || pathname?.startsWith('/login')) return null
-
   const stopSpeech = useCallback(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
     try {
@@ -205,6 +202,9 @@ export default function FreshFarmAIAgent() {
       setListening(false)
     }
   }, [open, stopSpeech])
+
+  // Hide on admin and login routes.
+  if (pathname?.startsWith('/admin') || pathname?.startsWith('/login')) return null
 
   const title = selectedLanguage === 'te' ? 'FreshFarm AI సాయం' : selectedLanguage === 'hi' ? 'FreshFarm AI सहायक' : 'FreshFarm AI Helper'
 
