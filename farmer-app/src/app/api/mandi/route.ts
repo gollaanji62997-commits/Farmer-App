@@ -41,7 +41,7 @@ export type MandiForecast = {
 const FORECAST_FALLBACK: MandiForecast = {
   trend: 'stable',
   percentChange: '0%',
-  expectedPerKg: '₹0',
+  expectedPerKg: '—',
   reason: 'Price data is not available, so a forecast cannot be given right now. Please try again.',
   reasonTelugu: 'ధరల సమాచారం అందుబాటులో లేదు. రేపటి అంచనా ప్రస్తుతం ఇవ్వలేము. దయచేసి మళ్లీ ప్రయత్నించండి.',
 }
@@ -561,7 +561,7 @@ export async function GET(request: NextRequest) {
   } else {
     records = filterRecords(stateRecords)
     source = 'official_agmarknet'
-    // If filtered result is empty for a district, try Gemini live intelligence.
+    // If filtered result is empty for a district/commodity, try Gemini live intelligence.
     if (records.length === 0 && district && geminiApiKey) {
       try {
         const geminiRecord = await fetchGeminiLivePriceCached(geminiApiKey, forecastStateKey, district, commodity || DEFAULT_COMMODITY)
@@ -571,17 +571,31 @@ export async function GET(request: NextRequest) {
           message = 'Live Market Intelligence'
           debugReason = undefined
         } else {
-          records = []
-          message = 'Live mandi data is unavailable right now for this selection.'
+          // graceful fallback to latest available price for the same commodity in AP
+          const fallbackPool = stateRecords
+            .filter((r) => !commodity || r.commodity.trim().toLowerCase() === commodity.trim().toLowerCase())
+            .sort((a, b) => parseArrivalDate(b.arrival_date) - parseArrivalDate(a.arrival_date))
+          const fallback = fallbackPool[0] || stateRecords.slice().sort((a, b) => parseArrivalDate(b.arrival_date) - parseArrivalDate(a.arrival_date))[0]
+          if (fallback) {
+            records = [fallback]
+            source = 'official_agmarknet'
+            message = `No ${commodity || 'price'} for ${district} today — showing latest available price from ${fallback.market}, ${fallback.district} on ${fallback.arrival_date}.`
+          } else {
+            records = []
+            message = 'Live mandi data is unavailable right now for this selection.'
+          }
         }
       } catch (geminiError) {
         const geminiReason = geminiError instanceof Error ? geminiError.message : String(geminiError)
         console.warn('Gemini live intelligence failed:', geminiReason)
-        const cached = (stateRecordCache.get(forecastStateKey) || []).filter((r) => r.state.trim().toLowerCase() === forecastStateKey.trim().toLowerCase())
-        if (cached.length) {
-          records = [cached[0]]
+        const fallbackPool = stateRecords
+          .filter((r) => !commodity || r.commodity.trim().toLowerCase() === commodity.trim().toLowerCase())
+          .sort((a, b) => parseArrivalDate(b.arrival_date) - parseArrivalDate(a.arrival_date))
+        const fallback = fallbackPool[0] || stateRecords.slice().sort((a, b) => parseArrivalDate(b.arrival_date) - parseArrivalDate(a.arrival_date))[0]
+        if (fallback) {
+          records = [fallback]
           source = 'official_agmarknet'
-          message = `Live rate temporarily busy — showing latest available ${forecastStateKey} APMC price.`
+          message = `No ${commodity || 'price'} for ${district} today — showing latest available price from ${fallback.market}, ${fallback.district} on ${fallback.arrival_date}.`
           debugReason = undefined
         } else {
           records = []
@@ -591,7 +605,17 @@ export async function GET(request: NextRequest) {
       }
     } else {
       if (records.length === 0) {
-        message = `No official records uploaded yet for ${forecastStateKey} — try selecting another district or check back after the auction`
+        const fallbackPool = stateRecords
+          .filter((r) => !commodity || r.commodity.trim().toLowerCase() === commodity.trim().toLowerCase())
+          .sort((a, b) => parseArrivalDate(b.arrival_date) - parseArrivalDate(a.arrival_date))
+        const fallback = fallbackPool[0] || stateRecords.slice().sort((a, b) => parseArrivalDate(b.arrival_date) - parseArrivalDate(a.arrival_date))[0]
+        if (fallback) {
+          records = [fallback]
+          source = 'official_agmarknet'
+          message = `No ${commodity || 'price'} records for this selection — showing latest available price from ${fallback.market}, ${fallback.district} on ${fallback.arrival_date}.`
+        } else {
+          message = `No official records uploaded yet for ${forecastStateKey} — try selecting another district or check back after the auction`
+        }
       } else {
         message = undefined
       }

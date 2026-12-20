@@ -112,10 +112,17 @@ export default function MandiMarketsPage() {
       const data = (await res.json().catch(() => null)) as MandiApiResponse | null
       if (!res.ok || !data) throw new Error(`HTTP ${res.status}`)
       const incomingRecords = Array.isArray(data.records) ? data.records : []
-      const stateFiltered = state
-        ? incomingRecords.filter((record) => record.state.trim().toLowerCase() === state.trim().toLowerCase())
-        : incomingRecords
-      setRecords(stateFiltered)
+      let filtered = incomingRecords
+      if (state) {
+        filtered = filtered.filter((record) => record.state.trim().toLowerCase() === state.trim().toLowerCase())
+      }
+      if (district) {
+        filtered = filtered.filter((record) => record.district.trim().toLowerCase() === district.trim().toLowerCase())
+      }
+      if (commodity) {
+        filtered = filtered.filter((record) => record.commodity.trim().toLowerCase() === commodity.trim().toLowerCase())
+      }
+      setRecords(filtered)
       setMarkets(Array.isArray(data.markets) ? data.markets : [])
       setDistricts(Array.isArray(data.districts) ? data.districts : [])
       setSource(data.source === 'official_agmarknet' || data.source === 'live' ? (data.source as any) : 'fallback')
@@ -135,7 +142,7 @@ export default function MandiMarketsPage() {
 
   useEffect(() => {
     load()
-  }, [state])
+  }, [state, district, market, commodity, limit])
 
   const filteredMarkets = useMemo(() => {
     const needle = marketQuery.trim().toLowerCase()

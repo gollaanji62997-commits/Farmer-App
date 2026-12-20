@@ -43,6 +43,7 @@ import RoleAvatar from '@/components/common/RoleAvatar'
 import BottomNav from '@/components/home/BottomNav'
 import ProfileDialog from '@/components/home/ProfileDialog'
 import { Card } from '@/components/home/ui'
+import { Badge } from '@/components/ui/badge'
 import { loadLangFromStorage, useI18nStore } from '@/stores/i18n-store'
 import { useActiveProfileDetails } from '@/stores/useProfileStore'
 import { useAuthStore } from '@/stores/auth-store'
@@ -117,6 +118,12 @@ export default function FarmerView() {
   const [bids, setBids] = useState<any[]>([])
   const [mandiRates, setMandiRates] = useState<any[]>([])
   const [loadingData, setLoadingData] = useState(false)
+  const [truckPools, setTruckPools] = useState<any[]>([])
+  const [auctionLots, setAuctionLots] = useState<any[]>([])
+  const [auctionBids, setAuctionBids] = useState<any[]>([])
+  const [creatingLot, setCreatingLot] = useState(false)
+  const [lotForm, setLotForm] = useState({ crop: 'Tomato', qty: '100', price: '25', location: 'Madanapalle' })
+  const [soilValues, setSoilValues] = useState({ n: '42', p: '28', k: '180', ph: '6.8', moisture: '68' })
 
   useEffect(() => {
     setLocalLang(loadLangFromStorage() ?? 'en')
@@ -172,7 +179,118 @@ export default function FarmerView() {
 
   useEffect(() => {
     if (auctionOpen || escrowOpen || mandiOpen) loadSupabaseData()
-  }, [auctionOpen, escrowOpen, mandiOpen])
+    if (auctionOpen) loadAuctionData()
+    if (truckOpen) loadTruckPools()
+    if (npkOpen) {
+      try {
+        const raw = localStorage.getItem('freshfarm_soil_report')
+        if (raw) setSoilValues(JSON.parse(raw))
+      } catch {}
+    }
+  }, [auctionOpen, escrowOpen, mandiOpen, truckOpen, npkOpen])
+
+  const loadTruckPools = async () => {
+    try {
+      if (isSupabaseConfigured) {
+        const { data } = await supabase
+          .from('logistics_bookings')
+          .select('*')
+          .eq('vehicle_type', 'Truck')
+          .order('created_at', { ascending: false })
+        const pooled = (Array.isArray(data) ? data : []).filter((b: any) => b.pooled || b.is_pooled)
+        setTruckPools(pooled)
+      } else {
+        const raw = localStorage.getItem('freshfarm_logistics_bookings')
+        const parsed = raw ? JSON.parse(raw) : []
+        setTruckPools((Array.isArray(parsed) ? parsed : []).filter((b: any) => b.pooled || b.is_pooled))
+      }
+    } catch {
+      setTruckPools([])
+    }
+  }
+
+  const loadAuctionData = async () => {
+    try {
+      if (isSupabaseConfigured) {
+        const [lRes, bRes] = await Promise.all([
+          supabase.from('harvest_lots').select('*').order('created_at', { ascending: false }),
+          supabase.from('bids').select('*').order('created_at', { ascending: false }),
+        ])
+        setAuctionLots(Array.isArray(lRes.data) ? lRes.data : [])
+        setAuctionBids(Array.isArray(bRes.data) ? bRes.data : [])
+      } else {
+        const rawLots = localStorage.getItem('freshfarm_harvest_lots')
+        const rawBids = localStorage.getItem('freshfarm_bids')
+        setAuctionLots(rawLots ? JSON.parse(rawLots) : [])
+        setAuctionBids(rawBids ? JSON.parse(rawBids) : [])
+      }
+    } catch {
+      setAuctionLots([])
+      setAuctionBids([])
+    }
+  }
+
+  const handleCreateLot = async () => {
+    if (!lotForm.crop || !lotForm.qty || !lotForm.price) return
+    setCreatingLot(true)
+    try {
+      const payload = {
+        id: `lot-${Date.now()}`,
+        farmer_id: user?.id || 'farmer',
+        farmer_name: profile.name,
+        crop_name: lotForm.crop,
+        price_per_kg: Number(lotForm.price),
+        quantity_kg: Number(lotForm.qty),
+        location: lotForm.location,
+        village: lotForm.location,
+        district: lotForm.location,
+        state: 'Andhra Pradesh',
+        grade: 'A',
+        created_at: new Date().toISOString(),
+      }
+      if (isSupabaseConfigured) {
+        await supabase.from('harvest_lots').insert(payload)
+      } else {
+        const raw = localStorage.getItem('freshfarm_harvest_lots')
+        const parsed = raw ? JSON.parse(raw) : []
+        parsed.unshift(payload)
+        localStorage.setItem('freshfarm_harvest_lots', JSON.stringify(parsed.slice(0, 50)))
+      }
+      await loadAuctionData()
+    } catch (e) {
+      console.error(e)
+    } finally {
+      setCreatingLot(false)
+    }
+  }
+
+  const handlePlaceBid = async (lot: any) => {
+    try {
+      const payload = {
+        id: `bid-${Date.now()}`,
+        lot_id: lot.id,
+        lot_title: lot.crop_name,
+        buyer_id: user?.id || 'buyer',
+        buyer_name: user?.name || 'Buyer',
+        farmer_id: lot.farmer_id,
+        bid_amount: Number(lot.price_per_kg || 0) + 2,
+        quantity_kg: lot.quantity_kg,
+        status: 'open',
+        created_at: new Date().toISOString(),
+      }
+      if (isSupabaseConfigured) {
+        await supabase.from('bids').insert(payload)
+      } else {
+        const raw = localStorage.getItem('freshfarm_bids')
+        const parsed = raw ? JSON.parse(raw) : []
+        parsed.unshift(payload)
+        localStorage.setItem('freshfarm_bids', JSON.stringify(parsed.slice(0, 50)))
+      }
+      await loadAuctionData()
+    } catch (e) {
+      console.error(e)
+    }
+  }
 
   // Voice parsing
   const parseVoice = (text: string) => {
@@ -271,23 +389,45 @@ export default function FarmerView() {
       setTruckMsg(lang === 'te' ? 'అన్ని ఫీల్డ్‌లు పూరించండి.' : 'Fill all fields.')
       return
     }
+    const id = `truck-${Date.now()}`
+    const payload = {
+      id,
+      user_id: user?.id || 'farmer',
+      crop_volume: Number(truckForm.volume),
+      volume_unit: truckForm.unit,
+      pickup_village: truckForm.village,
+      destination_mandi: truckForm.mandi,
+      vehicle_type: 'Truck',
+      pooled: true,
+      is_pooled: true,
+      quantity: Number(truckForm.volume),
+      unit: truckForm.unit,
+      from_location: truckForm.village,
+      to_location: truckForm.mandi,
+      status: 'booked',
+      created_at: new Date().toISOString(),
+    }
+    let saved = false
     try {
       if (isSupabaseConfigured) {
-        await supabase.from('logistics_bookings').insert({
-          id: `truck-${Date.now()}`,
-          user_id: user?.id || 'farmer',
-          crop_volume: Number(truckForm.volume),
-          volume_unit: truckForm.unit,
-          pickup_village: truckForm.village,
-          destination_mandi: truckForm.mandi,
-          vehicle_type: 'Truck',
-          pooled: true,
-          status: 'booked',
-        })
+        const { error } = await supabase.from('logistics_bookings').insert(payload)
+        if (!error) saved = true
       }
-      setTruckMsg(lang === 'te' ? 'ట్రక్ పూల్ బుక్ అయ్యింది!' : 'Truck pool booked!')
     } catch (e) {
       console.error(e)
+    }
+    if (!saved) {
+      try {
+        const existing = JSON.parse(localStorage.getItem('freshfarm_logistics_bookings') || '[]')
+        existing.unshift(payload)
+        localStorage.setItem('freshfarm_logistics_bookings', JSON.stringify(existing.slice(0, 50)))
+        saved = true
+      } catch {}
+    }
+    if (saved) {
+      setTruckMsg(lang === 'te' ? 'ట్రక్ పూల్ బుక్ అయ్యింది!' : 'Truck pool booked!')
+      await loadTruckPools()
+    } else {
       setTruckMsg(lang === 'te' ? 'బుకింగ్ విఫలమైంది.' : 'Booking failed.')
     }
   }
@@ -621,18 +761,58 @@ export default function FarmerView() {
           </DialogHeader>
           <div className="space-y-3">
             {loadingData && <Loader2 className="mx-auto h-5 w-5 animate-spin text-[#1E6F3D]" />}
-            {bids.length === 0 && !loadingData && (
-              <p className="text-center text-xs text-gray-500">{t('డేటా లేదు', 'No data')}</p>
-            )}
-            {bids.map((b) => (
-              <div key={b.id} className="rounded-xl border border-[#e2ece6] bg-[#ECFDF5] p-3">
-                <p className="text-sm font-bold text-gray-900">{b.lot_title || b.lot_id || 'Lot'}</p>
-                <p className="text-xs text-gray-500">
-                  {b.buyer_name || 'Buyer'} · ₹{b.bid_amount} · {b.quantity_kg} kg
-                </p>
-                <span className="mt-1 inline-block rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-700">LIVE</span>
+            {auctionLots.length === 0 && !loadingData && (
+              <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-4 text-center">
+                <p className="text-sm font-bold text-gray-700">{t('యాక్టివ్ లాట్‌లు లేవు', 'No active lots yet')}</p>
+                <p className="mt-1 text-xs text-gray-500">{t('మొదటి పంట పెట్టండి', 'Create a harvest lot to start bidding')}</p>
               </div>
-            ))}
+            )}
+            {auctionLots.map((lot: any) => {
+              const latestBid = auctionBids.find((b: any) => b.lot_id === lot.id)
+              return (
+                <div key={lot.id} className="rounded-xl border border-[#e2ece6] bg-[#ECFDF5] p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-bold text-gray-900">{lot.crop_name || 'Lot'} · {lot.quantity_kg} kg</p>
+                    <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-700">LIVE</span>
+                  </div>
+                  <p className="text-xs text-gray-500">
+                    {lot.farmer_name || 'Farmer'} · ₹{lot.price_per_kg}/kg · {lot.location || lot.district || ''}
+                  </p>
+                  {latestBid && (
+                    <p className="mt-1 text-xs font-semibold text-emerald-700">
+                      {t('హైఎస్ట్ బిడ్', 'Highest bid')}: ₹{latestBid.bid_amount} · {latestBid.buyer_name || 'Buyer'}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handlePlaceBid(lot)}
+                    className="mt-2 rounded-lg bg-[#1E6F3D] px-3 py-1.5 text-xs font-bold text-white"
+                  >
+                    {t('బిడ్', 'Bid')}
+                  </button>
+                </div>
+              )
+            })}
+            <div className="rounded-xl border border-gray-200 bg-white p-3 space-y-2">
+              <p className="text-xs font-bold text-gray-700">{t('హార్వెస్ట్ లాట్ క్రియేట్', 'Create Harvest Lot')}</p>
+              <div className="grid grid-cols-2 gap-2">
+                <select className="rounded-xl border border-[#e2ece6] px-3 py-2 text-sm" value={lotForm.crop} onChange={(e) => setLotForm({ ...lotForm, crop: e.target.value })}>
+                  <option value="Tomato">Tomato</option>
+                  <option value="Chilli">Chilli</option>
+                </select>
+                <input className="rounded-xl border border-[#e2ece6] px-3 py-2 text-sm" placeholder="Qty kg" value={lotForm.qty} onChange={(e) => setLotForm({ ...lotForm, qty: e.target.value })} />
+                <input className="rounded-xl border border-[#e2ece6] px-3 py-2 text-sm" placeholder="Price/kg" value={lotForm.price} onChange={(e) => setLotForm({ ...lotForm, price: e.target.value })} />
+                <input className="rounded-xl border border-[#e2ece6] px-3 py-2 text-sm" placeholder="Location" value={lotForm.location} onChange={(e) => setLotForm({ ...lotForm, location: e.target.value })} />
+              </div>
+              <button
+                type="button"
+                disabled={creatingLot}
+                onClick={handleCreateLot}
+                className="w-full rounded-xl bg-[#1E6F3D] px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+              >
+                {creatingLot ? t('సేవ్ అవుతోంది...', 'Saving...') : t('వేలం కోసం పంట పెట్టండి', 'Create Harvest Lot / వేలం కోసం పంట పెట్టండి')}
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => { setAuctionOpen(false); router.push('/bids') }}
@@ -651,25 +831,50 @@ export default function FarmerView() {
             <DialogTitle style={{ fontFamily: TELUGU_FONT }}>{t('స్మార్ట్ సెన్సార్ NPK', 'IoT Soil Sync')}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-700">{t('డెమో / సిమ్యులేటెడ్ సెన్సార్', 'Demo / Simulated Sensor')}</span>
+              <span className="text-[10px] text-gray-500">{t('నిజ సెన్సార్ లేదు', 'No physical sensor paired')}</span>
+            </div>
             <div className="grid grid-cols-2 gap-2">
               {[
-                { label: 'Nitrogen (N)', value: '42 mg/kg', status: 'Low' },
-                { label: 'Phosphorus (P)', value: '28 mg/kg', status: 'Optimal' },
-                { label: 'Potassium (K)', value: '180 mg/kg', status: 'High' },
-                { label: 'pH', value: '6.8', status: 'Optimal' },
-                { label: t('తేమ', 'Moisture'), value: '68%', status: 'Optimal' },
-                { label: t('ఉష్ణోగ్రత', 'Temp'), value: '29°C', status: 'Normal' },
+                { key: 'n', label: 'Nitrogen (N)', unit: 'mg/kg' },
+                { key: 'p', label: 'Phosphorus (P)', unit: 'mg/kg' },
+                { key: 'k', label: 'Potassium (K)', unit: 'mg/kg' },
+                { key: 'ph', label: 'pH', unit: '' },
+                { key: 'moisture', label: t('తేమ', 'Moisture'), unit: '%' },
               ].map((r) => (
-                <div key={r.label} className="rounded-xl border border-[#e2ece6] bg-[#ECFDF5] p-3">
+                <div key={r.key} className="rounded-xl border border-[#e2ece6] bg-[#ECFDF5] p-3">
                   <p className="text-[10px] font-bold uppercase text-gray-500">{r.label}</p>
-                  <p className="text-lg font-extrabold text-[#1E6F3D]">{r.value}</p>
-                  <p className="text-[10px] text-amber-600">{r.status}</p>
+                  <input
+                    type="number"
+                    step="any"
+                    value={(soilValues as any)[r.key]}
+                    onChange={(e) => setSoilValues((prev) => ({ ...prev, [r.key]: e.target.value }))}
+                    className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-1 text-sm"
+                  />
+                  {r.unit && <p className="text-[10px] text-gray-400">{r.unit}</p>}
                 </div>
               ))}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                try { localStorage.setItem('freshfarm_soil_report', JSON.stringify(soilValues)) } catch {}
+                setNpkOpen(false)
+              }}
+              className="w-full rounded-xl bg-[#1E6F3D] px-4 py-2 text-sm font-bold text-white"
+            >
+              {t('సేవ్ చేయండి', 'Save Soil Report')}
+            </button>
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
               <p className="font-bold">{t('AI సిఫార్సు', 'AI Recommendation')}</p>
-              <p>{t('నత్రజని తక్కువగా ఉంది — యూరియా 25 kg/acre వేయండి.', 'Nitrogen low — apply Urea 25 kg/acre.')}</p>
+              <p>
+                {Number(soilValues.n) < 40
+                  ? t('నత్రజని తక్కువ — యూరియా 25 kg/acre వేయండి.', 'Nitrogen low — apply Urea 25 kg/acre.')
+                  : Number(soilValues.ph) < 6
+                  ? t('మట్టి ఆమ్లం — సున్నం వేయండి.', 'Soil acidic — apply lime.')
+                  : t('పోషకాలు సమతుల్యంగా ఉన్నాయి.', 'Nutrients balanced.')}
+              </p>
             </div>
           </div>
         </DialogContent>
@@ -718,6 +923,25 @@ export default function FarmerView() {
               {t('బుక్ చేయండి', 'Book Pooled Truck')}
             </button>
             {truckMsg && <p className="text-xs font-medium text-[#1E6F3D]">{truckMsg}</p>}
+            <div className="rounded-xl border border-gray-200 bg-white p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs text-gray-500">
+                <span>{truckPools.length === 1 ? '1 pool joined' : `${truckPools.length} pools joined`}</span>
+                <button type="button" onClick={loadTruckPools} className="text-emerald-700 underline">Refresh</button>
+              </div>
+              {truckPools.length === 0 ? (
+                <p className="text-center text-xs text-gray-500">{t('ట్రాన్స్‌పోర్ట్ పూల్స్ లేవు', 'No transport pools available right now.')}</p>
+              ) : (
+                truckPools.map((pool: any) => (
+                  <div key={pool.id} className="rounded-xl border border-[#e2ece6] bg-[#ECFDF5] p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-bold text-gray-900">{(pool.pickup_village || pool.from_location || '-') + ' -> ' + (pool.destination_mandi || pool.to_location || '-')}</p>
+                      <Badge>{pool.status || 'booked'}</Badge>
+                    </div>
+                    <p className="text-xs text-gray-600">{t('పరిమాణం', 'Quantity')}: {pool.crop_volume ?? pool.quantity ?? 0} {String(pool.volume_unit || pool.unit || 'quintal').charAt(0).toUpperCase() + String(pool.volume_unit || pool.unit || 'quintal').slice(1)}</p>
+                  </div>
+                ))
+              )}
+            </div>
             <TransportPooling />
           </div>
         </DialogContent>
