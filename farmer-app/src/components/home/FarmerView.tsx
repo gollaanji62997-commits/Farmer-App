@@ -18,6 +18,12 @@ import {
   ChevronRight,
   CheckCircle2,
   Bell,
+  Sparkles,
+  Leaf,
+  MoreHorizontal,
+  TrendingUp,
+  Users,
+  ShoppingBag,
 } from 'lucide-react'
 import MandiLiveWidget from '@/components/MandiLiveWidget'
 import VoiceWeatherGuard from '@/components/modules/VoiceWeatherGuard'
@@ -95,6 +101,7 @@ export default function FarmerView() {
   const profile = useActiveProfileDetails()
   // Home reads English first. Telugu comes from the EN / TE pill.
   const [lang, setLocalLang] = useState<string>('en')
+  const [whatsappAlerts, setWhatsappAlerts] = useState(false)
   const [voiceOpen, setVoiceOpen] = useState(false)
   const [cameraOpen, setCameraOpen] = useState(false)
   const [transportOpen, setTransportOpen] = useState(false)
@@ -226,7 +233,7 @@ export default function FarmerView() {
           <div className="mt-4 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h1 className="truncate text-xl font-extrabold tracking-tight text-gray-900">
-                {lang === 'te' ? 'స్వాగతం, రైతు గారు' : 'Welcome, Farmer'}
+                {lang === 'te' ? 'నమస్కారం, ' : 'Namaskaram, '}{profile.name} 🙏
               </h1>
               <p className="mt-1 flex items-center gap-1.5 truncate text-xs font-medium text-gray-500">
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-[#15803D]" />
@@ -261,6 +268,9 @@ export default function FarmerView() {
               <Mic className="h-4 w-4" />
               {lang === 'te' ? 'వాయిస్ AI' : 'Voice AI'}
             </button>
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700">
+              🏆 Rewards 120
+            </span>
             <button
               type="button"
               onClick={() => setProfileOpen(true)}
@@ -274,40 +284,65 @@ export default function FarmerView() {
       </header>
 
       <main className="mx-auto w-full max-w-md space-y-5 px-4 pt-4">
+        <section className="flex items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-green-600 p-4 text-white shadow-lg">
+          <div className="min-w-0">
+            <p className="text-sm font-extrabold">Get WhatsApp Price & Weather Alerts</p>
+            <p className="mt-0.5 text-[11px] text-emerald-50">Daily mandi prices, rain alerts and selling tips on WhatsApp.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setWhatsappAlerts((v) => !v)}
+            className={`shrink-0 rounded-full px-4 py-2 text-xs font-extrabold transition-colors ${whatsappAlerts ? 'bg-white text-emerald-700' : 'bg-amber-400 text-emerald-950'}`}
+          >
+            {whatsappAlerts ? 'On' : 'Turn on'}
+          </button>
+        </section>
+
         <MandiLiveWidget />
 
-        {/* 2x2 actions */}
+        {/* 4 vibrant quick actions */}
         <section>
           <SectionHeading title={lang === 'te' ? 'పనులు' : 'Quick actions'} />
-          <div className="grid grid-cols-2 gap-3">
-            <ActionCard
-              icon={ScanLine}
-              title="AI Leaf Scan"
-              subtitle="Crop doctor from a photo"
-              tone="green"
-              onClick={() => setCameraOpen(true)}
-            />
-            <ActionCard
-              icon={Gavel}
-              title="Sell My Crop"
-              subtitle="Live bidding from buyers"
-              tone="amber"
-              onClick={scrollToOffers}
-            />
-            <ActionCard
-              icon={Truck}
-              title="Shared Transport"
-              subtitle="Pool a truck, cut the cost"
-              tone="teal"
-              onClick={() => setTransportOpen(true)}
-            />
-            <ActionCard
-              icon={Landmark}
-              title="Govt Schemes"
-              subtitle="Money and crop advisory"
-              tone="slate"
-              onClick={() => setSchemesOpen(true)}
-            />
+          <div className="grid grid-cols-4 gap-2">
+            <button type="button" onClick={() => { window.location.href = '/sell' }} className="flex flex-col items-center gap-1.5 rounded-2xl border border-amber-100 bg-white p-2.5 shadow-sm active:scale-95">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-100 text-amber-700"><ShoppingBag className="h-5 w-5" /></span>
+              <span className="text-[10px] font-bold leading-tight text-gray-900">Sell Crop</span>
+            </button>
+            <button type="button" onClick={() => setCameraOpen(true)} className="flex flex-col items-center gap-1.5 rounded-2xl border border-emerald-100 bg-white p-2.5 shadow-sm active:scale-95">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700"><ScanLine className="h-5 w-5" /></span>
+              <span className="text-[10px] font-bold leading-tight text-gray-900">Crop Doctor</span>
+            </button>
+            <button type="button" onClick={() => { window.location.href = '/mandi' }} className="flex flex-col items-center gap-1.5 rounded-2xl border border-blue-100 bg-white p-2.5 shadow-sm active:scale-95">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-100 text-blue-700"><TrendingUp className="h-5 w-5" /></span>
+              <span className="text-[10px] font-bold leading-tight text-gray-900">Live Mandi</span>
+            </button>
+            <button type="button" onClick={() => document.getElementById('pool')?.scrollIntoView({ behavior: 'smooth' })} className="flex flex-col items-center gap-1.5 rounded-2xl border border-teal-100 bg-white p-2.5 shadow-sm active:scale-95">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700"><Users className="h-5 w-5" /></span>
+              <span className="text-[10px] font-bold leading-tight text-gray-900">Pool Lot</span>
+            </button>
+          </div>
+        </section>
+
+        {/* Tips & Alerts for You */}
+        <section>
+          <SectionHeading title="Tips & Alerts for You" />
+          <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {(lang === 'te'
+              ? [
+                  'టమేటా పంటకు ఉదయం నీరు ఇవ్వండి, మధ్యాహ్నం పిచికారీ చేయవద్దు.',
+                  'మండి ధరలు పెరిగినప్పుడు నేరుగా కొనుగోలుదారులకు అమ్మండి.',
+                  'పూల్ లాట్ ద్వారా రవాణా ఖర్చును తగ్గించండి.',
+                ]
+              : [
+                  'Water tomato early morning; avoid midday spraying.',
+                  'Sell directly to buyers when mandi prices rise.',
+                  'Use Pool Lot to reduce transport cost.',
+                ]).map((tip, idx) => (
+              <article key={idx} className="w-60 shrink-0 rounded-2xl border border-emerald-100 bg-white p-4 shadow-sm">
+                <p className="text-xs font-semibold text-[#15803D]">Tip {idx + 1}</p>
+                <p className="mt-1 text-sm font-medium text-gray-800">{tip}</p>
+              </article>
+            ))}
           </div>
         </section>
 
@@ -445,7 +480,7 @@ export default function FarmerView() {
         </section>
 
         {/* Pool / Group Lot */}
-        <section>
+        <section id="pool">
           <SectionHeading title="Pool / Group Lot" />
           <Card className="p-4 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -559,7 +594,6 @@ export default function FarmerView() {
       </main>
 
       <BottomNav
-        center={{ label: 'AI Camera', icon: ScanLine, onClick: () => setCameraOpen(true) }}
         tabs={[
           {
             key: 'home',
@@ -572,10 +606,11 @@ export default function FarmerView() {
             key: 'mandi',
             label: 'Mandi',
             icon: Gavel,
-            onClick: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
+            onClick: () => { window.location.href = '/mandi' },
           },
-          { key: 'transport', label: 'Transport', icon: Truck, onClick: () => setTransportOpen(true) },
-          { key: 'profile', label: 'Profile', avatarRole: 'farmer', onClick: () => setProfileOpen(true) },
+          { key: 'sellai', label: 'Sell / AI', icon: Sparkles, onClick: () => { window.location.href = '/sell' } },
+          { key: 'advisory', label: 'Advisory', icon: Leaf, onClick: () => { window.location.href = '/advisory' } },
+          { key: 'more', label: 'More', icon: MoreHorizontal, onClick: () => { window.location.href = '/profile' } },
         ]}
       />
 
