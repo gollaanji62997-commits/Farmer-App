@@ -116,7 +116,7 @@ export default function MandiMarketsPage() {
       setDistricts(Array.isArray(data.districts) ? data.districts : [])
       setSource(data.source === 'official_agmarknet' || data.source === 'live' ? (data.source as any) : 'fallback')
       setLastUpdated(data.lastUpdated ?? null)
-      setMessage(data.source === 'fallback' ? data.message ?? null : null)
+      setMessage(data.message ?? null)
       setDebugReason(data.debugReason ?? null)
     } catch (err) {
       setRecords([])
@@ -131,7 +131,7 @@ export default function MandiMarketsPage() {
 
   useEffect(() => {
     load()
-  }, [load])
+  }, [state])
 
   const filteredMarkets = useMemo(() => {
     const needle = marketQuery.trim().toLowerCase()

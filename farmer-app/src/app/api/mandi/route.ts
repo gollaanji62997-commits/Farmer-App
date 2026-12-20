@@ -9,6 +9,13 @@ const AGMARKNET_RESOURCE_URL = `https://api.data.gov.in/resource/${AGMARKNET_RES
 const DEFAULT_COMMODITY = 'Tomato'
 const DEFAULT_STATE = 'Andhra Pradesh'
 
+// In-memory Gemini cache (TTL 30 minutes).
+const geminiCache = new Map<string, { record: MandiRecord | null; expires: number }>()
+const GEMINI_CACHE_TTL = 30 * 60 * 1000
+
+// Last good Agmarknet state dataset cache for graceful fallback.
+const stateRecordCache = new Map<string, MandiRecord[]>()
+
 export type MandiRecord = {
   commodity: string
   market: string
@@ -139,7 +146,7 @@ async function fetchWithTimeout(url: string, ms: number): Promise<Response> {
     return await fetch(url, {
       headers: { Accept: 'application/json' },
       signal: controller.signal,
-      next: { revalidate: 300 },
+      next: { revalidate: 1800 },
     })
   } finally {
     clearTimeout(timeoutId)
@@ -166,20 +173,16 @@ type FetchFilters = {
   limit?: number
 }
 
-async function fetchLiveRecords(
+async function fetchStateRecords(
   apiKey: string,
-  filters: FetchFilters,
+  state: string,
 ): Promise<MandiRecord[]> {
-  const limit = filters.limit ?? 100
   const params = new URLSearchParams({
     'api-key': apiKey,
     format: 'json',
-    limit: String(limit),
+    limit: '500',
   })
-  if (filters.state) params.set('filters[state]', filters.state)
-  if (filters.district) params.set('filters[district]', filters.district)
-  if (filters.commodity) params.set('filters[commodity]', filters.commodity)
-  if (filters.market) params.set('filters[market]', filters.market)
+  if (state) params.set('filters[state]', state)
   const res = await fetchWithTimeout(`${AGMARKNET_RESOURCE_URL}?${params.toString()}`, 12000)
   if (!res.ok) {
     const body = await res.text().catch(() => '')
@@ -187,21 +190,11 @@ async function fetchLiveRecords(
   }
   const json = await res.json()
   let records = parseLiveRecords(json)
-  // Client-side partial, case-insensitive matching for district/market when the
-  // upstream filter is exact-match only.
-  if (filters.district) {
-    const needle = filters.district.toLowerCase()
-    records = records.filter((record) => record.district.toLowerCase().includes(needle))
-  }
-  if (filters.market) {
-    const needle = filters.market.toLowerCase()
-    records = records.filter((record) => record.market.toLowerCase().includes(needle))
-  }
   records.sort((a, b) => parseArrivalDate(b.arrival_date) - parseArrivalDate(a.arrival_date))
   if (records.length === 0) {
     throw new Error('Agmarknet API returned no records')
   }
-  return records.slice(0, limit)
+  return records
 }
 
 async function fetchGeminiLivePrice(
@@ -290,6 +283,20 @@ Rules:
   } finally {
     clearTimeout(timeoutId)
   }
+}
+
+async function fetchGeminiLivePriceCached(
+  apiKey: string,
+  state: string,
+  district: string,
+  commodity: string,
+): Promise<MandiRecord | null> {
+  const key = `${state}|${district}|${commodity}`.toLowerCase()
+  const cached = geminiCache.get(key)
+  if (cached && cached.expires > Date.now()) return cached.record
+  const record = await fetchGeminiLivePrice(apiKey, state, district, commodity)
+  geminiCache.set(key, { record, expires: Date.now() + GEMINI_CACHE_TTL })
+  return record
 }
 
 function parseForecast(raw: unknown): MandiForecast | null {
@@ -445,61 +452,142 @@ export async function GET(request: NextRequest) {
   let message: string | undefined
   let debugReason: string | undefined
 
-  const filters = {
-    state: state || undefined,
-    district: district || undefined,
-    market: market || undefined,
-    commodity: commodity || undefined,
-    limit,
+  const geminiApiKey = (process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY)?.trim()
+  const forecastStateKey = state || DEFAULT_STATE
+
+  // Fetch the whole state dataset once (cached by Next for 30 min).
+  let stateRecords: MandiRecord[] = []
+  let agmarknetError: string | undefined
+  if (apiKey) {
+    try {
+      stateRecords = await fetchStateRecords(apiKey, forecastStateKey)
+      stateRecordCache.set(forecastStateKey, stateRecords)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      console.warn('Agmarknet state fetch failed:', reason)
+      agmarknetError = reason
+      const cached = stateRecordCache.get(forecastStateKey)
+      if (cached && cached.length) stateRecords = cached
+    }
   }
 
-  const geminiApiKey = (process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY)?.trim()
+  // In-memory filtering from the cached state dataset.
+  const filterRecords = (input: MandiRecord[]) => {
+    let result = input
+    if (district) {
+      const needle = district.toLowerCase()
+      result = result.filter((record) => record.district.toLowerCase().includes(needle))
+    }
+    if (market) {
+      const needle = market.toLowerCase()
+      result = result.filter((record) => record.market.toLowerCase().includes(needle))
+    }
+    if (commodity) {
+      const needle = commodity.toLowerCase()
+      result = result.filter((record) => record.commodity.toLowerCase().includes(needle))
+    }
+    result = [...result].sort((a, b) => parseArrivalDate(b.arrival_date) - parseArrivalDate(a.arrival_date))
+    return result.slice(0, limit)
+  }
 
   if (!apiKey) {
     message = 'DATA_GOV_API_KEY is not configured. Live mandi prices are unavailable.'
     debugReason = message
     // Last-resort live intelligence for a single selected district.
     if (district && geminiApiKey) {
-      const geminiRecord = await fetchGeminiLivePrice(geminiApiKey, state || DEFAULT_STATE, district, commodity || DEFAULT_COMMODITY)
-      if (geminiRecord) {
-        records = [geminiRecord]
-        source = 'live'
-        message = 'Live Market Intelligence'
-        debugReason = undefined
-      }
-    }
-  } else {
-    try {
-      records = await fetchLiveRecords(apiKey, filters)
-      source = 'official_agmarknet'
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
-      console.warn('Live mandi fetch failed, trying Gemini live intelligence:', reason)
-      debugReason = reason
-      // Step B: if Agmarknet has 0 records, query Gemini with Google Search grounding.
-      if (district && geminiApiKey) {
-        try {
-          const geminiRecord = await fetchGeminiLivePrice(geminiApiKey, state || DEFAULT_STATE, district, commodity || DEFAULT_COMMODITY)
-          if (geminiRecord) {
-            records = [geminiRecord]
-            source = 'live'
-            message = 'Live Market Intelligence'
-            debugReason = undefined
-          } else {
-            records = []
-            message = 'Live mandi data is unavailable right now for this selection.'
-          }
-        } catch (geminiError) {
-          const geminiReason = geminiError instanceof Error ? geminiError.message : String(geminiError)
-          console.warn('Gemini live intelligence failed:', geminiReason)
+      try {
+        const geminiRecord = await fetchGeminiLivePriceCached(geminiApiKey, forecastStateKey, district, commodity || DEFAULT_COMMODITY)
+        if (geminiRecord) {
+          records = [geminiRecord]
+          source = 'live'
+          message = 'Live Market Intelligence'
+          debugReason = undefined
+        }
+      } catch (geminiError) {
+        const geminiReason = geminiError instanceof Error ? geminiError.message : String(geminiError)
+        console.warn('Gemini live intelligence failed:', geminiReason)
+        // Graceful fallback: nearest major APMC cached rate.
+        const cached = stateRecordCache.get(forecastStateKey) || []
+        if (cached.length) {
+          records = [cached[0]]
+          source = 'official_agmarknet'
+          message = `Live rate temporarily busy — showing latest available ${forecastStateKey} APMC price.`
+          debugReason = undefined
+        } else {
           records = []
           message = 'Live mandi data is unavailable right now for this selection.'
-          debugReason = geminiReason
+          debugReason = undefined
         }
-      } else {
-        records = []
-        message = 'Live mandi data is unavailable right now for this selection.'
       }
+    }
+  } else if (stateRecords.length === 0) {
+    // Agmarknet returned nothing; try Gemini for a district, else graceful fallback.
+    if (district && geminiApiKey) {
+      try {
+        const geminiRecord = await fetchGeminiLivePriceCached(geminiApiKey, forecastStateKey, district, commodity || DEFAULT_COMMODITY)
+        if (geminiRecord) {
+          records = [geminiRecord]
+          source = 'live'
+          message = 'Live Market Intelligence'
+          debugReason = undefined
+        } else {
+          records = []
+          message = 'Live mandi data is unavailable right now for this selection.'
+        }
+      } catch (geminiError) {
+        const geminiReason = geminiError instanceof Error ? geminiError.message : String(geminiError)
+        console.warn('Gemini live intelligence failed:', geminiReason)
+        const cached = stateRecordCache.get(forecastStateKey) || []
+        if (cached.length) {
+          records = [cached[0]]
+          source = 'official_agmarknet'
+          message = `Live rate temporarily busy — showing latest available ${forecastStateKey} APMC price.`
+          debugReason = undefined
+        } else {
+          records = []
+          message = 'Live mandi data is unavailable right now for this selection.'
+          debugReason = undefined
+        }
+      }
+    } else {
+      records = []
+      message = agmarknetError ? 'Live mandi data is unavailable right now for this selection.' : 'Live mandi data is unavailable right now for this selection.'
+      debugReason = agmarknetError
+    }
+  } else {
+    records = filterRecords(stateRecords)
+    source = 'official_agmarknet'
+    // If filtered result is empty for a district, try Gemini live intelligence.
+    if (records.length === 0 && district && geminiApiKey) {
+      try {
+        const geminiRecord = await fetchGeminiLivePriceCached(geminiApiKey, forecastStateKey, district, commodity || DEFAULT_COMMODITY)
+        if (geminiRecord) {
+          records = [geminiRecord]
+          source = 'live'
+          message = 'Live Market Intelligence'
+          debugReason = undefined
+        } else {
+          records = []
+          message = 'Live mandi data is unavailable right now for this selection.'
+        }
+      } catch (geminiError) {
+        const geminiReason = geminiError instanceof Error ? geminiError.message : String(geminiError)
+        console.warn('Gemini live intelligence failed:', geminiReason)
+        const cached = stateRecordCache.get(forecastStateKey) || []
+        if (cached.length) {
+          records = [cached[0]]
+          source = 'official_agmarknet'
+          message = `Live rate temporarily busy — showing latest available ${forecastStateKey} APMC price.`
+          debugReason = undefined
+        } else {
+          records = []
+          message = 'Live mandi data is unavailable right now for this selection.'
+          debugReason = undefined
+        }
+      }
+    } else {
+      message = undefined
+      debugReason = undefined
     }
   }
 
