@@ -63,8 +63,8 @@ export default function FreshFarmAIAgent() {
     if (storeLang) setSelectedLanguage(storeLang)
   }, [storeLang])
 
-  // Hide on admin routes.
-  if (pathname?.startsWith('/admin')) return null
+  // Hide on admin and login routes.
+  if (pathname?.startsWith('/admin') || pathname?.startsWith('/login')) return null
 
   const stopSpeech = useCallback(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
@@ -214,11 +214,11 @@ export default function FreshFarmAIAgent() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="fixed bottom-20 right-4 z-50 flex items-center gap-2 rounded-full bg-gradient-to-r from-emerald-500 to-blue-600 px-4 py-3 text-white shadow-lg shadow-emerald-200/50 transition-transform hover:scale-105"
+        className="fixed bottom-24 right-4 z-50 flex items-center gap-2 rounded-full bg-gradient-to-r from-emerald-500 to-amber-500 px-4 py-4 text-white shadow-2xl shadow-emerald-400/60 ring-4 ring-white/70 transition-transform hover:scale-110 md:bottom-6 md:right-6"
         aria-label="AI Helper"
       >
-        <Bot className="h-5 w-5" />
-        <span className="text-sm font-bold">🤖 AI Helper</span>
+        <Bot className="h-6 w-6" />
+        <span className="text-xs font-extrabold">AI Helper</span>
       </button>
 
       {open && (

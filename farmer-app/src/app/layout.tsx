@@ -3,6 +3,7 @@ import { Inter } from 'next/font/google'
 import { I18nProvider } from '@/components/providers/i18n-provider'
 import ServiceWorkerRegister from '@/components/common/ServiceWorkerRegister'
 import InstallAppBanner from '@/components/common/InstallAppBanner'
+import FreshFarmAIAgent from '@/components/FreshFarmAIAgent'
 import './globals.css'
 
 const inter = Inter({ subsets: ['latin'] })
@@ -52,6 +53,7 @@ export default function RootLayout({
         <I18nProvider>{children}</I18nProvider>
         <InstallAppBanner />
         <ServiceWorkerRegister />
+        <FreshFarmAIAgent />
       </body>
     </html>
   )

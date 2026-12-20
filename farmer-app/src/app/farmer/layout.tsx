@@ -11,7 +11,6 @@ import { notify } from '@/lib/notify'
 import NotificationBell from '@/components/common/NotificationBell'
 import { Toaster } from '@/components/ui/toaster'
 import FarmerAssistant from '@/components/modules/FarmerAssistant'
-import FreshFarmAIAgent from '@/components/FreshFarmAIAgent'
 import { useTeluguSpeech } from '@/hooks/useTeluguSpeech'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -358,7 +357,6 @@ export default function FarmerLayout({
 
       <Toaster />
       <FarmerAssistant />
-      <FreshFarmAIAgent />
 
       {/* Premium Plans Dialog */}
       <Dialog open={isPremiumOpen} onOpenChange={setIsPremiumOpen}>
