@@ -56,7 +56,7 @@ export default function ProfileSetupPage() {
     // Returning users: skip profile setup entirely.
     try {
       if (typeof window !== 'undefined' && window.localStorage.getItem(PROFILE_COMPLETE_KEY) === 'true') {
-        router.replace(role === 'BUYER' ? '/buyer' : '/farmer')
+        router.replace(role === 'BUYER' ? '/buyer' : '/')
       }
     } catch {
       // ignore
@@ -200,7 +200,7 @@ export default function ProfileSetupPage() {
     }
 
     setBusy(false)
-    router.replace(role === 'BUYER' ? '/buyer' : '/farmer')
+    router.replace(role === 'BUYER' ? '/buyer' : '/')
   }
 
   if (!hydrated || !initialized || initializing) {

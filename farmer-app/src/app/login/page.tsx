@@ -98,7 +98,7 @@ export default function LoginPage() {
       } catch {
         complete = false
       }
-      const target = complete ? (user.role === 'BUYER' ? '/buyer' : '/farmer') : '/profile/setup'
+      const target = complete ? (user.role === 'BUYER' ? '/buyer' : '/') : '/profile/setup'
       router.replace(target)
     }
   }, [hydrated, initialized, initializing, isAuthenticated, user, router])
@@ -169,7 +169,7 @@ export default function LoginPage() {
     } catch {
       // ignore
     }
-    const target = complete ? (userRole === 'BUYER' ? '/buyer' : '/farmer') : '/profile/setup'
+    const target = complete ? (userRole === 'BUYER' ? '/buyer' : '/') : '/profile/setup'
     router.replace(target)
   }
 
