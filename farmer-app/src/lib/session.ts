@@ -4,7 +4,7 @@ export type StoredUserSession = {
   phone?: string
   email?: string
   role: 'FARMER' | 'BUYER'
-  provider: 'demo' | 'supabase'
+  provider: 'demo' | 'supabase' | 'firebase'
   createdAt: string
   village?: string
   district?: string
@@ -19,7 +19,7 @@ export type StoredAdminSession = {
   id: string
   name: string
   email: string
-  provider: 'demo' | 'supabase'
+  provider: 'demo' | 'supabase' | 'firebase'
   createdAt: string
 }
 

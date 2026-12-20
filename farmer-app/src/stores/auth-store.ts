@@ -599,6 +599,15 @@ export const useAuthStore = create<AuthStore>()(
         } catch (err) {
           console.error('Supabase signOut error:', err)
         }
+        try {
+          const { auth } = await import('@/lib/firebase')
+          if (auth) {
+            const { signOut } = await import('firebase/auth')
+            await signOut(auth)
+          }
+        } catch (err) {
+          console.error('Firebase signOut error:', err)
+        }
         clearUserSession()
         set({
           user: null,
@@ -654,8 +663,8 @@ export const useAuthStore = create<AuthStore>()(
           return
         }
 
-        // Hydrate quickly from a stored Supabase session to avoid flashing login.
-        if (stored?.provider === 'supabase') {
+        // Hydrate quickly from a stored Supabase/Firebase session to avoid flashing login.
+        if (stored?.provider === 'supabase' || stored?.provider === 'firebase') {
           const user = userFromSession(stored)
           set({ user, isAuthenticated: true, hydrated: true })
           syncAppRole(user.role)

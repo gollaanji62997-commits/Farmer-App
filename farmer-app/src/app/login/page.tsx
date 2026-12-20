@@ -1,15 +1,26 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Sprout, Phone, KeyRound, Loader2, Check, ShoppingCart, UserRound } from 'lucide-react'
-import { useAuthStore, isSmsGatewayConfigured } from '@/stores/auth-store'
+import { Sprout, Eye, EyeOff, Loader2, Check } from 'lucide-react'
+import { useAuthStore } from '@/stores/auth-store'
 import { useLanguageStore } from '@/stores/useLanguageStore'
-import { getHomePath } from '@/lib/auth-routes'
+import { useUserStore } from '@/stores/useUserStore'
 import { saveUserSession, loadUserSession } from '@/lib/session'
+import { isFirebaseConfigured, auth } from '@/lib/firebase'
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  setPersistence,
+  browserLocalPersistence,
+  onAuthStateChanged,
+} from 'firebase/auth'
+import { switchCartUser } from '@/stores/cart-store'
 import AppSplash from '@/components/common/AppSplash'
 
-type Step = 'details' | 'otp'
+type Mode = 'signup' | 'login'
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export default function LoginPage() {
   const router = useRouter()
@@ -22,24 +33,48 @@ export default function LoginPage() {
     initialized,
     initializing,
     initialize,
-    sendOtp,
-    verifyOtp,
     setUserRole,
-    pendingPhone,
   } = useAuthStore()
+  const setAppRole = useUserStore((s) => s.setRole)
 
-  const [step, setStep] = useState<Step>('details')
+  const [mode, setMode] = useState<Mode>('login')
   const [role, setRole] = useState<'FARMER' | 'BUYER'>('FARMER')
-  const [phone, setPhone] = useState('')
-  const [otp, setOtp] = useState('')
-  const [demoMode, setDemoMode] = useState(false)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [showConfirm, setShowConfirm] = useState(false)
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const redirectingRef = useRef(false)
+
   useEffect(() => {
     initialize()
   }, [initialize])
+
+  useEffect(() => {
+    if (!auth) return
+    setPersistence(auth, browserLocalPersistence).catch((e) => {
+      console.error('[login] setPersistence failed:', e?.code, e?.message, e)
+    })
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (!fbUser || redirectingRef.current) return
+      redirectingRef.current = true
+      try {
+        const stored = loadUserSession()
+        const userRole: 'FARMER' | 'BUYER' =
+          stored?.role === 'BUYER' ? 'BUYER' : (role === 'BUYER' ? 'BUYER' : 'FARMER')
+        await completeLogin(fbUser.uid, fbUser.email || email, userRole, stored)
+      } catch (e: any) {
+        console.error('[login] onAuthStateChanged redirect failed:', e?.code, e?.message, e)
+        redirectingRef.current = false
+      }
+    })
+    return () => unsub()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     if (hydrated && initialized && !initializing && isAuthenticated && user) {
@@ -54,39 +89,9 @@ export default function LoginPage() {
     }
   }, [hydrated, initialized, initializing, isAuthenticated, user, router])
 
-  useEffect(() => {
-    if (pendingPhone && !phone) setPhone(pendingPhone)
-  }, [pendingPhone, phone])
-
-  const digits = phone.replace(/\D/g, '').slice(-10)
-
   const toggleLang = () => {
     const next = lang === 'te' ? 'en' : 'te'
     setLang(next)
-  }
-
-  const handleSendOtp = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError('')
-    setInfo('')
-    if (digits.length !== 10) {
-      setError('ఫోన్ నంబర్ వేయండి (Enter a valid 10-digit mobile number.)')
-      return
-    }
-    setBusy(true)
-    const result = await sendOtp(phone)
-    setBusy(false)
-    if (!result.success) {
-      setError(result.error || 'Could not send OTP.')
-      return
-    }
-    setDemoMode(result.demo)
-    if (result.demo) {
-      setInfo('Demo mode: use OTP 123456.')
-    } else {
-      setInfo(`OTP sent to +91 ${digits}`)
-    }
-    setStep('otp')
   }
 
   const isProfileComplete = () => {
@@ -97,36 +102,141 @@ export default function LoginPage() {
     }
     const stored = loadUserSession()
     if (stored?.profileCompleted) return true
-    if (stored?.district && stored?.state && stored?.name && stored.name !== `Farmer ${digits.slice(-4)}`) return true
-    if (user && user.name && user.name !== 'User' && user.address) return true
+    if (stored?.district && stored?.state && stored?.name && stored.name !== 'User') return true
     return false
   }
 
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError('')
-    setBusy(true)
-    const result = await verifyOtp(phone, otp)
-    setBusy(false)
-    if (!result.success) {
-      setError(result.error || 'Invalid OTP.')
-      return
-    }
-    setUserRole(role)
-    const stored = loadUserSession()
+  const completeLogin = async (
+    uid: string,
+    userEmail: string,
+    userRole: 'FARMER' | 'BUYER',
+    stored: ReturnType<typeof loadUserSession>,
+  ) => {
+    setUserRole(userRole)
+    const name =
+      stored?.name && stored.name !== 'User' ? stored.name : (userEmail.split('@')[0] || 'User')
     if (stored) {
-      saveUserSession({ ...stored, role, phone: digits, language: lang })
+      saveUserSession({
+        ...stored,
+        id: uid,
+        name,
+        email: userEmail,
+        role: userRole,
+        provider: 'firebase',
+        language: lang,
+      })
+    } else {
+      saveUserSession({
+        id: uid,
+        name,
+        email: userEmail,
+        role: userRole,
+        provider: 'firebase',
+        createdAt: new Date().toISOString(),
+        language: lang,
+      })
+    }
+    const userObj: any = {
+      id: uid,
+      email: userEmail,
+      name,
+      role: userRole === 'BUYER' ? 'BUYER' : 'FARMER',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }
+    useAuthStore.setState({
+      user: userObj,
+      isAuthenticated: true,
+      isLoading: false,
+      hydrated: true,
+      initialized: true,
+      initializing: false,
+      authError: null,
+      profileWarning: null,
+    })
+    setAppRole(userRole === 'BUYER' ? 'buyer' : 'farmer')
+    try {
+      switchCartUser(uid)
+    } catch {
+      // ignore
     }
     let complete = isProfileComplete()
-    if (!complete) {
-      try {
-        complete = window.localStorage.getItem('freshfarm_profile_complete') === 'true'
-      } catch {
-        complete = false
-      }
+    try {
+      if (window.localStorage.getItem('freshfarm_profile_complete') === 'true') complete = true
+    } catch {
+      // ignore
     }
-    const target = complete ? (role === 'BUYER' ? '/buyer' : '/farmer') : '/profile/setup'
+    const target = complete ? (userRole === 'BUYER' ? '/buyer' : '/farmer') : '/profile/setup'
     router.replace(target)
+  }
+
+  const validate = (): string | null => {
+    if (!EMAIL_RE.test(email.trim())) {
+      return 'సరైన ఈమెయిల్ వేయండి (Enter a valid email address.)'
+    }
+    if (password.length < 6) {
+      return 'పాస్‌వర్డ్ కనీసం 6 అక్షరాలు ఉండాలి (Password must be at least 6 characters.)'
+    }
+    if (mode === 'signup' && password !== confirmPassword) {
+      return 'పాస్‌వర్డ్‌లు సరిపోలలేదు (Passwords do not match.)'
+    }
+    return null
+  }
+
+  const mapFirebaseError = (err: any): string => {
+    const code = err?.code || ''
+    switch (code) {
+      case 'auth/email-already-in-use':
+        return 'ఈ ఈమెయిల్ ఇప్పటికే వాడుకలో ఉంది (Email already in use.)'
+      case 'auth/invalid-email':
+        return 'సరైన ఈమెయిల్ వేయండి (Invalid email address.)'
+      case 'auth/user-not-found':
+        return 'ఖాతా కనుగొనబడలేదు (No account found with this email.)'
+      case 'auth/wrong-password':
+      case 'auth/invalid-credential':
+        return 'పాస్‌వర్డ్ తప్పు (Incorrect password.)'
+      case 'auth/weak-password':
+        return 'పాస్‌వర్డ్ చాలా బలహీనం (Password is too weak.)'
+      case 'auth/too-many-requests':
+        return 'చాలా ప్రయత్నాలు. కొంచెం తర్వాత ప్రయత్నించండి (Too many attempts. Try again later.)'
+      default:
+        return err?.message || 'ఏదో తప్పు జరిగింది (Something went wrong. Try again.)'
+    }
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError('')
+    setInfo('')
+    const v = validate()
+    if (v) {
+      setError(v)
+      return
+    }
+    if (!auth) {
+      setError('Firebase is not configured. Check .env.local.')
+      return
+    }
+    setBusy(true)
+    redirectingRef.current = true
+    try {
+      if (mode === 'signup') {
+        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password)
+        await completeLogin(cred.user.uid, cred.user.email || email.trim(), role, null)
+      } else {
+        const cred = await signInWithEmailAndPassword(auth, email.trim(), password)
+        const stored = loadUserSession()
+        const userRole: 'FARMER' | 'BUYER' =
+          stored?.role === 'BUYER' ? 'BUYER' : 'FARMER'
+        await completeLogin(cred.user.uid, cred.user.email || email.trim(), userRole, stored)
+      }
+    } catch (err: any) {
+      redirectingRef.current = false
+      console.error('[login] auth error:', err?.code, err?.message, err)
+      setError(mapFirebaseError(err))
+    } finally {
+      setBusy(false)
+    }
   }
 
   if (!hydrated || !initialized || initializing) {
@@ -173,134 +283,164 @@ export default function LoginPage() {
           <div className="mb-4 p-3 text-sm text-emerald-700 bg-emerald-50 rounded-xl border border-emerald-100">{info}</div>
         )}
 
-        {step === 'details' && (
-          <form onSubmit={handleSendOtp} className="space-y-5">
-            {/* Role selection */}
-            <div>
-              <p className="text-sm font-bold text-gray-800 mb-3">మీరు ఎవరు? (Who are you?)</p>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setRole('FARMER')}
-                  className={`relative rounded-2xl border-2 p-4 text-center transition ${role === 'FARMER' ? 'border-[#15803D] bg-emerald-50' : 'border-gray-200 bg-white'}`}
-                >
-                  {role === 'FARMER' && (
-                    <span className="absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#15803D] text-white">
-                      <Check className="h-4 w-4" />
-                    </span>
-                  )}
-                  <div className="text-3xl mb-2">🧑‍🌾</div>
-                  <p className="font-bold text-gray-900">రైతు (Farmer)</p>
-                  <p className="text-xs text-gray-500 mt-1">పంట అమ్మండి (Sell Crop)</p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRole('BUYER')}
-                  className={`relative rounded-2xl border-2 p-4 text-center transition ${role === 'BUYER' ? 'border-[#15803D] bg-emerald-50' : 'border-gray-200 bg-white'}`}
-                >
-                  {role === 'BUYER' && (
-                    <span className="absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#15803D] text-white">
-                      <Check className="h-4 w-4" />
-                    </span>
-                  )}
-                  <div className="text-3xl mb-2">🛒</div>
-                  <p className="font-bold text-gray-900">బయర్ (Buyer)</p>
-                  <p className="text-xs text-gray-500 mt-1">పంట కొనండి (Buy Crop)</p>
-                </button>
-              </div>
+        {/* Tabs */}
+        <div className="grid grid-cols-2 gap-2 mb-5">
+          <button
+            type="button"
+            onClick={() => { setMode('signup'); setError(''); setInfo('') }}
+            className={`h-11 rounded-xl font-bold text-sm transition ${
+              mode === 'signup'
+                ? 'bg-gradient-to-r from-[#15803D] to-[#0D9488] text-white shadow'
+                : 'bg-white border border-gray-200 text-gray-600'
+            }`}
+          >
+            ఖాతా సృష్టించండి (Sign Up)
+          </button>
+          <button
+            type="button"
+            onClick={() => { setMode('login'); setError(''); setInfo('') }}
+            className={`h-11 rounded-xl font-bold text-sm transition ${
+              mode === 'login'
+                ? 'bg-gradient-to-r from-[#15803D] to-[#0D9488] text-white shadow'
+                : 'bg-white border border-gray-200 text-gray-600'
+            }`}
+          >
+            లాగిన్ అవ్వండి (Log In)
+          </button>
+        </div>
+
+        {mode === 'signup' && (
+          <div className="mb-5">
+            <p className="text-sm font-bold text-gray-800 mb-3">మీరు ఎవరు? (Who are you?)</p>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setRole('FARMER')}
+                className={`relative rounded-2xl border-2 p-4 text-center transition ${role === 'FARMER' ? 'border-[#15803D] bg-emerald-50' : 'border-gray-200 bg-white'}`}
+              >
+                {role === 'FARMER' && (
+                  <span className="absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#15803D] text-white">
+                    <Check className="h-4 w-4" />
+                  </span>
+                )}
+                <div className="text-3xl mb-2">🧑‍🌾</div>
+                <p className="font-bold text-gray-900">రైతు (Farmer)</p>
+                <p className="text-xs text-gray-500 mt-1">పంట అమ్మండి (Sell Crop)</p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setRole('BUYER')}
+                className={`relative rounded-2xl border-2 p-4 text-center transition ${role === 'BUYER' ? 'border-[#15803D] bg-emerald-50' : 'border-gray-200 bg-white'}`}
+              >
+                {role === 'BUYER' && (
+                  <span className="absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#15803D] text-white">
+                    <Check className="h-4 w-4" />
+                  </span>
+                )}
+                <div className="text-3xl mb-2">🛒</div>
+                <p className="font-bold text-gray-900">బయర్ (Buyer)</p>
+                <p className="text-xs text-gray-500 mt-1">పంట కొనండి (Buy Crop)</p>
+              </button>
             </div>
-
-            {/* Phone input */}
-            <div>
-              <label className="block text-sm font-bold text-gray-800 mb-2">
-                మొబైల్ ఫోన్ నంబర్ (Mobile Phone Number)
-              </label>
-              <div className="flex items-center gap-2">
-                <span className="flex h-12 items-center justify-center rounded-xl border border-gray-200 bg-gray-50 px-3 text-sm font-semibold text-gray-700">
-                  +91
-                </span>
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={10}
-                  placeholder="ఫోన్ నంబర్ వేయండి (Enter Phone Number)"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                  className="flex-1 h-12 rounded-xl border border-gray-200 focus:border-[#15803D] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900 px-3"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={busy || digits.length !== 10}
-              className="w-full h-12 rounded-2xl bg-gradient-to-r from-[#15803D] to-[#0D9488] text-white font-bold shadow-lg border-2 border-amber-300/60 disabled:opacity-60 inline-flex items-center justify-center gap-2"
-            >
-              {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : null}
-              OTP పంపండి (Send OTP)
-            </button>
-
-            {!isSmsGatewayConfigured() && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-                Demo mode: OTP is 123456.
-              </div>
-            )}
-          </form>
+          </div>
         )}
 
-        {step === 'otp' && (
-          <form onSubmit={handleVerifyOtp} className="space-y-4">
-            <div className="text-center">
-              <h2 className="text-lg font-bold text-gray-900">OTP వెరిఫికేషన్</h2>
-              <p className="text-sm text-gray-500 mt-1">Enter the 6-digit code sent to +91 {digits}</p>
-            </div>
-
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div>
+            <label className="block text-sm font-bold text-gray-800 mb-2">
+              ఈమెయిల్ (Email Address)
+            </label>
             <input
-              type="text"
-              inputMode="numeric"
-              maxLength={6}
-              placeholder="• • • • • •"
-              value={otp}
-              onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              className="w-full h-14 rounded-xl border border-gray-200 text-center text-2xl tracking-[0.5em] font-bold focus:border-[#15803D] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900"
+              type="email"
+              placeholder="మీ ఈమెయిల్ ఎంటర్ చేయండి (Enter your email)"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full h-12 rounded-xl border border-gray-200 focus:border-[#15803D] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900 px-3"
             />
+          </div>
 
-            <div className="flex items-center justify-between text-xs">
+          <div>
+            <label className="block text-sm font-bold text-gray-800 mb-2">
+              పాస్‌వర్డ్ (Password)
+            </label>
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                placeholder="పాస్‌వర్డ్ (Password)"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full h-12 rounded-xl border border-gray-200 focus:border-[#15803D] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900 px-3 pr-11"
+              />
               <button
                 type="button"
-                onClick={() => { setStep('details'); setOtp(''); setError(''); setInfo('') }}
-                className="text-[#15803D] font-semibold hover:underline"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                aria-label="Toggle password visibility"
               >
-                Change number
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  setBusy(true)
-                  const result = await sendOtp(phone)
-                  setBusy(false)
-                  if (result.success) {
-                    setInfo(result.demo ? 'Demo mode: OTP is 123456.' : `OTP sent to +91 ${digits}`)
-                  } else {
-                    setError(result.error || 'Could not send OTP.')
-                  }
-                }}
-                className="text-gray-500 hover:text-[#15803D] font-medium"
-                disabled={busy}
-              >
-                Resend OTP
+                {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
               </button>
             </div>
+          </div>
 
+          {mode === 'signup' && (
+            <div>
+              <label className="block text-sm font-bold text-gray-800 mb-2">
+                కన్ఫర్మ్ పాస్‌వర్డ్ (Confirm Password)
+              </label>
+              <div className="relative">
+                <input
+                  type={showConfirm ? 'text' : 'password'}
+                  placeholder="మరోసారి పాస్‌వర్డ్ ఎంటర్ చేయండి (Confirm Password)"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full h-12 rounded-xl border border-gray-200 focus:border-[#15803D] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900 px-3 pr-11"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirm((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                  aria-label="Toggle confirm password visibility"
+                >
+                  {showConfirm ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full h-12 rounded-2xl bg-gradient-to-r from-[#15803D] to-[#0D9488] text-white font-bold shadow-lg border-2 border-amber-300/60 disabled:opacity-60 inline-flex items-center justify-center gap-2"
+          >
+            {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : null}
+            {mode === 'signup' ? 'ఖాతా సృష్టించండి (Create Account)' : 'లాగిన్ అవ్వండి (Log In)'}
+          </button>
+        </form>
+
+        <div className="mt-4 text-center text-sm">
+          {mode === 'signup' ? (
             <button
-              type="submit"
-              disabled={busy || otp.length !== 6}
-              className="w-full h-12 rounded-2xl bg-gradient-to-r from-[#15803D] to-[#0D9488] text-white font-bold shadow-lg border-2 border-amber-300/60 disabled:opacity-60 flex items-center justify-center gap-2"
+              type="button"
+              onClick={() => { setMode('login'); setError(''); setInfo('') }}
+              className="text-[#15803D] font-semibold hover:underline"
             >
-              {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <KeyRound className="h-5 w-5" />}
-              {busy ? 'Verifying...' : 'వెరిఫై చేయండి (Verify OTP)'}
+              ఇప్పటికే ఖాతా ఉందా? లాగిన్ అవ్వండి (Already have an account? Log In)
             </button>
-          </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => { setMode('signup'); setError(''); setInfo('') }}
+              className="text-[#15803D] font-semibold hover:underline"
+            >
+              కొత్త ఖాతా కావాలా? ఖాతా సృష్టించండి (Don't have an account? Sign Up)
+            </button>
+          )}
+        </div>
+
+        {!isFirebaseConfigured && (
+          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+            Firebase is not configured. Check .env.local.
+          </div>
         )}
 
         <div className="mt-6 text-center text-xs text-gray-400">
@@ -310,4 +450,3 @@ export default function LoginPage() {
     </div>
   )
 }
-
