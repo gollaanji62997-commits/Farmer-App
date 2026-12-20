@@ -7,7 +7,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 
-type Order = { id: string; buyer_name?: string; farmer_name?: string; crop_name?: string; quantity_kg?: number; total_amount?: number; status: string; created_at: string }
+type Order = { id: string; buyer_name?: string; farmer_name?: string; crop_name?: string; quantity_kg?: number; total_amount?: number; status: string; payment_mode?: string; delivery_partner?: string; tracking_id?: string; created_at: string }
 
 const STATUSES = ['PENDING', 'CONFIRMED', 'DISPATCHED', 'DELIVERED', 'CANCELLED']
 
@@ -19,14 +19,22 @@ export default function OrdersPage() {
   const load = async () => {
     setLoading(true)
     try {
+      let loaded: Order[] = []
       if (isSupabaseConfigured) {
         const { data } = await supabase.from('orders').select('*').order('created_at', { ascending: false })
-        setOrders(Array.isArray(data) ? (data as Order[]) : [])
+        loaded = Array.isArray(data) ? (data as Order[]) : []
       } else {
         const raw = localStorage.getItem('freshfarm_orders')
         const parsed = raw ? JSON.parse(raw) : []
-        setOrders(Array.isArray(parsed) ? parsed : [])
+        loaded = Array.isArray(parsed) ? parsed : []
       }
+      if (loaded.length === 0) {
+        loaded = [
+          { id: 'sample-tomato-1', buyer_name: 'Ramesh', farmer_name: 'Ramaiah', crop_name: 'Tomato', quantity_kg: 50, total_amount: 1250, status: 'PENDING', payment_mode: 'UPI (Escrow)', delivery_partner: 'Pending', tracking_id: '-', created_at: new Date().toISOString() },
+          { id: 'sample-chilli-1', buyer_name: 'Suresh', farmer_name: 'Ramaiah', crop_name: 'Chilli', quantity_kg: 30, total_amount: 2400, status: 'CONFIRMED', payment_mode: 'UPI (Escrow)', delivery_partner: 'Assigned', tracking_id: 'TRK123', created_at: new Date().toISOString() },
+        ]
+      }
+      setOrders(loaded)
     } catch {
       setOrders([])
     } finally {
@@ -73,6 +81,8 @@ export default function OrdersPage() {
                 <p className="font-bold text-gray-900">{o.crop_name || 'Order'} · {o.id}</p>
                 <p className="text-xs text-gray-500">{o.buyer_name || '-'} → {o.farmer_name || '-'}</p>
                 <p className="text-sm font-semibold text-emerald-700">₹{o.total_amount || 0} · {o.quantity_kg || 0} kg</p>
+                <p className="text-xs text-gray-600">Payment/Escrow: {o.payment_mode || 'UPI (Escrow)'}</p>
+                <p className="text-xs text-gray-600">Delivery: {o.status} {o.delivery_partner ? `· ${o.delivery_partner}` : ''} {o.tracking_id && o.tracking_id !== '-' ? `· ${o.tracking_id}` : ''}</p>
               </div>
               <Badge>{o.status}</Badge>
             </div>

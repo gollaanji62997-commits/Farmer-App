@@ -18,7 +18,6 @@ import {
   Cloud,
   ChevronRight,
   CheckCircle2,
-  Bell,
   Sparkles,
   Leaf,
   MoreHorizontal,
@@ -66,6 +65,7 @@ export default function FarmerView() {
   const setLang = useI18nStore((s) => s.setLang)
   const profile = useActiveProfileDetails()
   const user = useAuthStore((s) => s.user)
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
   const [lang, setLocalLang] = useState<string>('en')
   const [temperature, setTemperature] = useState('26°C')
   const [condition, setCondition] = useState('Clear')
@@ -393,14 +393,25 @@ export default function FarmerView() {
               <Mic className="h-5 w-5" />
               <span className="absolute -right-0.5 -top-0.5 h-3 w-3 animate-ping rounded-full bg-amber-400" />
             </button>
-            <button
-              type="button"
-              onClick={() => setProfileOpen(true)}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white"
-              aria-label="Notifications"
-            >
-              <Bell className="h-4 w-4" />
-            </button>
+            {isAuthenticated && user ? (
+              <button
+                type="button"
+                onClick={() => setProfileOpen(true)}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white font-bold text-xs"
+                aria-label="Profile"
+              >
+                {user.name?.charAt(0)?.toUpperCase() || 'U'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => router.push('/login')}
+                className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-[#14532D]"
+                aria-label="Login"
+              >
+                Login
+              </button>
+            )}
           </div>
         </div>
         <div className="mx-auto mt-2 flex w-full max-w-md items-center justify-between text-xs">
@@ -575,7 +586,7 @@ export default function FarmerView() {
           { key: 'home', label: t('హోమ్', 'Home'), icon: HomeIcon, active: true, onClick: () => window.scrollTo({ top: 0, behavior: 'smooth' }) },
           { key: 'market', label: t('మార్కెట్', 'Market'), icon: Gavel, onClick: () => router.push('/mandi') },
           { key: 'orders', label: t('ఆర్డర్లు', 'Orders'), icon: Package, onClick: () => router.push('/orders') },
-          { key: 'profile', label: t('నా ఖాతా', 'Profile'), icon: MoreHorizontal, onClick: () => router.push('/login') },
+          { key: 'profile', label: t('నా ఖాతా', 'Profile'), icon: MoreHorizontal, onClick: () => setProfileOpen(true) },
         ]}
         center={{ label: t('AI స్కాన్', 'AI స్కాన్'), icon: ScanLine, onClick: () => router.push('/disease-scanner') }}
       />

@@ -40,6 +40,42 @@ const LANGUAGE_ALIASES: Record<string, AgentLanguageCode> = {
   tamil: 'ta',
 }
 
+function resolveIntent(message: string, language: AgentLanguageCode): { reply: string; actionButton: ActionButton } {
+  const lower = message.toLowerCase()
+  const te = language === 'te'
+  if (lower.includes('mandi') || lower.includes('ధర') || lower.includes('rate') || lower.includes('price') || lower.includes('tomato')) {
+    return {
+      reply: te ? 'మండి ధరలు మండి పేజీలో చూడవచ్చు.' : 'You can view live mandi prices on the Mandi page.',
+      actionButton: { label: 'మండి ధరలు చూడండి (Go to Mandi Prices)', route: '/mandi' },
+    }
+  }
+  if (lower.includes('order') || lower.includes('ఆర్డర్')) {
+    return {
+      reply: te ? 'మీ ఆర్డర్లు ఆర్డర్ల పేజీలో చూడవచ్చు.' : 'You can view your orders on the Orders page.',
+      actionButton: { label: 'లైవ్ ఆర్డర్లు చూడండి (View My Orders)', route: '/orders' },
+    }
+  }
+  if (lower.includes('scan') || lower.includes('disease') || lower.includes('రోగ') || lower.includes('leaf') || lower.includes('ఆకు')) {
+    return {
+      reply: te ? 'AI స్కానర్‌తో ఆకు వ్యాధిని స్కాన్ చేయండి.' : 'Scan leaf disease with the AI scanner.',
+      actionButton: { label: 'AI స్కానర్ ఓపెన్ చేయండి (Open Scanner)', route: '/disease-scanner' },
+    }
+  }
+  if (lower.includes('sell') || lower.includes('అమ్మ') || lower.includes('listing')) {
+    return {
+      reply: te ? 'పంటను అమ్మడానికి Sell Crop పేజీ ఉపయోగించండి.' : 'Use Sell Crop to list your produce.',
+      actionButton: { label: 'పంట అమ్మండి (Sell Crop)', route: '/sell' },
+    }
+  }
+  if (lower.includes('transport') || lower.includes('ట్రాన్స్') || lower.includes('truck') || lower.includes('drone') || lower.includes('డ్రోన్')) {
+    return {
+      reply: te ? 'ట్రాన్స్‌పోర్ట్ బుకింగ్ పేజీలో బుక్ చేయండి.' : 'Book transport on the transport page.',
+      actionButton: { label: 'ట్రాన్స్‌పోర్ట్ బుక్ చేయండి (Book Transport)', route: '/transport' },
+    }
+  }
+  return { reply: te ? 'నేను మీకు సహాయం చేయగలను. ఫీచర్ ఎంచుకోండి.' : 'I can help you. Choose a feature.', actionButton: null }
+}
+
 function resolveLanguage(input: unknown): AgentLanguageCode {
   if (typeof input !== 'string') return 'te'
   const key = input.trim().toLowerCase()
@@ -56,14 +92,19 @@ Write the reply in ${languageName} (${languageName} script). Keep it short, simp
 
 You know these app routes and features:
 - Selling crops / creating a listing -> route "/sell" (Farmer dashboard "Sell Crop").
-- Scanning leaf disease with AI camera -> route "/farmer/advisory" (AI Camera / LeafDiseaseDiagnostic).
+- Scanning leaf disease with AI camera -> route "/disease-scanner" (AI Scanner).
 - Live APMC mandi rates / market prices -> route "/mandi".
 - Shared transport pooling / booking transport -> route "/transport".
-- Profile, orders, language settings -> route "/profile" (or "/farmer/profile", "/buyer/orders", "/language").
+- Orders / live orders -> route "/orders".
+- Profile, language settings -> route "/profile" (or "/farmer/profile", "/language").
 
 Rules:
 - Answer the user's question about where a feature is or how to do something.
 - If the question needs a screen, return actionButton with a clear label in ${languageName} and the exact route.
+- Prefer these Next Step labels when relevant:
+  - Mandi prices: "మండి ధరలు చూడండి (Go to Mandi Prices)"
+  - Orders: "లైవ్ ఆర్డర్లు చూడండి (View My Orders)"
+  - Scanner: "AI స్కానర్ ఓపెన్ చేయండి (Open Scanner)"
 - If no navigation is needed, set actionButton to null.
 - Never invent routes other than those listed.
 
@@ -84,24 +125,9 @@ export async function POST(request: NextRequest) {
     }
 
     const apiKey = process.env.GEMINI_API_KEY
+    const intent = resolveIntent(message, language)
     if (!apiKey) {
-      const lower = message.toLowerCase()
-      let reply = language === 'te'
-        ? 'నేను మీకు సహాయం చేయగలను. దయచేసి ఫీచర్ ఎంచుకోండి.'
-        : 'I can help you. Please choose a feature.'
-      let actionButton: ActionButton = null
-      if (lower.includes('sell') || lower.includes('అమ్మ') || lower.includes('बेच')) {
-        actionButton = { label: language === 'te' ? 'పంట అమ్మండి' : 'Sell Crop', route: '/sell' }
-      } else if (lower.includes('leaf') || lower.includes('scan') || lower.includes('రోగ') || lower.includes('रोग')) {
-        actionButton = { label: language === 'te' ? 'ఆకు స్కాన్' : 'Scan Leaf', route: '/farmer/advisory' }
-      } else if (lower.includes('mandi') || lower.includes('ధర') || lower.includes('भाव')) {
-        actionButton = { label: language === 'te' ? 'మండి ధరలు' : 'Mandi Prices', route: '/mandi' }
-      } else if (lower.includes('transport') || lower.includes('ట్రాన్స్') || lower.includes('परिवहन')) {
-        actionButton = { label: language === 'te' ? 'ట్రాన్స్‌పోర్ట్' : 'Transport', route: '/transport' }
-      } else if (lower.includes('profile') || lower.includes('order') || lower.includes('ప్రొఫైల్')) {
-        actionButton = { label: language === 'te' ? 'ప్రొఫైల్' : 'Profile', route: '/profile' }
-      }
-      return NextResponse.json({ success: true, demo: true, reply, actionButton })
+      return NextResponse.json({ success: true, demo: true, reply: intent.reply, actionButton: intent.actionButton })
     }
 
     const model = 'gemini-3.5-flash-lite'
@@ -119,8 +145,7 @@ export async function POST(request: NextRequest) {
     })
     const data = await res.json().catch(() => null)
     if (!res.ok) {
-      const msg = (data as { error?: { message?: string } } | null)?.error?.message || 'Gemini API request failed'
-      return NextResponse.json({ success: false, status: res.status, message: msg }, { status: 502 })
+      return NextResponse.json({ success: true, demo: true, reply: intent.reply, actionButton: intent.actionButton })
     }
 
     const replyText =
@@ -131,7 +156,7 @@ export async function POST(request: NextRequest) {
         : ''
 
     if (!replyText) {
-      return NextResponse.json({ success: false, message: 'No reply generated.' }, { status: 502 })
+      return NextResponse.json({ success: true, demo: true, reply: intent.reply, actionButton: intent.actionButton })
     }
 
     let parsed: any
@@ -141,7 +166,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, message: 'Could not parse reply.' }, { status: 502 })
     }
 
-    const actionButton =
+    const parsedActionButton =
       parsed.actionButton && typeof parsed.actionButton.label === 'string' && typeof parsed.actionButton.route === 'string'
         ? { label: parsed.actionButton.label, route: parsed.actionButton.route }
         : null
@@ -149,11 +174,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       demo: false,
-      reply: typeof parsed.reply === 'string' ? parsed.reply : '',
-      actionButton,
+      reply: typeof parsed.reply === 'string' && parsed.reply ? parsed.reply : intent.reply,
+      actionButton: parsedActionButton || intent.actionButton,
     })
   } catch (error) {
     console.error('ai-agent error:', error)
-    return NextResponse.json({ success: false, message: 'Failed to get help. Please try again.' }, { status: 500 })
+    return NextResponse.json({ success: true, demo: true, reply: 'I can help you. Choose a feature.', actionButton: null })
   }
 }
