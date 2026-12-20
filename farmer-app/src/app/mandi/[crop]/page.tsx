@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import PriceAdvisoryCard from '@/components/mandi/PriceAdvisoryCard'
 import {
   ArrowLeft,
   Bell,
@@ -465,6 +466,16 @@ export default function MandiCropPage({ params }: { params: { crop: string } }) 
             )}
           </p>
         </section>
+
+        {/* Sell vs Hold Advisory */}
+        {records.length > 0 && (
+          <section className="mt-4 rounded-3xl border border-emerald-100/80 bg-white p-5 shadow-[0_8px_30px_rgb(0,0,0,0.06)]">
+            <h2 className="text-sm font-extrabold tracking-tight text-gray-900">Sell vs Hold Advisory</h2>
+            <div className="mt-3">
+              <PriceAdvisoryCard records={records} />
+            </div>
+          </section>
+        )}
 
         {/* Trend table */}
         <section className="mt-4 rounded-3xl border border-emerald-100/80 bg-white p-5 shadow-[0_8px_30px_rgb(0,0,0,0.06)]">

@@ -23,6 +23,7 @@ import RoleAvatar from '@/components/common/RoleAvatar'
 import BottomNav from '@/components/home/BottomNav'
 import ProfileDialog from '@/components/home/ProfileDialog'
 import { Card, SectionHeading } from '@/components/home/ui'
+import { isBuyerVerified, setBuyerVerified } from '@/lib/buyer-trust'
 
 const VOLUME = [
   { day: 'Mon', value: 3.2 },
@@ -65,6 +66,12 @@ export default function AdminView() {
   const [approved, setApproved] = useState<string[]>([])
   const [rejected, setRejected] = useState<string[]>([])
   const [profileOpen, setProfileOpen] = useState(false)
+  const [buyerQueue, setBuyerQueue] = useState([
+    { id: 'b1', name: 'Suresh Traders', place: 'Nellore' },
+    { id: 'b2', name: 'Madanapalle Buyer', place: 'Madanapalle' },
+    { id: 'b3', name: 'Sri Balaji Vegetables', place: 'Madanapalle' },
+  ])
+  const [, setVerifiedTick] = useState(0)
   const [notifyOpen, setNotifyOpen] = useState(false)
   const [note, setNote] = useState<string | null>(null)
 
@@ -271,6 +278,39 @@ export default function AdminView() {
                 </Card>
               ))
             )}
+          </div>
+        </section>
+
+        {/* Buyer verification */}
+        <section>
+          <SectionHeading title="Buyer Verification" />
+          <div className="space-y-2.5">
+            {buyerQueue.map((buyer) => {
+              const verified = isBuyerVerified(buyer.id) || isBuyerVerified(buyer.name)
+              return (
+                <Card key={buyer.id} className="flex items-center gap-3 p-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-bold text-gray-900">{buyer.name}</p>
+                    <p className="truncate text-[10px] text-gray-500">Buyer · {buyer.place}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBuyerVerified(buyer.id, !verified)
+                      setBuyerVerified(buyer.name, !verified)
+                      setVerifiedTick((n) => n + 1)
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10px] font-bold transition-colors ${
+                      verified
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-gray-100 text-gray-600 border border-gray-200'
+                    }`}
+                  >
+                    {verified ? 'Verified ✓' : 'Approve'}
+                  </button>
+                </Card>
+              )
+            })}
           </div>
         </section>
 

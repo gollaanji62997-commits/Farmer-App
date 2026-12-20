@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,7 +13,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { Plus, Search, RefreshCw, MapPin, Loader2, Edit, Trash2, Upload, Sprout, X } from 'lucide-react'
+import { Plus, Search, RefreshCw, MapPin, Loader2, Edit, Trash2, Upload, Sprout, X, Mic, MicOff } from 'lucide-react'
 import { useI18nStore } from '@/stores/i18n-store'
 import { useAuthStore } from '@/stores/auth-store'
 import { fetchCrops, createCrop, updateCrop, deleteCrop, uploadCropImage } from '@/lib/crops'
@@ -41,6 +41,10 @@ export default function FarmerCropsPage() {
   const [form, setForm] = useState(emptyForm)
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [imagePreview, setImagePreview] = useState<string | null>(null)
+  const [voiceListening, setVoiceListening] = useState(false)
+  const [voiceParsing, setVoiceParsing] = useState(false)
+  const [voiceMessage, setVoiceMessage] = useState<string | null>(null)
+  const recognitionRef = useRef<any>(null)
   const [editingCrop, setEditingCrop] = useState<Crop | null>(null)
   const [editForm, setEditForm] = useState({ name: '', price: '', quantity: '', category: '' })
   const [editImageFile, setEditImageFile] = useState<File | null>(null)
@@ -85,8 +89,93 @@ export default function FarmerCropsPage() {
     setForm({ ...emptyForm, farmer_name: user?.name ?? '' })
     setImageFile(null)
     setImagePreview(null)
+    setVoiceListening(false)
+    setVoiceParsing(false)
+    setVoiceMessage(null)
     setDialogOpen(true)
   }
+
+  const voiceLocale = lang === 'hi' ? 'hi-IN' : lang === 'te' ? 'te-IN' : 'en-IN'
+
+  const parseVoiceListing = useCallback(async (transcript: string) => {
+    setVoiceParsing(true)
+    setVoiceMessage(null)
+    try {
+      const res = await fetch('/api/parse-crop-listing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: transcript, language: lang }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.success) {
+        setVoiceMessage(data?.message || (lang === 'te' ? 'పార్స్ విఫలమైంది' : 'Could not parse details'))
+        return
+      }
+      const parsed = data.data || {}
+      const quantity = Number(parsed.quantity) || 0
+      const unit = parsed.unit || 'kg'
+      let qtyKg = quantity
+      if (unit === 'quintal') qtyKg = quantity * 100
+      else if (unit === 'bags') qtyKg = quantity * 50
+      else if (unit === 'tons') qtyKg = quantity * 1000
+      setForm((prev) => ({
+        ...prev,
+        crop_name: parsed.cropName ? String(parsed.cropName) : prev.crop_name,
+        price_per_kg: parsed.expectedPricePerKg ? String(parsed.expectedPricePerKg) : prev.price_per_kg,
+        quantity_kg: qtyKg ? String(qtyKg) : prev.quantity_kg,
+      }))
+      const parts = []
+      if (parsed.cropName) parts.push(parsed.cropName)
+      if (quantity) parts.push(`${quantity} ${unit}`)
+      if (parsed.expectedPricePerKg) parts.push(`₹${parsed.expectedPricePerKg}/kg`)
+      if (parsed.harvestDate) parts.push(`harvest: ${parsed.harvestDate}`)
+      setVoiceMessage(
+        (lang === 'te' ? 'నింపబడింది: ' : 'Filled: ') + (parts.join(', ') || (lang === 'te' ? 'వివరాలు' : 'details')),
+      )
+    } catch (err) {
+      setVoiceMessage(err instanceof Error ? err.message : (lang === 'te' ? 'పార్స్ విఫలమైంది' : 'Could not parse details'))
+    } finally {
+      setVoiceParsing(false)
+    }
+  }, [lang])
+
+  const startVoiceListing = useCallback(() => {
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    if (!SR) {
+      setVoiceMessage(lang === 'te' ? 'వాయిస్ మద్దతు లేదు' : 'Voice input not supported')
+      return
+    }
+    try {
+      const recognition = new SR()
+      recognition.lang = voiceLocale
+      recognition.interimResults = false
+      recognition.maxAlternatives = 1
+      recognition.onresult = (event: any) => {
+        const transcript = event?.results?.[0]?.[0]?.transcript || ''
+        if (transcript) parseVoiceListing(transcript)
+      }
+      recognition.onerror = () => {
+        setVoiceListening(false)
+        setVoiceMessage(lang === 'te' ? 'వాయిస్ విఫలమైంది' : 'Voice input failed')
+      }
+      recognition.onend = () => setVoiceListening(false)
+      recognitionRef.current = recognition
+      recognition.start()
+      setVoiceListening(true)
+    } catch {
+      setVoiceListening(false)
+      setVoiceMessage(lang === 'te' ? 'వాయిస్ ప్రారంభించలేకపోయింది' : 'Could not start voice input')
+    }
+  }, [voiceLocale, lang, parseVoiceListing])
+
+  const stopVoiceListing = useCallback(() => {
+    try {
+      recognitionRef.current?.stop()
+    } catch {
+      // no-op
+    }
+    setVoiceListening(false)
+  }, [])
 
   const selectImage = (file: File | null, mode: 'add' | 'edit') => {
     if (!file) {
@@ -309,6 +398,32 @@ export default function FarmerCropsPage() {
                 </DialogTitle>
               </DialogHeader>
               <div className="space-y-4">
+                <div className="space-y-2">
+                  <Button
+                    type="button"
+                    onClick={voiceListening ? stopVoiceListing : startVoiceListing}
+                    className="w-full bg-gradient-to-r from-rose-500 to-orange-500 text-white hover:from-rose-600 hover:to-orange-600"
+                    disabled={voiceParsing}
+                  >
+                    {voiceListening ? <MicOff className="h-4 w-4 mr-2" /> : <Mic className="h-4 w-4 mr-2" />}
+                    {voiceListening
+                      ? lang === 'te'
+                        ? 'వినడం ఆపండి'
+                        : 'Stop listening'
+                      : lang === 'te'
+                      ? 'మాట్లాడి పంట వివరాలు చెప్పండి'
+                      : 'Speak Crop Details'}
+                  </Button>
+                  {voiceParsing && (
+                    <p className="text-xs text-gray-500 flex items-center gap-2">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      {lang === 'te' ? 'వివరాలు పార్స్ చేస్తున్నాం...' : 'Parsing details...'}
+                    </p>
+                  )}
+                  {voiceMessage && (
+                    <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-xs text-emerald-700">{voiceMessage}</p>
+                  )}
+                </div>
                 <div className="space-y-2">
                   <Label>{lang === 'te' ? 'రైతు పేరు' : 'Farmer name'}</Label>
                   <Input

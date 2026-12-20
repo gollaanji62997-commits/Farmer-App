@@ -30,6 +30,7 @@ import {
 } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils'
 import { buildTelUrl, buildWhatsAppUrl } from '@/lib/contact'
+import { rateBuyer, getBuyerRating } from '@/lib/buyer-trust'
 import { Order, OrderStatus } from '@/types'
 import { notify } from '@/lib/notify'
 import { supabase } from '@/lib/supabase'
@@ -59,6 +60,8 @@ export default function FarmerOrdersPage() {
   const lang = useI18nStore((s) => s.lang)
   const { user } = useAuthStore()
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
+  const [ratingOrderId, setRatingOrderId] = useState<string | null>(null)
+  const [ratingValue, setRatingValue] = useState(5)
   const [mapOrderId, setMapOrderId] = useState<string | null>(null)
   const [remoteOrders, setRemoteOrders] = useState<RemoteOrder[]>([])
   const [remoteLoading, setRemoteLoading] = useState(true)
@@ -106,6 +109,10 @@ export default function FarmerOrdersPage() {
   const selectedOrder = useMemo(
     () => myOrders.find((o: any) => o?.id === selectedOrderId) ?? null,
     [myOrders, selectedOrderId],
+  )
+  const ratingOrder = useMemo(
+    () => myOrders.find((o: any) => o?.id === ratingOrderId) ?? null,
+    [myOrders, ratingOrderId],
   )
 
   const mapOrder = useMemo(
@@ -614,6 +621,18 @@ export default function FarmerOrdersPage() {
                   </div>
 
                   <div className="flex justify-end gap-2">
+                    {selectedOrder.status === 'DELIVERED' && (
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          const key = selectedOrder.buyer?.name || selectedOrder.buyerId || ''
+                          setRatingValue(getBuyerRating(key) ?? 5)
+                          setRatingOrderId(selectedOrder.id)
+                        }}
+                      >
+                        {lang === 'te' ? 'కొనుగోలుదారును రేట్ చేయండి' : 'Rate Buyer'}
+                      </Button>
+                    )}
                     <Button variant="outline" onClick={() => setSelectedOrderId(null)}>
                       {t('close')}
                     </Button>
@@ -644,6 +663,48 @@ export default function FarmerOrdersPage() {
               </>
             )
           })()}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!ratingOrder} onOpenChange={(open) => !open && setRatingOrderId(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{lang === 'te' ? 'కొనుగోలుదారును రేట్ చేయండి' : 'Rate Buyer'}</DialogTitle>
+            <DialogDescription>
+              {ratingOrder?.buyer?.name || 'Buyer'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="flex justify-center gap-2">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  onClick={() => setRatingValue(star)}
+                  className={`text-2xl ${star <= ratingValue ? 'text-amber-500' : 'text-gray-300'}`}
+                  aria-label={`${star} star`}
+                >
+                  ★
+                </button>
+              ))}
+            </div>
+            <Button
+              className="w-full"
+              onClick={() => {
+                if (!ratingOrder) return
+                const key = ratingOrder.buyer?.name || ratingOrder.buyerId || ''
+                rateBuyer(key, ratingValue)
+                notify(
+                  lang === 'te' ? 'రేటింగ్ సేవ్ అయ్యింది' : 'Rating saved',
+                  lang === 'te' ? `${ratingOrder.buyer?.name || 'Buyer'}కు ${ratingValue} స్టార్లు.` : `${ratingValue} stars for ${ratingOrder.buyer?.name || 'Buyer'}.`,
+                  'success',
+                )
+                setRatingOrderId(null)
+              }}
+            >
+              {lang === 'te' ? 'సేవ్ చేయండి' : 'Save Rating'}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 

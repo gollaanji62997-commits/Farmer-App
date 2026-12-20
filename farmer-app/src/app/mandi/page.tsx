@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import PriceAdvisoryCard from '@/components/mandi/PriceAdvisoryCard'
 
 type MandiRecord = {
   commodity: string
@@ -406,6 +407,15 @@ export default function MandiMarketsPage() {
             </p>
           )}
         </section>
+
+        {records.length > 0 && (
+          <section className="mt-4 rounded-3xl border border-emerald-100/80 bg-white p-5 shadow-sm">
+            <h2 className="text-sm font-extrabold text-gray-900">Sell vs Hold Advisory</h2>
+            <div className="mt-3">
+              <PriceAdvisoryCard records={records} />
+            </div>
+          </section>
+        )}
       </div>
     </div>
   )

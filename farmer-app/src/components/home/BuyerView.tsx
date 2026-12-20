@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import {
   Sprout,
   Search,
@@ -19,10 +19,20 @@ import {
   Star,
 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
 import RoleAvatar from '@/components/common/RoleAvatar'
 import BottomNav from '@/components/home/BottomNav'
 import ProfileDialog from '@/components/home/ProfileDialog'
 import { Card, SectionHeading, ActionCard } from '@/components/home/ui'
+import { useAuthStore } from '@/stores/auth-store'
+import { isBuyerVerified, getBuyerRating, hasTimelyPayment } from '@/lib/buyer-trust'
+import { loadPoolLots, totalPooled } from '@/lib/group-lots'
+import {
+  PaymentMode,
+  PAYMENT_MODE_OPTIONS,
+  paymentModeLabel,
+  saveBidRecord,
+} from '@/lib/payment-modes'
 
 type Lot = {
   id: string
@@ -34,6 +44,8 @@ type Lot = {
   grade: string
   rating: number
   emoji: string
+  isPool?: boolean
+  farmers?: number
 }
 
 const LOTS: Lot[] = [
@@ -79,24 +91,88 @@ const NOTIFICATIONS = [
 ]
 
 export default function BuyerView() {
+  const user = useAuthStore((s) => s.user)
   const [query, setQuery] = useState('')
+  const [pooledLots, setPooledLots] = useState<ReturnType<typeof loadPoolLots>>([])
+  useEffect(() => {
+    setPooledLots(loadPoolLots())
+  }, [])
   const [profileOpen, setProfileOpen] = useState(false)
   const [notifyOpen, setNotifyOpen] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  const [bidModalOpen, setBidModalOpen] = useState(false)
+  const [selectedLot, setSelectedLot] = useState<Lot | null>(null)
+  const [bidType, setBidType] = useState<'bid' | 'buy'>('bid')
+  const [paymentMode, setPaymentMode] = useState<PaymentMode>('cash_farm_gate')
+  const [savingBid, setSavingBid] = useState(false)
+
+  const allLots = useMemo(() => {
+    const mappedPools: Lot[] = pooledLots.map((lot) => ({
+      id: lot.id,
+      title: `${lot.crop} Village Pool Lot`,
+      village: lot.village,
+      qty: `${totalPooled(lot)} / ${lot.targetQuantity} ${lot.unit}`,
+      price: 'Pooled',
+      farmer: `${lot.contributions.length} farmers`,
+      grade: 'Village Pool Lot',
+      rating: 0,
+      emoji: '🧺',
+      isPool: true,
+      farmers: lot.contributions.length,
+    }))
+    return [...mappedPools, ...LOTS]
+  }, [pooledLots])
 
   const lots = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (!q) return LOTS
-    return LOTS.filter(
+    if (!q) return allLots
+    return allLots.filter(
       (lot) =>
         lot.title.toLowerCase().includes(q) ||
         lot.village.toLowerCase().includes(q) ||
         lot.farmer.toLowerCase().includes(q),
     )
-  }, [query])
+  }, [allLots, query])
 
   const scrollToLots = () => {
     document.getElementById('lots')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  const openBidModal = (lot: Lot, type: 'bid' | 'buy') => {
+    setSelectedLot(lot)
+    setBidType(type)
+    setPaymentMode('cash_farm_gate')
+    setBidModalOpen(true)
+  }
+
+  const confirmBid = async () => {
+    if (!selectedLot) return
+    setSavingBid(true)
+    const record = {
+      id: `bid-${Date.now()}`,
+      lotId: selectedLot.id,
+      lotTitle: selectedLot.title,
+      type: bidType,
+      paymentMode,
+      createdAt: new Date().toISOString(),
+    }
+    try {
+      const { supabase } = await import('@/lib/supabase')
+      await supabase.from('bids').insert({
+        lot_id: selectedLot.id,
+        type: bidType,
+        payment_mode: paymentMode,
+        created_at: record.createdAt,
+      })
+    } catch {
+      // fallback to localStorage only
+    }
+    saveBidRecord(record)
+    setNote(
+      `${bidType === 'bid' ? 'Bid' : 'Order'} placed for ${selectedLot.title} with ${paymentModeLabel(paymentMode, 'en')}.`,
+    )
+    setBidModalOpen(false)
+    setSavingBid(false)
   }
 
   return (
@@ -141,10 +217,25 @@ export default function BuyerView() {
               Ramesh Kumar · Wholesale Trader, Madanapalle
             </p>
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-700">
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-700">
             <ShoppingCart className="h-3 w-3" />
             Buyer
           </span>
+          {(user?.id ? isBuyerVerified(user.id) : isBuyerVerified(user?.name || '')) && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">
+              ✓ Verified Buyer
+            </span>
+          )}
+          {(() => {
+            const key = user?.id || user?.name || ''
+            const rating = getBuyerRating(key)
+            if (rating === null) return null
+            return (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-700">
+                {rating.toFixed(1)} ★{hasTimelyPayment(key) ? ' · Timely Payment' : ''}
+              </span>
+            )
+          })()}
         </div>
 
         {/* Search */}
@@ -215,6 +306,11 @@ export default function BuyerView() {
                           <BadgeCheck className="h-3 w-3" />
                           {lot.grade}
                         </span>
+                        {lot.isPool && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700">
+                            Village Pool Lot · {lot.farmers} farmers · {lot.qty}
+                          </span>
+                        )}
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
                           <Star className="h-2.5 w-2.5 fill-amber-500 text-amber-500" />
                           {lot.rating}
@@ -227,7 +323,7 @@ export default function BuyerView() {
                   <div className="mt-3 grid grid-cols-3 gap-2">
                     <button
                       type="button"
-                      onClick={() => setNote(`Bid panel opened for ${lot.title} (${lot.price}). Demo only.`)}
+                      onClick={() => openBidModal(lot, 'bid')}
                       className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#15803D] px-2 py-2.5 text-[11px] font-bold text-white transition-colors hover:bg-[#166534]"
                     >
                       <Gavel className="h-3.5 w-3.5" />
@@ -235,7 +331,7 @@ export default function BuyerView() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setNote(`Order placed for ${lot.qty} of ${lot.title}. Demo only.`)}
+                      onClick={() => openBidModal(lot, 'buy')}
                       className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2 py-2.5 text-[11px] font-bold text-[#15803D] transition-colors hover:bg-emerald-100"
                     >
                       <ShoppingCart className="h-3.5 w-3.5" />
@@ -295,6 +391,40 @@ export default function BuyerView() {
           FreshFarm AI · Harvest lot data is a sample for this demo
         </p>
       </main>
+
+      <Dialog open={bidModalOpen} onOpenChange={setBidModalOpen}>
+        <DialogContent className="max-w-md rounded-2xl border-gray-100 bg-white">
+          <DialogHeader>
+            <DialogTitle>{bidType === 'bid' ? 'Place Bid' : 'Buy Now'}{selectedLot ? ` · ${selectedLot.title}` : ''}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-xs text-gray-500">Select how you will pay the farmer.</p>
+            <div className="space-y-2">
+              {PAYMENT_MODE_OPTIONS.map((opt) => (
+                <label
+                  key={opt.value}
+                  className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition-colors ${
+                    paymentMode === opt.value ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 bg-white hover:bg-gray-50'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="paymentMode"
+                    value={opt.value}
+                    checked={paymentMode === opt.value}
+                    onChange={() => setPaymentMode(opt.value)}
+                    className="h-4 w-4"
+                  />
+                  <span className="text-sm font-medium text-gray-800">{opt.labelEn}</span>
+                </label>
+              ))}
+            </div>
+            <Button type="button" className="w-full" onClick={confirmBid} disabled={savingBid}>
+              {savingBid ? 'Saving...' : bidType === 'bid' ? 'Confirm Bid' : 'Confirm Purchase'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <BottomNav
         tabs={[

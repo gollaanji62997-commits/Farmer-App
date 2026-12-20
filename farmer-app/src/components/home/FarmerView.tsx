@@ -30,6 +30,9 @@ import ProfileDialog from '@/components/home/ProfileDialog'
 import { Card, SectionHeading, ActionCard } from '@/components/home/ui'
 import { loadLangFromStorage, useI18nStore } from '@/stores/i18n-store'
 import { useActiveProfileDetails } from '@/stores/useProfileStore'
+import { loadBidRecords, paymentModeLabel, type PaymentMode } from '@/lib/payment-modes'
+import { isBuyerVerified, getBuyerRating, hasTimelyPayment } from '@/lib/buyer-trust'
+import { loadPoolLots, createPoolLot, joinPoolLot, totalPooled, type PoolLot } from '@/lib/group-lots'
 
 const WEATHER_URL =
   'https://api.open-meteo.com/v1/forecast?latitude=13.5503&longitude=78.5029&current=temperature_2m,weather_code&timezone=auto'
@@ -45,6 +48,7 @@ type Offer = {
   price: string
   qty: string
   rating: number
+  paymentMode?: PaymentMode
 }
 
 const OFFERS: Offer[] = [
@@ -97,6 +101,24 @@ export default function FarmerView() {
   const [schemesOpen, setSchemesOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [accepted, setAccepted] = useState<string[]>([])
+  const [poolLots, setPoolLots] = useState<PoolLot[]>([])
+  const [poolForm, setPoolForm] = useState({ crop: '', village: '', targetQuantity: '', unit: 'bags', closingDate: '' })
+  const [joinInputs, setJoinInputs] = useState<Record<string, string>>({})
+  const [offers, setOffers] = useState<Offer[]>(() => {
+    const base = OFFERS.map((o) => ({ ...o, paymentMode: o.paymentMode ?? 'cash_farm_gate' }))
+    const bids = loadBidRecords().map((b) => ({
+      id: b.id,
+      buyer: 'Buyer',
+      place: 'Marketplace',
+      distance: '',
+      crop: b.lotTitle,
+      price: '',
+      qty: '',
+      rating: 0,
+      paymentMode: b.paymentMode,
+    }))
+    return [...bids, ...base]
+  })
   const [dealNote, setDealNote] = useState<string | null>(null)
   const [temperature, setTemperature] = useState('26°C')
   const [condition, setCondition] = useState('Clear')
@@ -104,6 +126,7 @@ export default function FarmerView() {
 
   useEffect(() => {
     setLocalLang(loadLangFromStorage() ?? 'en')
+    setPoolLots(loadPoolLots())
   }, [])
 
   const changeLang = (next: string) => {
@@ -307,30 +330,47 @@ export default function FarmerView() {
                 </span>
                 <div className="min-w-0">
                   <p className="flex items-center gap-1 truncate text-sm font-bold text-gray-900">
-                    {OFFERS[0].buyer}
+                    {offers[0]?.buyer}
                     <BadgeCheck className="h-4 w-4 shrink-0 text-[#15803D]" />
                   </p>
                   <p className="mt-0.5 truncate text-xs text-gray-500">
-                    {OFFERS[0].place} · {OFFERS[0].distance}
+                    {offers[0]?.place} · {offers[0]?.distance}
                   </p>
                   <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700">
                     <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
-                    {OFFERS[0].rating}
+                    {offers[0]?.rating}
                   </span>
+                  <span className="mt-1.5 inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                    {paymentModeLabel(offers[0]?.paymentMode ?? 'cash_farm_gate', lang)}
+                  </span>
+                  {isBuyerVerified(offers[0]?.buyer || '') && (
+                    <span className="mt-1.5 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                      ✓ Verified Buyer
+                    </span>
+                  )}
+                  {(() => {
+                    const rating = getBuyerRating(offers[0]?.buyer || '')
+                    if (rating === null) return null
+                    return (
+                      <span className="mt-1.5 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700">
+                        {rating.toFixed(1)} ★{hasTimelyPayment(offers[0]?.buyer || '') ? ' · Timely Payment' : ''}
+                      </span>
+                    )
+                  })()}
                 </div>
               </div>
               <div className="shrink-0 text-right">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
-                  {OFFERS[0].crop}
+                                      {offers[0]?.crop}
                 </p>
-                <p className="text-2xl font-extrabold tracking-tight text-[#15803D]">{OFFERS[0].price}</p>
-                <p className="text-[11px] text-gray-500">{OFFERS[0].qty}</p>
+                <p className="text-2xl font-extrabold tracking-tight text-[#15803D]">{offers[0]?.price}</p>
+                <p className="text-[11px] text-gray-500">{offers[0]?.qty}</p>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={() => acceptOffer(OFFERS[0])}
+              onClick={() => offers[0] && acceptOffer(offers[0])}
               className={`mt-4 flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors ${
                 accepted.includes(OFFERS[0].id)
                   ? 'border border-emerald-200 bg-emerald-50 text-[#15803D]'
@@ -351,7 +391,7 @@ export default function FarmerView() {
           </Card>
 
           <div className="-mx-4 mt-3 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {OFFERS.slice(1).map((offer) => (
+            {offers.slice(1).map((offer) => (
               <article
                 key={offer.id}
                 className="w-[210px] shrink-0 rounded-2xl border border-emerald-100 bg-white p-4 shadow-[0_8px_30px_rgb(0,0,0,0.06)]"
@@ -363,6 +403,23 @@ export default function FarmerView() {
                 <p className="mt-0.5 truncate text-[10px] text-gray-500">
                   {offer.place} · {offer.distance}
                 </p>
+                <span className="mt-1 inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                  {paymentModeLabel(offer.paymentMode ?? 'cash_farm_gate', lang)}
+                </span>
+                {isBuyerVerified(offer.buyer) && (
+                  <span className="mt-1 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                    ✓ Verified Buyer
+                  </span>
+                )}
+                {(() => {
+                  const rating = getBuyerRating(offer.buyer)
+                  if (rating === null) return null
+                  return (
+                    <span className="mt-1 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700">
+                      {rating.toFixed(1)} ★{hasTimelyPayment(offer.buyer) ? ' · Timely Payment' : ''}
+                    </span>
+                  )
+                })()}
                 <div className="mt-2 flex items-end justify-between">
                   <div>
                     <p className="text-[9px] uppercase tracking-wider text-gray-400">{offer.crop}</p>
@@ -385,6 +442,115 @@ export default function FarmerView() {
           </div>
 
           {dealNote && <p className="mt-2 text-[11px] font-medium text-[#15803D]">{dealNote}</p>}
+        </section>
+
+        {/* Pool / Group Lot */}
+        <section>
+          <SectionHeading title="Pool / Group Lot" />
+          <Card className="p-4 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={poolForm.crop}
+                onChange={(e) => setPoolForm({ ...poolForm, crop: e.target.value })}
+                placeholder="Crop"
+                className="rounded-xl border border-gray-200 px-3 py-2 text-sm"
+              />
+              <input
+                type="text"
+                value={poolForm.village}
+                onChange={(e) => setPoolForm({ ...poolForm, village: e.target.value })}
+                placeholder="Village"
+                className="rounded-xl border border-gray-200 px-3 py-2 text-sm"
+              />
+              <input
+                type="number"
+                value={poolForm.targetQuantity}
+                onChange={(e) => setPoolForm({ ...poolForm, targetQuantity: e.target.value })}
+                placeholder="Target quantity"
+                className="rounded-xl border border-gray-200 px-3 py-2 text-sm"
+              />
+              <select
+                value={poolForm.unit}
+                onChange={(e) => setPoolForm({ ...poolForm, unit: e.target.value })}
+                className="rounded-xl border border-gray-200 px-3 py-2 text-sm"
+              >
+                <option value="bags">bags</option>
+                <option value="quintal">quintal</option>
+                <option value="kg">kg</option>
+              </select>
+              <input
+                type="date"
+                value={poolForm.closingDate}
+                onChange={(e) => setPoolForm({ ...poolForm, closingDate: e.target.value })}
+                className="rounded-xl border border-gray-200 px-3 py-2 text-sm sm:col-span-2"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (!poolForm.crop.trim() || !poolForm.village.trim() || !poolForm.targetQuantity) return
+                createPoolLot({
+                  crop: poolForm.crop.trim(),
+                  village: poolForm.village.trim(),
+                  targetQuantity: Number(poolForm.targetQuantity),
+                  unit: poolForm.unit,
+                  closingDate: poolForm.closingDate,
+                })
+                setPoolLots(loadPoolLots())
+                setPoolForm({ crop: '', village: '', targetQuantity: '', unit: 'bags', closingDate: '' })
+              }}
+              className="w-full rounded-xl bg-[#15803D] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#166534]"
+            >
+              Create Village Pool Lot
+            </button>
+          </Card>
+
+          <div className="mt-3 space-y-2.5">
+            {poolLots.map((lot) => {
+              const pooled = totalPooled(lot)
+              const pct = lot.targetQuantity > 0 ? Math.min(100, (pooled / lot.targetQuantity) * 100) : 0
+              return (
+                <Card key={lot.id} className="p-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-bold text-gray-900">{lot.crop} · {lot.village}</p>
+                      <p className="text-[11px] text-gray-500">{pooled} / {lot.targetQuantity} {lot.unit} pooled from {lot.contributions.length} farmers</p>
+                    </div>
+                    <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700">Village Pool Lot</span>
+                  </div>
+                  <div className="mt-2 h-2 w-full rounded-full bg-gray-100">
+                    <div className="h-2 rounded-full bg-[#15803D]" style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      type="number"
+                      value={joinInputs[lot.id] || ''}
+                      onChange={(e) => setJoinInputs({ ...joinInputs, [lot.id]: e.target.value })}
+                      placeholder={`Qty (${lot.unit})`}
+                      className="flex-1 rounded-lg border border-gray-200 px-3 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const qty = Number(joinInputs[lot.id] || 0)
+                        if (!qty) return
+                        joinPoolLot(lot.id, 'Farmer', qty)
+                        setPoolLots(loadPoolLots())
+                        setJoinInputs({ ...joinInputs, [lot.id]: '' })
+                      }}
+                      className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
+                    >
+                      Join Pool
+                    </button>
+                  </div>
+                </Card>
+              )
+            })}
+            {poolLots.length === 0 && (
+              <p className="text-center text-xs text-gray-500">No pool lots yet.</p>
+            )}
+          </div>
         </section>
 
         <p className="px-1 text-center text-[10px] text-gray-400">
