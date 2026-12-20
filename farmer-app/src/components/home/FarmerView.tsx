@@ -92,7 +92,12 @@ export default function FarmerView() {
   // speak-to-sell state
   const [voiceText, setVoiceText] = useState('')
   const [listening, setListening] = useState(false)
-  const [parsed, setParsed] = useState<{ crop: string; qty: string; price: string; location: string } | null>(null)
+  const [parsed, setParsed] = useState<{ crop: string; qty: string; price: string; location: string }>({
+    crop: '',
+    qty: '',
+    price: '',
+    location: user?.address || profile.place || '',
+  })
   const [saving, setSaving] = useState(false)
   const [savedMsg, setSavedMsg] = useState<string | null>(null)
   const recognitionRef = useRef<any>(null)
@@ -122,7 +127,7 @@ export default function FarmerView() {
   const [auctionLots, setAuctionLots] = useState<any[]>([])
   const [auctionBids, setAuctionBids] = useState<any[]>([])
   const [creatingLot, setCreatingLot] = useState(false)
-  const [lotForm, setLotForm] = useState({ crop: 'Tomato', qty: '100', price: '25', location: 'Madanapalle' })
+  const [lotForm, setLotForm] = useState({ crop: '', qty: '', price: '', location: '' })
   const [soilValues, setSoilValues] = useState({ n: '42', p: '28', k: '180', ph: '6.8', moisture: '68' })
 
   useEffect(() => {
@@ -293,19 +298,29 @@ export default function FarmerView() {
   }
 
   // Voice parsing
+  const CROP_NAMES = [
+    'tomato', 'onion', 'chilli', 'chili', 'potato', 'rice', 'paddy', 'wheat', 'cotton',
+    'groundnut', 'maize', 'corn', 'turmeric', 'ginger', 'garlic', 'brinjal', 'eggplant',
+    'okra', 'ladyfinger', 'mango', 'banana', 'grapes', 'papaya', 'sugarcane', 'soybean',
+  ]
+  const MANDI_NAMES = [
+    'madanapalle', 'kurnool', 'anantapur', 'kadapa', 'chittoor', 'vijayawada', 'guntur',
+    'nellore', 'tirupati', 'ongole', 'kakinada', 'visakhapatnam', 'srikakulam',
+  ]
   const parseVoice = (text: string) => {
     const lower = text.toLowerCase()
-    const qtyMatch = text.match(/(\d+(?:\.\d+)?)\s*(kg|kgs|kilogram|quintal|q)/i)
-    const priceMatch = text.match(/(\d+(?:\.\d+)?)\s*(rupee|rupees|rs|₹)/i)
-    const crops = ['tomato', 'onion', 'chilli', 'potato', 'rice', 'wheat', 'ginger', 'garlic']
-    const crop = crops.find((c) => lower.includes(c)) || ''
-    const locMatch = text.match(/(madanapalle|kurnool|anantapur|kadapa|chittoor|vijayawada)/i)
-    setParsed({
-      crop: crop ? crop.charAt(0).toUpperCase() + crop.slice(1) : '',
-      qty: qtyMatch ? `${qtyMatch[1]} ${qtyMatch[2]}` : '',
+    const qtyMatch = text.match(/(\d+(?:\.\d+)?)\s*(kg|kgs|kilogram|kilograms|quintal|quintals|q)\b/i)
+    const priceMatch =
+      text.match(/(?:rs|₹|rupees?|rupee)\s*(\d+(?:\.\d+)?)/i) ||
+      text.match(/(\d+(?:\.\d+)?)\s*(?:rs|₹|rupees?|rupee|per\s*kg)\b/i)
+    const cropMatch = CROP_NAMES.find((c) => new RegExp(`\\b${c}\\b`, 'i').test(lower))
+    const locMatch = MANDI_NAMES.find((m) => new RegExp(`\\b${m}\\b`, 'i').test(lower))
+    setParsed((prev) => ({
+      crop: cropMatch ? cropMatch.charAt(0).toUpperCase() + cropMatch.slice(1) : '',
+      qty: qtyMatch ? qtyMatch[1] : '',
       price: priceMatch ? priceMatch[1] : '',
-      location: locMatch ? locMatch[1] : 'Madanapalle',
-    })
+      location: locMatch ? locMatch.charAt(0).toUpperCase() + locMatch.slice(1) : (prev.location || ''),
+    }))
   }
 
   const startListening = () => {
@@ -1157,35 +1172,80 @@ export default function FarmerView() {
             <DialogTitle style={{ fontFamily: TELUGU_FONT }}>{t('మాట్లాడి అమ్మండి', 'Speak to Sell')}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
-            <button
-              type="button"
-              onClick={startListening}
-              className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-white ${
-                listening ? 'bg-red-500' : 'bg-[#1E6F3D]'
-              }`}
-            >
-              <Mic className="h-5 w-5" />
-              {listening ? t('వింటోంది...', 'Listening...') : t('మాట్లాడండి', 'Speak now')}
-            </button>
-            <textarea
-              className="w-full rounded-xl border border-[#e2ece6] px-3 py-2 text-sm"
-              rows={3}
-              value={voiceText}
-              onChange={(e) => { setVoiceText(e.target.value); parseVoice(e.target.value) }}
-              placeholder={t('ఉదా: 500 kg మదనపల్లె టమోటా 25 రూపాయలు', 'e.g. 500 kg Madanapalle tomato 25 rupees')}
-            />
-            {parsed && (
-              <div className="grid grid-cols-2 gap-2">
-                <input className="rounded-xl border border-[#e2ece6] px-3 py-2 text-sm" placeholder="Crop" value={parsed.crop} onChange={(e) => setParsed({ ...parsed, crop: e.target.value })} />
-                <input className="rounded-xl border border-[#e2ece6] px-3 py-2 text-sm" placeholder="Qty" value={parsed.qty} onChange={(e) => setParsed({ ...parsed, qty: e.target.value })} />
-                <input className="rounded-xl border border-[#e2ece6] px-3 py-2 text-sm" placeholder="Price" value={parsed.price} onChange={(e) => setParsed({ ...parsed, price: e.target.value })} />
-                <input className="rounded-xl border border-[#e2ece6] px-3 py-2 text-sm" placeholder="Location" value={parsed.location} onChange={(e) => setParsed({ ...parsed, location: e.target.value })} />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={startListening}
+                className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-white ${
+                  listening ? 'bg-red-500' : 'bg-[#1E6F3D]'
+                }`}
+              >
+                <Mic className="h-5 w-5" />
+                {listening ? t('వింటోంది...', 'Listening...') : t('మాట్లాడండి', 'Speak now')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setVoiceText('')
+                  setParsed({ crop: '', qty: '', price: '', location: user?.address || profile.place || '' })
+                }}
+                className="rounded-xl border border-[#e2ece6] bg-white px-4 py-3 text-sm font-bold text-gray-700"
+              >
+                Clear / మళ్ళీ చెప్పండి
+              </button>
+            </div>
+            <div>
+              <p className="mb-1 text-xs font-semibold text-gray-600">{t('మాట్లాడిన వాక్యం', 'Transcript preview')}</p>
+              <textarea
+                className="w-full rounded-xl border border-[#e2ece6] px-3 py-2 text-sm"
+                rows={3}
+                value={voiceText}
+                onChange={(e) => { setVoiceText(e.target.value); parseVoice(e.target.value) }}
+                placeholder={t('ఉదా: 500 kg మదనపల్లె టమోటా 25 రూపాయలు', 'e.g. 500 kg Madanapalle tomato 25 rupees')}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-gray-600">Crop / పంట పేరు</label>
+                <input className="w-full rounded-xl border border-[#e2ece6] px-3 py-2 text-sm" placeholder="Enter crop name / పంట పేరు" value={parsed.crop} onChange={(e) => setParsed({ ...parsed, crop: e.target.value })} />
               </div>
-            )}
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-gray-600">Quantity (kg) / పరిమాణం (కేజీలు)</label>
+                <input className="w-full rounded-xl border border-[#e2ece6] px-3 py-2 text-sm" placeholder="e.g. 100" value={parsed.qty} onChange={(e) => setParsed({ ...parsed, qty: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-gray-600">Price per kg (₹) / ధర (కేజీకి ₹)</label>
+                <input className="w-full rounded-xl border border-[#e2ece6] px-3 py-2 text-sm" placeholder="e.g. 25" value={parsed.price} onChange={(e) => setParsed({ ...parsed, price: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-gray-600">Location / ప్రాంతం</label>
+                <div className="flex gap-1">
+                  <input className="w-full rounded-xl border border-[#e2ece6] px-3 py-2 text-sm" placeholder="Enter village / mandi" value={parsed.location} onChange={(e) => setParsed({ ...parsed, location: e.target.value })} />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof navigator !== 'undefined' && navigator.geolocation) {
+                        navigator.geolocation.getCurrentPosition(
+                          (pos) => {
+                            const { latitude, longitude } = pos.coords
+                            setParsed((prev) => ({ ...prev, location: `${latitude.toFixed(4)}, ${longitude.toFixed(4)}` }))
+                          },
+                          () => {},
+                        )
+                      }
+                    }}
+                    className="rounded-xl border border-[#e2ece6] bg-white px-2 text-xs font-bold text-gray-700"
+                    title="Use GPS"
+                  >
+                    GPS
+                  </button>
+                </div>
+              </div>
+            </div>
             <button
               type="button"
-              disabled={saving || !parsed?.crop}
-              onClick={() => parsed && saveHarvestLot(parsed.crop, parsed.qty, parsed.price, parsed.location)}
+              disabled={saving || !parsed.crop}
+              onClick={() => saveHarvestLot(parsed.crop, parsed.qty, parsed.price, parsed.location)}
               className="w-full rounded-xl bg-[#14532D] px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
             >
               {saving ? t('సేవ్ అవుతోంది...', 'Saving...') : t('ప్రచురించండి', 'Publish listing')}
