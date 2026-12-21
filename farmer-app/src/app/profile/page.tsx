@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useAuthStore } from '@/stores/auth-store'
@@ -53,6 +53,23 @@ export default function ProfileMenuPage() {
     .join('')
     .slice(0, 2)
     .toUpperCase()
+
+  const [listingsCount, setListingsCount] = useState(0)
+  const [followedCount, setFollowedCount] = useState(0)
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('freshfarm-listings')
+      if (raw) setListingsCount(JSON.parse(raw).length)
+    } catch {
+      // Ignore.
+    }
+    try {
+      const keys = Object.keys(localStorage).filter((k) => k.startsWith('freshfarm-follow-'))
+      setFollowedCount(keys.filter((k) => localStorage.getItem(k) === '1').length)
+    } catch {
+      // Ignore.
+    }
+  }, [])
 
   const Section = ({ title, items }: { title: string; items: { label: string; icon: any; href?: string; onClick?: () => void }[] }) => (
     <section className="rounded-3xl border border-emerald-100/80 bg-white p-3 shadow-sm">
@@ -109,6 +126,18 @@ export default function ProfileMenuPage() {
       </header>
 
       <main className="mx-auto w-full max-w-md space-y-4 px-4 pt-4">
+        <section className="rounded-3xl border border-emerald-100/80 bg-white p-5 shadow-sm">
+          <h2 className="text-sm font-extrabold text-gray-900">Farmer Profile / రైతు ప్రొఫైల్</h2>
+          <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+            <div><p className="text-[10px] font-bold text-gray-500">Name</p><p className="font-semibold text-gray-900">{user.name}</p></div>
+            <div><p className="text-[10px] font-bold text-gray-500">Phone</p><p className="font-semibold text-gray-900">{user.phone || 'Not set'}</p></div>
+            <div><p className="text-[10px] font-bold text-gray-500">Village</p><p className="font-semibold text-gray-900">{user.address || 'Madanapalle'}</p></div>
+            <div><p className="text-[10px] font-bold text-gray-500">Email</p><p className="font-semibold text-gray-900 truncate">{user.email}</p></div>
+            <div><p className="text-[10px] font-bold text-gray-500">Crop History</p><p className="font-semibold text-gray-900">Tomato, Onion, Chilli</p></div>
+            <div><p className="text-[10px] font-bold text-gray-500">Followed Markets</p><p className="font-semibold text-gray-900">{followedCount}</p></div>
+            <div><p className="text-[10px] font-bold text-gray-500">Listings Count</p><p className="font-semibold text-gray-900">{listingsCount}</p></div>
+          </div>
+        </section>
         <Section
           title="Quick Links"
           items={[

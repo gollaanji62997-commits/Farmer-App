@@ -1,0 +1,242 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import { Mic, CheckCircle2, X } from 'lucide-react'
+
+type Listing = {
+  id: string
+  crop: string
+  quantity: string
+  price: string
+  location: string
+  createdAt: string
+}
+
+const CROPS: Array<{ keys: string[]; value: string }> = [
+  { keys: ['tomato', 'టమోటా'], value: 'Tomato / టమోటా' },
+  { keys: ['chilli', 'mirchi', 'మిర్చి'], value: 'Chilli / మిర్చి' },
+  { keys: ['onion', 'ఉల్లి', 'ఉల్లిపాయ'], value: 'Onion / ఉల్లి' },
+  { keys: ['paddy', 'rice', 'వరి'], value: 'Paddy / వరి' },
+  { keys: ['cotton', 'పత్తి'], value: 'Cotton / పత్తి' },
+  { keys: ['jowar', 'జొన్న'], value: 'Jowar / జొన్న' },
+  { keys: ['groundnut', 'వేరుశనగ'], value: 'Groundnut / వేరుశనగ' },
+  { keys: ['turmeric', 'పసుపు'], value: 'Turmeric / పసుపు' },
+  { keys: ['banana', 'అరటి'], value: 'Banana / అరటి' },
+  { keys: ['ridge gourd', 'బీరకాయ'], value: 'Ridge Gourd / బీరకాయ' },
+]
+
+const LOCATIONS: Array<{ keys: string[]; value: string }> = [
+  { keys: ['kothapalli', 'కొత్తపల్లి'], value: 'కొత్తపల్లి, మదనపల్లె' },
+  { keys: ['madanapalle', 'మదనపల్లె'], value: 'మదనపల్లె' },
+  { keys: ['kurnool', 'కర్నూలు'], value: 'కర్నూలు' },
+  { keys: ['nellore', 'నెల్లూరు'], value: 'నెల్లూరు' },
+  { keys: ['anantapur', 'అనంతపురం'], value: 'అనంతపురం' },
+  { keys: ['tirupati', 'తిరుపతి'], value: 'తిరుపతి' },
+  { keys: ['kadapa', 'కడప'], value: 'కడప' },
+  { keys: ['guntur', 'గుంటూరు'], value: 'గుంటూరు' },
+  { keys: ['vijayawada', 'విజయవాడ'], value: 'విజయవాడ' },
+  { keys: ['chittoor', 'చిత్తూరు'], value: 'చిత్తూరు' },
+]
+
+const NUMBER_WORDS: Record<string, number> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100,
+  సున్నా: 0, ఒకటి: 1, రెండు: 2, మూడు: 3, నాలుగు: 4, ఐదు: 5, ఆరు: 6, ఏడు: 7, ఎనిమిది: 8, తొమ్మిది: 9, పది: 10,
+  ఇరవై: 20, ముప్పై: 30, నలభై: 40, యాభై: 50, అరవై: 60, డెబ్బై: 70, ఎనభై: 80, తొంభై: 90, వంద: 100,
+}
+
+function wordToNumber(token: string): number | null {
+  const cleaned = token.trim().toLowerCase()
+  if (/^\d+$/.test(cleaned)) return Number(cleaned)
+  return NUMBER_WORDS[cleaned] ?? null
+}
+
+function parseVoice(text: string): { crop: string; quantity: string; price: string; location: string } {
+  const lower = text.toLowerCase()
+  let crop = ''
+  for (const c of CROPS) {
+    if (c.keys.some((k) => lower.includes(k.toLowerCase()))) {
+      crop = c.value
+      break
+    }
+  }
+  let location = ''
+  for (const l of LOCATIONS) {
+    if (l.keys.some((k) => lower.includes(k.toLowerCase()))) {
+      location = l.value
+      break
+    }
+  }
+
+  // Quantity: number followed by kg/quintal unit.
+  let quantity = ''
+  const qtyMatch = text.match(/(\d+)\s*(kg|kgs|quintals?|quintal|కేజీలు|కేజీ|క్వింటాల్)/i)
+  if (qtyMatch) {
+    const unit = qtyMatch[2].toLowerCase()
+    const q = qtyMatch[1]
+    if (unit.includes('quint') || unit.includes('క్వి')) quantity = `${q} Quintals`
+    else quantity = `${q} kg`
+  } else {
+    const firstNum = text.match(/\d+/)
+    if (firstNum) quantity = `${firstNum[0]} kg`
+  }
+
+  // Price: number before రూపాయలు or per kg.
+  let price = ''
+  const priceMatch = text.match(/(\d+)\s*(?:\/?\s*kg|per kg|కేజీ)/i)
+  if (priceMatch) price = `₹${priceMatch[1]} / kg`
+  else {
+    const rupeesMatch = text.match(/(\d+)\s*రూపాయలు/)
+    if (rupeesMatch) price = `₹${rupeesMatch[1]} / kg`
+    else {
+      // Try number word before రూపాయలు.
+      const wordMatch = text.match(/(\S+)\s*రూపాయలు/)
+      if (wordMatch) {
+        const n = wordToNumber(wordMatch[1])
+        if (n != null) price = `₹${n} / kg`
+      }
+    }
+  }
+
+  // If price still empty but a second number exists, use it.
+  if (!price) {
+    const nums = text.match(/\d+/g)
+    if (nums && nums.length > 1) price = `₹${nums[1]} / kg`
+  }
+
+  if (!crop) crop = 'Tomato / టమోటా'
+  if (!quantity) quantity = '50 kg'
+  if (!price) price = '₹20 / kg'
+  if (!location) location = 'కొత్తపల్లి, మదనపల్లె'
+
+  return { crop, quantity, price, location }
+}
+
+export default function SpeakToSellModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [listening, setListening] = useState(false)
+  const [transcript, setTranscript] = useState('')
+  const [crop, setCrop] = useState('')
+  const [quantity, setQuantity] = useState('')
+  const [price, setPrice] = useState('')
+  const [location, setLocation] = useState('')
+  const [saved, setSaved] = useState(false)
+  const speechRef = useRef<any>(null)
+
+  useEffect(() => {
+    if (!open) return
+    setSaved(false)
+    setTranscript('')
+  }, [open])
+
+  const startVoice = () => {
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    if (!SR) return
+    try {
+      const rec = new SR()
+      rec.lang = 'te-IN'
+      rec.interimResults = false
+      rec.onresult = (e: any) => {
+        const text = e?.results?.[0]?.[0]?.transcript
+        if (text) {
+          setTranscript(String(text))
+          const parsed = parseVoice(String(text))
+          setCrop(parsed.crop)
+          setQuantity(parsed.quantity)
+          setPrice(parsed.price)
+          setLocation(parsed.location)
+        }
+      }
+      rec.onend = () => setListening(false)
+      speechRef.current = rec
+      setListening(true)
+      rec.start()
+    } catch {
+      setListening(false)
+    }
+  }
+
+  const saveListing = () => {
+    const listing: Listing = {
+      id: `lst-${Date.now()}`,
+      crop,
+      quantity,
+      price,
+      location,
+      createdAt: new Date().toISOString(),
+    }
+    try {
+      const raw = localStorage.getItem('freshfarm-listings')
+      const list = raw ? JSON.parse(raw) : []
+      list.unshift(listing)
+      localStorage.setItem('freshfarm-listings', JSON.stringify(list))
+    } catch {
+      // Ignore storage errors.
+    }
+    setSaved(true)
+  }
+
+  if (!open) return null
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center">
+      <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0A2E23] p-5 text-white shadow-xl">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-extrabold">మాటలతో పంట అమ్మకం / Speak to Sell</h2>
+          <button type="button" onClick={onClose} aria-label="Close">
+            <X className="h-5 w-5 text-white/60" />
+          </button>
+        </div>
+
+        <div className="mt-4 flex flex-col items-center">
+          <button
+            type="button"
+            onClick={startVoice}
+            className={`flex h-20 w-20 items-center justify-center rounded-full text-3xl shadow-lg ${
+              listening ? 'bg-emerald-500 text-black animate-pulse' : 'bg-emerald-600 text-white'
+            }`}
+          >
+            <Mic className="h-8 w-8" />
+          </button>
+          <p className="mt-2 text-xs font-bold text-white/70">🎙️ మాట్లాడండి / Speak Now</p>
+        </div>
+
+        {transcript && (
+          <p className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-white/80">{transcript}</p>
+        )}
+
+        <div className="mt-4 space-y-3">
+          <div>
+            <label className="text-[10px] font-bold text-white/60">Crop Name / పంట</label>
+            <input value={crop} onChange={(e) => setCrop(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label className="text-[10px] font-bold text-white/60">Quantity / బరువు</label>
+            <input value={quantity} onChange={(e) => setQuantity(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label className="text-[10px] font-bold text-white/60">Price / ధర</label>
+            <input value={price} onChange={(e) => setPrice(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label className="text-[10px] font-bold text-white/60">Location / ఊరు</label>
+            <input value={location} onChange={(e) => setLocation(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white" />
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={saveListing}
+          className="mt-4 w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white"
+        >
+          {saved ? '✓ Posted / నమోదు అయింది' : 'Confirm & Post / పంట అమ్మకం నమోదు చేయి'}
+        </button>
+        {saved && (
+          <div className="mt-3 flex items-center justify-center gap-2 text-emerald-300">
+            <CheckCircle2 className="h-5 w-5" />
+            <span className="text-xs font-bold">Listing saved</span>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
