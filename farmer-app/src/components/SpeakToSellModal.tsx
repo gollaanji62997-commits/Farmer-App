@@ -112,7 +112,7 @@ function parseVoice(text: string): { crop: string; quantity: string; price: stri
   return { crop, quantity, price, location }
 }
 
-export default function SpeakToSellModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export default function SpeakToSellModal({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved?: (listing: Listing) => void }) {
   const [listening, setListening] = useState(false)
   const [transcript, setTranscript] = useState('')
   const [crop, setCrop] = useState('')
@@ -173,6 +173,7 @@ export default function SpeakToSellModal({ open, onClose }: { open: boolean; onC
       // Ignore storage errors.
     }
     setSaved(true)
+    onSaved?.(listing)
   }
 
   if (!open) return null
