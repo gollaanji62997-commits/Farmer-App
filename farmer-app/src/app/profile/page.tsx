@@ -74,6 +74,7 @@ export default function ProfilePage() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+  const [settingsState, setSettingsState] = useState({ language: 'English', theme: 'Dark Emerald', alerts: true })
   const fileRef = useRef<HTMLInputElement>(null)
 
   const [form, setForm] = useState<ProfileState>(DEFAULT_PROFILE)
@@ -82,6 +83,12 @@ export default function ProfilePage() {
     const loaded = loadProfile()
     setProfile(loaded)
     setForm(loaded)
+    try {
+      const raw = localStorage.getItem('freshfarm-settings')
+      if (raw) setSettingsState(JSON.parse(raw))
+    } catch {
+      // Ignore.
+    }
     setHydrated(true)
   }, [])
 
@@ -93,6 +100,15 @@ export default function ProfilePage() {
       // Ignore.
     }
   }, [profile, hydrated])
+
+  useEffect(() => {
+    if (!hydrated) return
+    try {
+      localStorage.setItem('freshfarm-settings', JSON.stringify(settingsState))
+    } catch {
+      // Ignore.
+    }
+  }, [settingsState, hydrated])
 
   const showToast = (msg: string) => {
     setToast(msg)
@@ -366,11 +382,26 @@ export default function ProfilePage() {
               <h2 className="text-sm font-extrabold">Settings / సెట్టింగులు</h2>
               <button type="button" onClick={() => setSettingsOpen(false)}><X className="h-5 w-5 text-white/60" /></button>
             </div>
-            <ul className="mt-4 space-y-3 text-sm text-white/80">
-              <li>Language: English / Telugu</li>
-              <li>Theme: Dark Emerald</li>
-              <li>Alerts: Enabled</li>
-            </ul>
+            <div className="mt-4 space-y-3 text-sm text-white/80">
+              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+                <span>Language</span>
+                <button type="button" onClick={() => setSettingsState((s) => ({ ...s, language: s.language === 'English' ? 'Telugu' : 'English' }))} className="rounded-full bg-emerald-600 px-3 py-1 text-xs font-bold text-white">
+                  {settingsState.language}
+                </button>
+              </div>
+              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+                <span>Theme</span>
+                <button type="button" onClick={() => setSettingsState((s) => ({ ...s, theme: s.theme === 'Dark Emerald' ? 'Light' : 'Dark Emerald' }))} className="rounded-full bg-emerald-600 px-3 py-1 text-xs font-bold text-white">
+                  {settingsState.theme}
+                </button>
+              </div>
+              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+                <span>Alerts</span>
+                <button type="button" onClick={() => setSettingsState((s) => ({ ...s, alerts: !s.alerts }))} className={`rounded-full px-3 py-1 text-xs font-bold text-white ${settingsState.alerts ? 'bg-emerald-600' : 'bg-white/10'}`}>
+                  {settingsState.alerts ? 'Enabled' : 'Disabled'}
+                </button>
+              </div>
+            </div>
             <button type="button" onClick={() => setSettingsOpen(false)} className="mt-4 w-full rounded-xl bg-emerald-600 py-2 text-sm font-bold text-white">Close</button>
           </div>
         </div>

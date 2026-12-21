@@ -16,7 +16,6 @@ import {
   Sprout,
   Rocket,
   ChevronRight,
-  Bot,
   CloudSun,
   Truck,
   FlaskConical,
@@ -28,13 +27,19 @@ import {
   Landmark,
   Coins,
 } from 'lucide-react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import RoleAvatar from '@/components/common/RoleAvatar'
 import ProfileDialog from '@/components/home/ProfileDialog'
 import { useAuthStore } from '@/stores/auth-store'
 import { useActiveProfileDetails } from '@/stores/useProfileStore'
-import VoiceWeatherGuard from '@/components/modules/VoiceWeatherGuard'
 import SpeakToSellModal from '@/components/SpeakToSellModal'
+
+type CropData = {
+  id: string
+  en: string
+  te: string
+  price: number
+  tomorrow: number
+}
 
 export default function FarmerView() {
   const router = useRouter()
@@ -42,24 +47,20 @@ export default function FarmerView() {
   const profile = useActiveProfileDetails()
   const [lang, setLang] = useState<'en' | 'te'>('en')
   const [profileOpen, setProfileOpen] = useState(false)
-  const [assistantOpen, setAssistantOpen] = useState(false)
   const [sellOpen, setSellOpen] = useState(false)
-  const [selectedCrop, setSelectedCrop] = useState('Tomato')
+  const [selectedCropId, setSelectedCropId] = useState('Tomato')
   const [unit, setUnit] = useState('10kg')
   const [lastVoicePost, setLastVoicePost] = useState('')
 
-  const crops = [
-    { id: 'Tomato', en: 'Tomato', te: 'టమోటా' },
-    { id: 'Onion', en: 'Onion', te: 'ఉల్లి' },
-    { id: 'Chilli', en: 'Chilli', te: 'మిర్చి' },
-    { id: 'Paddy', en: 'Paddy', te: 'వరి' },
+  const crops: CropData[] = [
+    { id: 'Tomato', en: 'Tomato', te: 'టమోటా', price: 24.41, tomorrow: 25.1 },
+    { id: 'Onion', en: 'Onion', te: 'ఉల్లి', price: 32.5, tomorrow: 33.8 },
+    { id: 'Chilli', en: 'Chilli', te: 'మిర్చి', price: 180.0, tomorrow: 185.5 },
+    { id: 'Paddy', en: 'Paddy', te: 'వరి', price: 21.0, tomorrow: 21.8 },
   ]
 
-  const units = [
-    { id: '1kg', label: '⚖️ 1 kg: ₹15' },
-    { id: '10kg', label: '📦 10 kg: ₹150' },
-    { id: '1q', label: '🌾 1 Quintal (100 kg): ₹1,500' },
-  ]
+  const selectedCrop = crops.find((c) => c.id === selectedCropId) || crops[0]
+  const percent = (((selectedCrop.tomorrow - selectedCrop.price) / selectedCrop.price) * 100).toFixed(1)
 
   const services = [
     { icon: Stethoscope, title: 'Crop Doctor', te: 'పంట డాక్టర్', sub: 'Leaf scan & advice', href: '/disease-scanner' },
@@ -95,7 +96,6 @@ export default function FarmerView() {
 
   return (
     <div className="min-h-screen w-full max-w-md mx-auto overflow-x-hidden bg-gradient-to-b from-[#040B1A] via-[#06142E] to-[#091C36] text-white antialiased pb-24">
-      {/* Header */}
       <header className="sticky top-0 z-30 border-b border-emerald-500/10 bg-[#040B1A]/70 backdrop-blur-xl">
         <div className="mx-auto flex w-full max-w-md items-center justify-between gap-2 px-4 py-3">
           <div className="flex items-center gap-2">
@@ -132,7 +132,6 @@ export default function FarmerView() {
       </header>
 
       <main className="mx-auto w-full max-w-md space-y-5 px-4 pt-4">
-        {/* Hero Quick Sell */}
         <section className={`${glass} border-emerald-400/30 p-4 shadow-[0_0_30px_rgba(0,255,136,0.12)]`}>
           <div className="mb-2 text-center">
             <h2 className="text-sm font-extrabold text-emerald-300">Quick Sell with AI (మాటలతో పంట అమ్మకం)</h2>
@@ -145,7 +144,6 @@ export default function FarmerView() {
               className="relative flex h-24 w-24 items-center justify-center rounded-full bg-emerald-500 text-black shadow-[0_0_28px_rgba(0,255,136,0.6)]"
             >
               <Mic className="h-9 w-9" />
-              <span className="absolute -bottom-1 rounded-full bg-black/70 px-2 py-0.5 text-[8px] font-extrabold text-emerald-300">🎙️ TAP TO SPEAK</span>
             </button>
             <p className="mt-3 text-xs font-extrabold text-emerald-200">మాట్లాడండి / TAP TO SPEAK</p>
             <div className="mt-2 flex items-end gap-1">
@@ -162,7 +160,6 @@ export default function FarmerView() {
           )}
         </section>
 
-        {/* Live Mandi Rates */}
         <section className={`${glass} p-4`}>
           <div className="mb-3 flex items-center justify-between">
             <div>
@@ -179,8 +176,8 @@ export default function FarmerView() {
               <button
                 key={c.id}
                 type="button"
-                onClick={() => setSelectedCrop(c.id)}
-                className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold transition ${selectedCrop === c.id ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300 shadow-[0_0_12px_rgba(0,255,136,0.35)]' : 'border-white/10 bg-white/5 text-white/70'}`}
+                onClick={() => setSelectedCropId(c.id)}
+                className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold transition ${selectedCropId === c.id ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300 shadow-[0_0_12px_rgba(0,255,136,0.35)]' : 'border-white/10 bg-white/5 text-white/70'}`}
               >
                 {c.en} / {c.te}
               </button>
@@ -188,30 +185,29 @@ export default function FarmerView() {
           </div>
 
           <div className="mb-3 flex gap-2">
-            {units.map((u) => (
-              <button
-                key={u.id}
-                type="button"
-                onClick={() => setUnit(u.id)}
-                className={`flex-1 rounded-xl border px-2 py-2 text-[10px] font-extrabold transition ${unit === u.id ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300' : 'border-white/10 bg-white/5 text-white/70'}`}
-              >
-                {u.label}
-              </button>
-            ))}
+            <button type="button" onClick={() => setUnit('1kg')} className={`flex-1 rounded-xl border px-2 py-2 text-[10px] font-extrabold transition ${unit === '1kg' ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300' : 'border-white/10 bg-white/5 text-white/70'}`}>
+              ⚖️ 1 kg: ₹{selectedCrop.price.toFixed(0)}
+            </button>
+            <button type="button" onClick={() => setUnit('10kg')} className={`flex-1 rounded-xl border px-2 py-2 text-[10px] font-extrabold transition ${unit === '10kg' ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300' : 'border-white/10 bg-white/5 text-white/70'}`}>
+              📦 10 kg: ₹{(selectedCrop.price * 10).toFixed(0)}
+            </button>
+            <button type="button" onClick={() => setUnit('1q')} className={`flex-1 rounded-xl border px-2 py-2 text-[10px] font-extrabold transition ${unit === '1q' ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300' : 'border-white/10 bg-white/5 text-white/70'}`}>
+              🌾 1 Quintal (100 kg): ₹{(selectedCrop.price * 100).toLocaleString('en-IN')}
+            </button>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-xl border border-cyan-400/20 bg-cyan-500/5 p-3">
               <p className="text-[9px] font-bold text-cyan-300">TODAY (నేడు)</p>
-              <p className="mt-1 text-lg font-extrabold">₹24.41 / kg</p>
-              <p className="text-[9px] text-white/60">Min: ₹22.50 • Max: ₹26.00</p>
+              <p className="mt-1 text-lg font-extrabold">₹{selectedCrop.price.toFixed(2)} / kg</p>
+              <p className="text-[9px] text-white/60">Min: ₹{(selectedCrop.price - 2).toFixed(2)} • Max: ₹{(selectedCrop.price + 1.5).toFixed(2)}</p>
               <p className="text-[9px] text-white/50">APMC: Madanapalle</p>
               <div className="mt-2 h-8 rounded bg-gradient-to-r from-emerald-500/20 to-emerald-500/60" />
             </div>
             <div className="rounded-xl border border-amber-400/20 bg-amber-500/5 p-3">
               <p className="text-[9px] font-bold text-amber-300">TOMORROW AI (రేపటి అంచనా)</p>
-              <p className="mt-1 text-lg font-extrabold text-amber-300">₹25.10 / kg</p>
-              <span className="inline-block rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] font-bold text-amber-300">+5.3% Expected ↗ • 97% Confidence</span>
+              <p className="mt-1 text-lg font-extrabold text-amber-300">₹{selectedCrop.tomorrow.toFixed(2)} / kg</p>
+              <span className="inline-block rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] font-bold text-amber-300">+{percent}% Expected ↗ • 97% Confidence</span>
               <div className="mt-2 h-8 rounded bg-gradient-to-r from-amber-500/20 to-amber-500/60" />
             </div>
           </div>
@@ -221,7 +217,6 @@ export default function FarmerView() {
           </Link>
         </section>
 
-        {/* Pro Farmer Services */}
         <section>
           <h2 className="mb-2 text-sm font-extrabold text-white/90">Pro Farmer Services / మన రైతు సేవలు</h2>
           <div className="grid grid-cols-3 gap-2.5">
@@ -241,7 +236,6 @@ export default function FarmerView() {
           </div>
         </section>
 
-        {/* Active Mandi Orders */}
         <section className={`${glass} p-4`}>
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-extrabold text-emerald-300">Active Mandi Orders / నా ఆర్డర్లు & అమ్మకాలు</h2>
@@ -268,18 +262,8 @@ export default function FarmerView() {
         </section>
       </main>
 
-      {/* Single floating AI Assistant */}
-      <button
-        type="button"
-        onClick={() => setAssistantOpen(true)}
-        className="fixed bottom-20 right-4 z-40 flex items-center gap-2 rounded-full bg-emerald-500 px-4 py-2 text-xs font-extrabold text-black shadow-[0_0_24px_rgba(0,255,136,0.6)]"
-      >
-        <Bot className="h-4 w-4" /> AI Assistant
-      </button>
-
-      {/* Bottom nav */}
       <nav className="fixed bottom-0 left-0 right-0 z-30 border-t border-emerald-500/20 bg-[#06142E]/95 backdrop-blur-xl">
-        <div className="mx-auto flex w-full max-w-md items-end justify-around px-2 py-2">
+        <div className="mx-auto flex w-full max-w-md items-end justify-around gap-1 px-2 py-1.5">
           <Link href="/" className="flex flex-col items-center gap-0.5 text-emerald-400">
             <HomeIcon className="h-5 w-5" />
             <span className="text-[9px] font-bold">Home / ఇల్లు</span>
@@ -288,8 +272,8 @@ export default function FarmerView() {
             <ShoppingBag className="h-5 w-5" />
             <span className="text-[9px] font-bold">Mandi / మండి</span>
           </Link>
-          <Link href="/disease-scanner" className="relative -mt-6 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-black shadow-[0_0_24px_rgba(0,255,136,0.6)]">
-            <ScanLine className="h-6 w-6" />
+          <Link href="/disease-scanner" className="relative -mt-5 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500 text-black shadow-[0_0_24px_rgba(0,255,136,0.6)]">
+            <ScanLine className="h-5 w-5" />
             <span className="absolute -bottom-4 text-[8px] font-bold text-white/70">AI Scan</span>
           </Link>
           <Link href="/orders" className="flex flex-col items-center gap-0.5 text-white/70">
@@ -304,15 +288,6 @@ export default function FarmerView() {
       </nav>
 
       <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
-
-      <Dialog open={assistantOpen} onOpenChange={setAssistantOpen}>
-        <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto rounded-2xl border-gray-100 bg-white">
-          <DialogHeader>
-            <DialogTitle>AI Assistant / AI సహాయకుడు</DialogTitle>
-          </DialogHeader>
-          <VoiceWeatherGuard />
-        </DialogContent>
-      </Dialog>
 
       <SpeakToSellModal
         open={sellOpen}
