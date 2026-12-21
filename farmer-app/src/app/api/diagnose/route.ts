@@ -17,6 +17,10 @@ const PROMPT = `You are an expert Indian agricultural plant pathologist. Analyze
 - confidence (number 0-100)
 - symptoms (1 short sentence explaining why it matches this exact disease)
 - exact_medicine (1 specific fungicide/pesticide name with exact dosage per liter of water)
+- medicine_name (bold medicine name, e.g. 'CARBENDAZIM 50% WP (Bavistin / కార్బెండజిమ్)')
+- dosage (exact dosage badge text, e.g. '1 Gram per 1 Liter of water (1 గ్రాము / 1 లీటర్ నీటికి)')
+- application (clear application method sentence)
+- severity (Moderate or High)
 - prevention (1 short actionable step)
 If the image is too blurry or not a crop leaf, set is_crop_leaf: false or confidence < 50 and ask the farmer to retake a clear, close-up photo in bright daylight.
 
