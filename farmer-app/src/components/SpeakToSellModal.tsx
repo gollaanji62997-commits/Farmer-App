@@ -9,6 +9,9 @@ type Listing = {
   quantity: string
   price: string
   location: string
+  quantity_kg: number
+  price_per_kg: number
+  village: string
   createdAt: string
 }
 
@@ -26,7 +29,7 @@ const CROPS: Array<{ keys: string[]; value: string }> = [
 ]
 
 const LOCATIONS: Array<{ keys: string[]; value: string }> = [
-  { keys: ['kothapalli', 'కొత్తపల్లి'], value: 'కొత్తపల్లి, మదనపల్లె' },
+  { keys: ['kothapalli', 'కొత్తపల్లి'], value: 'కొత్తపల్లి' },
   { keys: ['madanapalle', 'మదనపల్లె'], value: 'మదనపల్లె' },
   { keys: ['kurnool', 'కర్నూలు'], value: 'కర్నూలు' },
   { keys: ['nellore', 'నెల్లూరు'], value: 'నెల్లూరు' },
@@ -51,7 +54,15 @@ function wordToNumber(token: string): number | null {
   return NUMBER_WORDS[cleaned] ?? null
 }
 
-function parseVoice(text: string): { crop: string; quantity: string; price: string; location: string } {
+function parseVoice(text: string): {
+  crop: string
+  quantity: string
+  price: string
+  location: string
+  quantity_kg: number
+  price_per_kg: number
+  village: string
+} {
   const lower = text.toLowerCase()
   let crop = ''
   for (const c of CROPS) {
@@ -60,91 +71,115 @@ function parseVoice(text: string): { crop: string; quantity: string; price: stri
       break
     }
   }
-  let location = ''
+
+  let village = ''
   for (const l of LOCATIONS) {
     if (l.keys.some((k) => lower.includes(k.toLowerCase()))) {
-      location = l.value
+      village = l.value
       break
     }
   }
 
-  // Quantity: number followed by kg/quintal unit.
-  let quantity = ''
-  const qtyMatch = text.match(/(\d+)\s*(kg|kgs|quintals?|quintal|కేజీలు|కేజీ|క్వింటాల్)/i)
+  // Quantity number
+  let quantityKg = 0
+  const qtyMatch = text.match(/(\d+)\s*(kg|kgs|quintals?|కేజీలు|కేజీ|క్వింటాల్)/i)
   if (qtyMatch) {
     const unit = qtyMatch[2].toLowerCase()
-    const q = qtyMatch[1]
-    if (unit.includes('quint') || unit.includes('క్వి')) quantity = `${q} Quintals`
-    else quantity = `${q} kg`
+    const q = Number(qtyMatch[1])
+    if (unit.includes('quint') || unit.includes('క్వి')) quantityKg = q * 100
+    else quantityKg = q
   } else {
     const firstNum = text.match(/\d+/)
-    if (firstNum) quantity = `${firstNum[0]} kg`
+    if (firstNum) quantityKg = Number(firstNum[0])
   }
 
-  // Price: number before రూపాయలు or per kg.
-  let price = ''
+  // Price per kg
+  let pricePerKg = 0
   const priceMatch = text.match(/(\d+)\s*(?:\/?\s*kg|per kg|కేజీ)/i)
-  if (priceMatch) price = `₹${priceMatch[1]} / kg`
+  if (priceMatch) pricePerKg = Number(priceMatch[1])
   else {
     const rupeesMatch = text.match(/(\d+)\s*రూపాయలు/)
-    if (rupeesMatch) price = `₹${rupeesMatch[1]} / kg`
+    if (rupeesMatch) pricePerKg = Number(rupeesMatch[1])
     else {
-      // Try number word before రూపాయలు.
       const wordMatch = text.match(/(\S+)\s*రూపాయలు/)
       if (wordMatch) {
         const n = wordToNumber(wordMatch[1])
-        if (n != null) price = `₹${n} / kg`
+        if (n != null) pricePerKg = n
       }
     }
   }
-
-  // If price still empty but a second number exists, use it.
-  if (!price) {
+  if (!pricePerKg) {
     const nums = text.match(/\d+/g)
-    if (nums && nums.length > 1) price = `₹${nums[1]} / kg`
+    if (nums && nums.length > 1) pricePerKg = Number(nums[1])
   }
 
-  if (!crop) crop = 'Tomato / టమోటా'
-  if (!quantity) quantity = '50 kg'
-  if (!price) price = '₹20 / kg'
-  if (!location) location = 'కొత్తపల్లి, మదనపల్లె'
+  const quantity = quantityKg ? `${quantityKg} kg` : '50 kg'
+  const price = pricePerKg ? `₹${pricePerKg} / kg` : '₹20 / kg'
+  const location = village || 'కొత్తపల్లి, మదనపల్లె'
 
-  return { crop, quantity, price, location }
+  if (!crop) crop = 'Tomato / టమోటా'
+  if (!quantityKg) quantityKg = 50
+  if (!pricePerKg) pricePerKg = 20
+  if (!village) village = location
+
+  return { crop, quantity, price, location, quantity_kg: quantityKg, price_per_kg: pricePerKg, village }
 }
 
 export default function SpeakToSellModal({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved?: (listing: Listing) => void }) {
+  const [lang, setLang] = useState<'te' | 'en'>('te')
   const [listening, setListening] = useState(false)
   const [transcript, setTranscript] = useState('')
+  const [finalTranscript, setFinalTranscript] = useState('')
   const [crop, setCrop] = useState('')
   const [quantity, setQuantity] = useState('')
   const [price, setPrice] = useState('')
   const [location, setLocation] = useState('')
+  const [quantityKg, setQuantityKg] = useState(0)
+  const [pricePerKg, setPricePerKg] = useState(0)
+  const [village, setVillage] = useState('')
   const [saved, setSaved] = useState(false)
   const speechRef = useRef<any>(null)
+  const finalRef = useRef('')
 
   useEffect(() => {
     if (!open) return
     setSaved(false)
     setTranscript('')
+    setFinalTranscript('')
+    finalRef.current = ''
   }, [open])
+
+  useEffect(() => {
+    if (!finalTranscript) return
+    const parsed = parseVoice(finalTranscript)
+    setCrop(parsed.crop)
+    setQuantity(parsed.quantity)
+    setPrice(parsed.price)
+    setLocation(parsed.location)
+    setQuantityKg(parsed.quantity_kg)
+    setPricePerKg(parsed.price_per_kg)
+    setVillage(parsed.village)
+  }, [finalTranscript])
 
   const startVoice = () => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
     if (!SR) return
     try {
       const rec = new SR()
-      rec.lang = 'te-IN'
-      rec.interimResults = false
+      rec.lang = lang === 'te' ? 'te-IN' : 'en-IN'
+      rec.continuous = true
+      rec.interimResults = true
       rec.onresult = (e: any) => {
-        const text = e?.results?.[0]?.[0]?.transcript
-        if (text) {
-          setTranscript(String(text))
-          const parsed = parseVoice(String(text))
-          setCrop(parsed.crop)
-          setQuantity(parsed.quantity)
-          setPrice(parsed.price)
-          setLocation(parsed.location)
+        let interim = ''
+        let final = finalRef.current
+        for (let i = e.resultIndex; i < e.results.length; i += 1) {
+          const t = e.results[i][0]?.transcript || ''
+          if (e.results[i].isFinal) final += t + ' '
+          else interim += t
         }
+        finalRef.current = final
+        setFinalTranscript(final)
+        setTranscript((final + interim).trim())
       }
       rec.onend = () => setListening(false)
       speechRef.current = rec
@@ -155,13 +190,26 @@ export default function SpeakToSellModal({ open, onClose, onSaved }: { open: boo
     }
   }
 
+  const stopVoice = () => {
+    try {
+      speechRef.current?.stop()
+    } catch {
+      // Ignore.
+    }
+    setListening(false)
+  }
+
   const saveListing = () => {
+    if (listening) stopVoice()
     const listing: Listing = {
       id: `lst-${Date.now()}`,
       crop,
       quantity,
       price,
       location,
+      quantity_kg: quantityKg || 0,
+      price_per_kg: pricePerKg || 0,
+      village: village || location,
       createdAt: new Date().toISOString(),
     }
     try {
@@ -188,17 +236,20 @@ export default function SpeakToSellModal({ open, onClose, onSaved }: { open: boo
           </button>
         </div>
 
+        <div className="mt-3 flex gap-2">
+          <button type="button" onClick={() => setLang('te')} className={`rounded-full px-3 py-1 text-xs font-bold ${lang === 'te' ? 'bg-emerald-500 text-black' : 'bg-white/5 text-white/70'}`}>తెలుగు</button>
+          <button type="button" onClick={() => setLang('en')} className={`rounded-full px-3 py-1 text-xs font-bold ${lang === 'en' ? 'bg-emerald-500 text-black' : 'bg-white/5 text-white/70'}`}>English</button>
+        </div>
+
         <div className="mt-4 flex flex-col items-center">
           <button
             type="button"
-            onClick={startVoice}
-            className={`flex h-20 w-20 items-center justify-center rounded-full text-3xl shadow-lg ${
-              listening ? 'bg-emerald-500 text-black animate-pulse' : 'bg-emerald-600 text-white'
-            }`}
+            onClick={listening ? stopVoice : startVoice}
+            className={`flex h-20 w-20 items-center justify-center rounded-full text-3xl shadow-lg ${listening ? 'bg-emerald-500 text-black animate-pulse' : 'bg-emerald-600 text-white'}`}
           >
             <Mic className="h-8 w-8" />
           </button>
-          <p className="mt-2 text-xs font-bold text-white/70">🎙️ మాట్లాడండి / Speak Now</p>
+          <p className="mt-2 text-xs font-bold text-white/70">{listening ? 'Listening... / వింటోంది...' : '🎙️ Speak Now / మాట్లాడండి'}</p>
         </div>
 
         {transcript && (
@@ -211,11 +262,11 @@ export default function SpeakToSellModal({ open, onClose, onSaved }: { open: boo
             <input value={crop} onChange={(e) => setCrop(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white" />
           </div>
           <div>
-            <label className="text-[10px] font-bold text-white/60">Quantity / బరువు</label>
+            <label className="text-[10px] font-bold text-white/60">Quantity / బరువు (kg)</label>
             <input value={quantity} onChange={(e) => setQuantity(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white" />
           </div>
           <div>
-            <label className="text-[10px] font-bold text-white/60">Price / ధర</label>
+            <label className="text-[10px] font-bold text-white/60">Price / ధర (per kg)</label>
             <input value={price} onChange={(e) => setPrice(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white" />
           </div>
           <div>
@@ -224,13 +275,23 @@ export default function SpeakToSellModal({ open, onClose, onSaved }: { open: boo
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={saveListing}
-          className="mt-4 w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white"
-        >
-          {saved ? '✓ Posted / నమోదు అయింది' : 'Confirm & Post / పంట అమ్మకం నమోదు చేయి'}
-        </button>
+        <div className="mt-4 flex gap-2">
+          <button
+            type="button"
+            onClick={stopVoice}
+            disabled={!listening}
+            className="flex-1 rounded-xl border border-white/10 bg-white/5 py-3 text-sm font-bold text-white disabled:opacity-50"
+          >
+            Stop / ఆపు
+          </button>
+          <button
+            type="button"
+            onClick={saveListing}
+            className="flex-1 rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white"
+          >
+            {saved ? '✓ Posted / నమోదు అయింది' : 'Stop & Save / ఆపి సేవ్ చేయి'}
+          </button>
+        </div>
         {saved && (
           <div className="mt-3 flex items-center justify-center gap-2 text-emerald-300">
             <CheckCircle2 className="h-5 w-5" />

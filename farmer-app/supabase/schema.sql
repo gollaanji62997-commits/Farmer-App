@@ -4,6 +4,7 @@
 
 create extension if not exists "uuid-ossp";
 
+-- Users / profiles
 create table if not exists users (
   id text primary key,
   full_name text,
@@ -40,6 +41,26 @@ create table if not exists profiles (
   updated_at timestamptz default now()
 );
 
+-- Crop listings (direct farmer-to-buyer marketplace)
+create table if not exists crops (
+  id uuid primary key default uuid_generate_v4(),
+  farmer_id text,
+  farmer_name text,
+  crop_name text not null,
+  price_per_kg numeric not null default 0,
+  quantity_kg numeric not null default 0,
+  location text,
+  village text,
+  district text,
+  state text,
+  category text,
+  image_url text,
+  is_active boolean default true,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+-- Harvest lots (alternative listing table)
 create table if not exists harvest_lots (
   id text primary key,
   farmer_id text,
@@ -59,6 +80,7 @@ create table if not exists harvest_lots (
   updated_at timestamptz default now()
 );
 
+-- Bids
 create table if not exists bids (
   id text primary key,
   lot_id text,
@@ -75,20 +97,25 @@ create table if not exists bids (
   updated_at timestamptz default now()
 );
 
+-- Orders (direct, no middleman)
 create table if not exists orders (
   id text primary key,
+  crop_id text,
   buyer_id text,
   buyer_name text,
   farmer_id text,
   farmer_name text,
   crop_name text,
+  quantity numeric,
   quantity_kg numeric,
   price_per_kg numeric,
   total_amount numeric,
+  total_price numeric,
   payment_mode text,
   status text default 'PENDING',
   delivery_partner text,
   tracking_id text,
+  delivery_address text,
   created_at timestamptz default now(),
   updated_at timestamptz default now()
 );
@@ -103,6 +130,7 @@ create table if not exists order_items (
   created_at timestamptz default now()
 );
 
+-- Logistics
 create table if not exists logistics_bookings (
   id text primary key,
   user_id text,
@@ -140,6 +168,7 @@ create table if not exists logistics_shipments (
   updated_at timestamptz default now()
 );
 
+-- Mandi rates
 create table if not exists mandi_rates (
   id text primary key,
   state text,
@@ -155,6 +184,7 @@ create table if not exists mandi_rates (
   created_at timestamptz default now()
 );
 
+-- Disputes
 create table if not exists disputes (
   id text primary key,
   reporter_id text,
@@ -168,6 +198,7 @@ create table if not exists disputes (
   updated_at timestamptz default now()
 );
 
+-- Announcements
 create table if not exists announcements (
   id text primary key,
   title_en text,
@@ -177,9 +208,22 @@ create table if not exists announcements (
   created_at timestamptz default now()
 );
 
+-- Reviews
+create table if not exists reviews (
+  id text primary key,
+  order_id text,
+  crop_id text,
+  farmer_id text,
+  buyer_id text,
+  rating numeric,
+  comment text,
+  created_at timestamptz default now()
+);
+
 -- Disable RLS for demo/admin use
 alter table users disable row level security;
 alter table profiles disable row level security;
+alter table crops disable row level security;
 alter table harvest_lots disable row level security;
 alter table bids disable row level security;
 alter table orders disable row level security;
@@ -189,3 +233,12 @@ alter table logistics_shipments disable row level security;
 alter table mandi_rates disable row level security;
 alter table disputes disable row level security;
 alter table announcements disable row level security;
+alter table reviews disable row level security;
+
+-- Grants for anon/authenticated roles
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on all tables in schema public to anon, authenticated;
+alter default privileges in schema public grant select, insert, update, delete on tables to anon, authenticated;
+
+-- Storage bucket for crop images (create in Supabase dashboard if missing)
+-- insert into storage.buckets (id, name, public) values ('crop-images','crop-images',true) on conflict do nothing;

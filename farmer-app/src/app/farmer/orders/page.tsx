@@ -104,6 +104,20 @@ export default function FarmerOrdersPage() {
     }
   }, [user?.id, reloadKey])
 
+  // Real-time updates for this farmer's orders.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !user?.id) return
+    const channel = supabase
+      .channel(`farmer-orders-${user.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => {
+        setReloadKey((k) => k + 1)
+      })
+      .subscribe()
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [user?.id])
+
   const myOrders = useMemo<Order[]>(() => remoteOrders, [remoteOrders])
 
   const selectedOrder = useMemo(

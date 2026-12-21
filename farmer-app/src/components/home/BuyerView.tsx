@@ -28,6 +28,7 @@ import { Card, SectionHeading, ActionCard } from '@/components/home/ui'
 import { useAuthStore } from '@/stores/auth-store'
 import { isBuyerVerified, getBuyerRating, hasTimelyPayment } from '@/lib/buyer-trust'
 import { loadPoolLots, totalPooled } from '@/lib/group-lots'
+import { fetchMarketplaceCrops, type MarketplaceCrop } from '@/lib/crops'
 import {
   PaymentMode,
   PAYMENT_MODE_OPTIONS,
@@ -96,8 +97,12 @@ export default function BuyerView() {
   const user = useAuthStore((s) => s.user)
   const [query, setQuery] = useState('')
   const [pooledLots, setPooledLots] = useState<ReturnType<typeof loadPoolLots>>([])
+  const [liveCrops, setLiveCrops] = useState<MarketplaceCrop[]>([])
   useEffect(() => {
     setPooledLots(loadPoolLots())
+    fetchMarketplaceCrops()
+      .then((data) => setLiveCrops(data))
+      .catch((err) => console.error('buyer live crops load error:', err))
   }, [])
   const [profileOpen, setProfileOpen] = useState(false)
   const [notifyOpen, setNotifyOpen] = useState(false)
@@ -109,6 +114,20 @@ export default function BuyerView() {
   const [savingBid, setSavingBid] = useState(false)
   const [bidAmount, setBidAmount] = useState('')
   const [buyQty, setBuyQty] = useState('1')
+
+  const liveLots = useMemo<Lot[]>(() => {
+    return liveCrops.map((crop) => ({
+      id: String(crop.id),
+      title: crop.crop_name,
+      village: crop.village || crop.location || '',
+      qty: `${Number(crop.quantity_kg)} kg`,
+      price: `₹${Number(crop.price_per_kg)}/kg`,
+      farmer: crop.farmer_display_name,
+      grade: 'Verified Grade A',
+      rating: Number(crop.average_rating || 0),
+      emoji: '🌾',
+    }))
+  }, [liveCrops])
 
   const allLots = useMemo(() => {
     const mappedPools: Lot[] = pooledLots.map((lot) => ({
@@ -124,8 +143,9 @@ export default function BuyerView() {
       isPool: true,
       farmers: lot.contributions.length,
     }))
-    return [...mappedPools, ...LOTS]
-  }, [pooledLots])
+    const base = liveLots.length > 0 ? liveLots : LOTS
+    return [...mappedPools, ...base]
+  }, [pooledLots, liveLots])
 
   const lots = useMemo(() => {
     const q = query.trim().toLowerCase()

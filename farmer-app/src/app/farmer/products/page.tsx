@@ -241,7 +241,11 @@ export default function FarmerProductsPage() {
     setLoadError(null)
     try {
       const crops = await fetchCrops()
-      const mine = crops.filter((c) => c.farmer_id === authUser.id)
+      const mine = crops.filter(
+        (c) =>
+          c.farmer_id === authUser.id ||
+          String(c.farmer_name || '').trim().toLowerCase() === String(authUser.name || '').trim().toLowerCase(),
+      )
       setLocalProducts(mine.map((c) => cropToProduct(c, authUser.name, authUser.id)))
     } catch (err) {
       console.error('Farmer products load error:', err)

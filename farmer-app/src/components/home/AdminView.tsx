@@ -27,6 +27,7 @@ import ProfileDialog from '@/components/home/ProfileDialog'
 import { Card, SectionHeading } from '@/components/home/ui'
 import { isBuyerVerified, setBuyerVerified } from '@/lib/buyer-trust'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { fetchAllOrders, type RemoteOrder } from '@/lib/orders'
 
 const VOLUME = [
   { day: 'Mon', value: 3.2 },
@@ -67,6 +68,7 @@ const NOTIFICATIONS = [
 
 export default function AdminView() {
   const [queue, setQueue] = useState<QueueRow[]>(INITIAL_QUEUE)
+  const [recentOrders, setRecentOrders] = useState<RemoteOrder[]>([])
   const [approved, setApproved] = useState<string[]>([])
   const [kpiValues, setKpiValues] = useState<Record<string, string>>({
     farmers: '—',
@@ -84,7 +86,7 @@ export default function AdminView() {
         const [farmersRes, buyersRes, lotsRes, ordersRes] = await Promise.all([
           supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'farmer'),
           supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'buyer'),
-          supabase.from('harvest_lots').select('id', { count: 'exact', head: true }),
+          supabase.from('crops').select('id', { count: 'exact', head: true }),
           supabase.from('orders').select('id,total_amount,status', { count: 'exact' }),
         ])
         if (!active) return
@@ -99,6 +101,12 @@ export default function AdminView() {
           orders: String(ordersRes.count ?? 0),
           escrow: `₹${escrow.toLocaleString('en-IN')}`,
         })
+        try {
+          const list = await fetchAllOrders()
+          if (active) setRecentOrders(list.slice(0, 5))
+        } catch (err) {
+          console.error('admin orders load error:', err)
+        }
       } catch (err) {
         console.error('admin kpi load error:', err)
       }
@@ -355,6 +363,27 @@ export default function AdminView() {
                 </Card>
               )
             })}
+          </div>
+        </section>
+
+        <section>
+          <SectionHeading title="Recent Orders" />
+          <div className="space-y-2.5">
+            {recentOrders.length === 0 ? (
+              <Card className="p-4 text-center text-sm text-gray-500">No orders yet.</Card>
+            ) : (
+              recentOrders.map((order) => (
+                <Card key={order.id} className="p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] font-bold text-gray-900">{order.cropName || 'Crop'} · #{order.id}</p>
+                      <p className="truncate text-[10px] text-gray-500">{order.buyerName || 'Buyer'} → {order.farmerName || 'Farmer'}</p>
+                    </div>
+                    <span className="shrink-0 text-sm font-bold text-[#15803D]">₹{Number(order.totalAmount || 0).toLocaleString('en-IN')}</span>
+                  </div>
+                </Card>
+              ))
+            )}
           </div>
         </section>
 

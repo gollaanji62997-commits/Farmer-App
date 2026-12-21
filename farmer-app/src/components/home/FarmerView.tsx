@@ -32,6 +32,8 @@ import ProfileDialog from '@/components/home/ProfileDialog'
 import { useAuthStore } from '@/stores/auth-store'
 import { useActiveProfileDetails } from '@/stores/useProfileStore'
 import SpeakToSellModal from '@/components/SpeakToSellModal'
+import ChatDrawer from '@/components/ChatDrawer'
+import { fetchOrdersForFarmer, type RemoteOrder } from '@/lib/orders'
 
 type CropData = {
   id: string
@@ -48,8 +50,13 @@ export default function FarmerView() {
   const [lang, setLang] = useState<'en' | 'te'>('en')
   const [profileOpen, setProfileOpen] = useState(false)
   const [sellOpen, setSellOpen] = useState(false)
+  const [chatOpen, setChatOpen] = useState(false)
+  const [chatId, setChatId] = useState('order')
+  const [chatTitle, setChatTitle] = useState('Chat with Buyer')
   const [selectedCropId, setSelectedCropId] = useState('Tomato')
   const [unit, setUnit] = useState('10kg')
+  const [mandiModal, setMandiModal] = useState<number | null>(null)
+  const [mandiForecast, setMandiForecast] = useState<{ expectedPerKg?: string } | null>(null)
   const [lastVoicePost, setLastVoicePost] = useState('')
 
   const crops: CropData[] = [
@@ -60,7 +67,31 @@ export default function FarmerView() {
   ]
 
   const selectedCrop = crops.find((c) => c.id === selectedCropId) || crops[0]
-  const percent = (((selectedCrop.tomorrow - selectedCrop.price) / selectedCrop.price) * 100).toFixed(1)
+  useEffect(() => {
+    let active = true
+    fetch(`/api/mandi?commodity=${encodeURIComponent(selectedCrop.id)}&state=Andhra%20Pradesh`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!active) return
+        const rec = Array.isArray(data?.records) && data.records.length > 0 ? data.records[0] : null
+        setMandiModal(rec ? Number(rec.modal_price) : null)
+        setMandiForecast(data?.forecast ?? null)
+      })
+      .catch(() => {
+        if (active) {
+          setMandiModal(null)
+          setMandiForecast(null)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [selectedCrop.id])
+  const pricePerKg = mandiModal != null ? mandiModal / 100 : selectedCrop.price
+  const tomorrowPerKg = mandiForecast?.expectedPerKg
+    ? Number(String(mandiForecast.expectedPerKg).replace(/[^0-9.]/g, '')) || selectedCrop.tomorrow
+    : selectedCrop.tomorrow
+  const percent = (((tomorrowPerKg - pricePerKg) / pricePerKg) * 100).toFixed(1)
 
   const services = [
     { icon: Stethoscope, title: 'Crop Doctor', te: 'పంట డాక్టర్', sub: 'Leaf scan & advice', href: '/disease-scanner' },
@@ -74,10 +105,38 @@ export default function FarmerView() {
     { icon: PlayCircle, title: 'Farming Videos', te: 'మీ కోసం వీడియోలు', sub: 'Farming videos & reels', href: '/videos' },
   ]
 
-  const orders = [
-    { id: '#FF-8902', crop: '500 kg Nati Tomato', route: 'Madanapalle → Bangalore', buyer: 'Buyer: FreshMart', status: 'In Transit', amount: '₹11,500', badge: 'bg-amber-500/20 text-amber-300' },
-    { id: '#FF-8910', crop: '200 kg Onion', route: 'Madanapalle → Hyderabad', buyer: 'Buyer: VeggieHub', status: 'Delivered & Paid', amount: '₹18,000', badge: 'bg-emerald-500/20 text-emerald-300' },
-  ]
+  const [recentOrders, setRecentOrders] = useState<RemoteOrder[]>([])
+  useEffect(() => {
+    if (!user?.id) return
+    let active = true
+    fetchOrdersForFarmer(user.id)
+      .then((list) => {
+        if (active) setRecentOrders(list.slice(0, 5))
+      })
+      .catch((err) => console.error('farmer orders load error:', err))
+    return () => {
+      active = false
+    }
+  }, [user?.id])
+
+  const orders = recentOrders.map((o) => {
+    const status = String(o.status || '')
+    const badge =
+      status === 'DELIVERED'
+        ? 'bg-emerald-500/20 text-emerald-300'
+        : status === 'DISPATCHED'
+        ? 'bg-amber-500/20 text-amber-300'
+        : 'bg-cyan-500/20 text-cyan-300'
+    return {
+      id: `#${o.id}`,
+      crop: `${o.items?.[0]?.quantity ?? 0} kg ${o.cropName || 'Crop'}`,
+      route: o.deliveryAddressText || '',
+      buyer: `Buyer: ${o.buyerName || 'Buyer'}`,
+      status: status || 'PENDING',
+      amount: `₹${Number(o.totalAmount || 0).toLocaleString('en-IN')}`,
+      badge,
+    }
+  })
 
   useEffect(() => {
     try {
@@ -186,27 +245,27 @@ export default function FarmerView() {
 
           <div className="mb-3 flex gap-2">
             <button type="button" onClick={() => setUnit('1kg')} className={`flex-1 rounded-xl border px-2 py-2 text-[10px] font-extrabold transition ${unit === '1kg' ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300' : 'border-white/10 bg-white/5 text-white/70'}`}>
-              ⚖️ 1 kg: ₹{selectedCrop.price.toFixed(0)}
+              ⚖️ 1 kg: ₹{pricePerKg.toFixed(2)}
             </button>
             <button type="button" onClick={() => setUnit('10kg')} className={`flex-1 rounded-xl border px-2 py-2 text-[10px] font-extrabold transition ${unit === '10kg' ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300' : 'border-white/10 bg-white/5 text-white/70'}`}>
-              📦 10 kg: ₹{(selectedCrop.price * 10).toFixed(0)}
+              📦 10 kg: ₹{(pricePerKg * 10).toFixed(2)}
             </button>
             <button type="button" onClick={() => setUnit('1q')} className={`flex-1 rounded-xl border px-2 py-2 text-[10px] font-extrabold transition ${unit === '1q' ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300' : 'border-white/10 bg-white/5 text-white/70'}`}>
-              🌾 1 Quintal (100 kg): ₹{(selectedCrop.price * 100).toLocaleString('en-IN')}
+              🌾 1 Quintal (100 kg): ₹{(pricePerKg * 100).toLocaleString('en-IN')}
             </button>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-xl border border-cyan-400/20 bg-cyan-500/5 p-3">
               <p className="text-[9px] font-bold text-cyan-300">TODAY (నేడు)</p>
-              <p className="mt-1 text-lg font-extrabold">₹{selectedCrop.price.toFixed(2)} / kg</p>
-              <p className="text-[9px] text-white/60">Min: ₹{(selectedCrop.price - 2).toFixed(2)} • Max: ₹{(selectedCrop.price + 1.5).toFixed(2)}</p>
+              <p className="mt-1 text-lg font-extrabold">₹{pricePerKg.toFixed(2)} / kg</p>
+              <p className="text-[9px] text-white/60">Min: ₹{(pricePerKg - 2).toFixed(2)} • Max: ₹{(pricePerKg + 1.5).toFixed(2)}</p>
               <p className="text-[9px] text-white/50">APMC: Madanapalle</p>
               <div className="mt-2 h-8 rounded bg-gradient-to-r from-emerald-500/20 to-emerald-500/60" />
             </div>
             <div className="rounded-xl border border-amber-400/20 bg-amber-500/5 p-3">
               <p className="text-[9px] font-bold text-amber-300">TOMORROW AI (రేపటి అంచనా)</p>
-              <p className="mt-1 text-lg font-extrabold text-amber-300">₹{selectedCrop.tomorrow.toFixed(2)} / kg</p>
+              <p className="mt-1 text-lg font-extrabold text-amber-300">₹{tomorrowPerKg.toFixed(2)} / kg</p>
               <span className="inline-block rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] font-bold text-amber-300">+{percent}% Expected ↗ • 97% Confidence</span>
               <div className="mt-2 h-8 rounded bg-gradient-to-r from-amber-500/20 to-amber-500/60" />
             </div>
@@ -252,6 +311,17 @@ export default function FarmerView() {
                 <div className="text-right">
                   <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${o.badge}`}>{o.status}</span>
                   <p className="mt-1 text-xs font-extrabold">{o.amount}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChatId(o.id)
+                      setChatTitle('Chat with Buyer')
+                      setChatOpen(true)
+                    }}
+                    className="mt-1 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[9px] font-bold text-emerald-300"
+                  >
+                    Chat
+                  </button>
                 </div>
               </div>
             ))}
@@ -294,6 +364,7 @@ export default function FarmerView() {
         onClose={() => setSellOpen(false)}
         onSaved={(l) => setLastVoicePost(`${l.quantity} ${String(l.crop).split('/')[0].trim()} • ${String(l.location).split(',')[0]} • ${l.price}`)}
       />
+      <ChatDrawer open={chatOpen} onClose={() => setChatOpen(false)} chatId={chatId} title={chatTitle} />
     </div>
   )
 }

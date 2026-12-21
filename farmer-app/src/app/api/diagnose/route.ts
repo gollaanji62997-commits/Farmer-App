@@ -7,23 +7,30 @@ export const dynamic = 'force-dynamic'
 type DiagnoseBody = {
   imageBase64?: string
   mimeType?: string
+  language?: 'te' | 'en'
 }
 
 const MAX_BASE64_LENGTH = 8 * 1024 * 1024
 
-const PROMPT = `Identify the SINGLE most likely disease on this crop leaf. Return strictly:
+function buildPrompt(language: 'te' | 'en'): string {
+  const langLine =
+    language === 'te'
+      ? 'Write all text values (crop, disease, cause, treatment, dosage, preventive_tip) in Telugu where natural, but keep the JSON keys in English.'
+      : 'Write all text values in English.'
+  return `You are an expert agricultural plant pathologist. Look at the leaf image and give ONE decisive diagnosis. If the leaf is healthy, set disease to "Healthy" and explain why. Return strictly valid JSON with these keys only:
 {
-  "is_crop_leaf": true,
-  "crop": "Chilli / మిర్చి",
-  "disease": "Cercospora Leaf Spot (ఆకు మచ్చ తెగులు)",
-  "confidence": 98,
-  "symptoms": "Circular brown spots with yellow halos on leaves.",
-  "medicine": "Carbendazim 50% WP (కార్బెండజిమ్) - 1g / 1 Liter water or Mancozeb 75% WP - 2.5g / 1 Liter water",
-  "prevention": "Remove infected leaves; spray in morning."
+  "crop": "crop name",
+  "disease": "disease name or Healthy",
+  "confidence": 0-100 number,
+  "cause": "short cause",
+  "treatment": "recommended treatment",
+  "dosage": "dosage",
+  "preventive_tip": "preventive tip"
 }
-If the image is not a crop leaf, return:
-{"is_crop_leaf":false,"crop":"","disease":"","confidence":0,"symptoms":"","medicine":"","prevention":"Please retake a clear, close-up photo in bright daylight."}
+${langLine}
+If the image is not a crop leaf, set crop to "", disease to "Not a crop leaf", confidence to 0, and other fields to a short message asking for a clear close-up leaf photo in bright daylight.
 Return ONLY valid JSON. No markdown.`
+}
 
 function geminiErrorDetails(data: unknown, text: string, status: number): string {
   if (data && typeof data === 'object') {
@@ -45,6 +52,7 @@ export async function POST(request: NextRequest) {
     const body = (await request.json().catch(() => null)) as DiagnoseBody | null
     const mimeType = typeof body?.mimeType === 'string' && body.mimeType ? body.mimeType : 'image/jpeg'
     const imageBase64 = (body?.imageBase64 || '').replace(/^data:image\/\w+;base64,/, '')
+    const language = body?.language === 'te' ? 'te' : 'en'
 
     if (!imageBase64) {
       return NextResponse.json({ success: false, message: 'Leaf image is required.' }, { status: 400 })
@@ -61,8 +69,9 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    const prompt = buildPrompt(language)
     const payload = {
-      contents: [{ parts: [{ text: PROMPT }, { inlineData: { mimeType, data: imageBase64 } }] }],
+      contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType, data: imageBase64 } }] }],
       generationConfig: { temperature: 0.1, responseMimeType: 'application/json' },
     }
 
@@ -114,14 +123,25 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    if (!parsed || typeof parsed !== 'object' || typeof (parsed as { is_crop_leaf?: unknown }).is_crop_leaf !== 'boolean') {
+    if (!parsed || typeof parsed !== 'object') {
       return NextResponse.json(
         { success: false, message: `Gemini API Error (502): Invalid response from Gemini.` },
         { status: 502 },
       )
     }
 
-    return NextResponse.json({ success: true, ...(parsed as Record<string, unknown>) })
+    const obj = parsed as Record<string, unknown>
+    const result = {
+      crop: String(obj.crop ?? ''),
+      disease: String(obj.disease ?? ''),
+      confidence: Number(obj.confidence ?? 0),
+      cause: String(obj.cause ?? ''),
+      treatment: String(obj.treatment ?? ''),
+      dosage: String(obj.dosage ?? ''),
+      preventive_tip: String(obj.preventive_tip ?? ''),
+    }
+
+    return NextResponse.json({ success: true, ...result })
   } catch (error) {
     console.error('diagnose error:', error)
     const msg = error instanceof Error ? error.message : String(error)

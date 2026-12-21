@@ -4,14 +4,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Leaf, Camera, Upload, X, Loader2, AlertTriangle, Sparkles } from 'lucide-react'
 
 type DiagnosisResult = {
-  is_crop_leaf: boolean
+  crop: string
+  disease: string
   confidence: number
+  cause: string
+  treatment: string
+  dosage: string
+  preventive_tip: string
   message?: string
-  crop?: string
-  disease?: string
-  symptoms?: string
-  medicine?: string
-  prevention?: string
 }
 
 const TARGET_SIZE = 512
@@ -46,6 +46,7 @@ const compressImageToBase64 = (file: File): Promise<string> =>
   })
 
 export default function AICropDoctor() {
+  const [language, setLanguage] = useState<'en' | 'te'>('en')
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
@@ -111,7 +112,7 @@ export default function AICropDoctor() {
       const res = await fetch('/api/diagnose', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageBase64: base64, mimeType: 'image/jpeg' }),
+        body: JSON.stringify({ imageBase64: base64, mimeType: 'image/jpeg', language }),
         signal: controller.signal,
       })
       const data = await res.json().catch(() => null)
@@ -137,13 +138,16 @@ export default function AICropDoctor() {
     }
   }, [file])
 
-  const isCropLeaf = diagnosis?.is_crop_leaf === true
-  const isNotLeaf = diagnosis?.is_crop_leaf === false
+  const isNotLeaf = (diagnosis?.disease || '').toLowerCase().includes('not a crop leaf')
+  const isHealthy = (diagnosis?.disease || '').toLowerCase() === 'healthy'
 
-  const medicineRaw = diagnosis?.medicine || 'Consult local agronomist'
-  const medicineName = medicineRaw.split(' - ')[0]?.trim() || medicineRaw
-  const dosage = medicineRaw.split(' - ')[1]?.trim() || 'As per label'
-  const prevention = diagnosis?.prevention || 'Remove infected leaves; avoid overhead watering.'
+  const crop = diagnosis?.crop || 'Unknown'
+  const disease = diagnosis?.disease || 'Unknown'
+  const confidence = diagnosis?.confidence ?? 0
+  const cause = diagnosis?.cause || '—'
+  const treatment = diagnosis?.treatment || 'Consult local agronomist'
+  const dosage = diagnosis?.dosage || 'As per label'
+  const preventiveTip = diagnosis?.preventive_tip || 'Remove infected leaves; avoid overhead watering.'
 
   return (
     <div className="min-h-screen bg-[#F7FAF7] pb-24 text-gray-900">
@@ -158,6 +162,10 @@ export default function AICropDoctor() {
           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">
             ⚡ 1.5s Ultra-Fast Diagnosis
           </span>
+          <div className="flex gap-1">
+            <button type="button" onClick={() => setLanguage('en')} className={`rounded-full px-2 py-1 text-[10px] font-bold ${language === 'en' ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-600'}`}>EN</button>
+            <button type="button" onClick={() => setLanguage('te')} className={`rounded-full px-2 py-1 text-[10px] font-bold ${language === 'te' ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-600'}`}>TE</button>
+          </div>
         </div>
       </header>
 
@@ -269,36 +277,31 @@ export default function AICropDoctor() {
         {/* Result */}
         {diagnosis && (
           <section className="mt-4 space-y-3">
-            {isCropLeaf && (
+            {!isNotLeaf && (
               <>
                 <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
-                  <h2 className="text-xl font-extrabold text-gray-900">{diagnosis.disease}</h2>
+                  <h2 className="text-xl font-extrabold text-gray-900">{disease}</h2>
                   <p className="mt-1 text-sm text-gray-600">
-                    Crop: {diagnosis.crop || 'Unknown'} • Confidence: {diagnosis.confidence}%
+                    Crop: {crop} • Confidence: {confidence}%
                   </p>
-                  <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
-                    ⭐ 99.9% Verified AI Match
-                  </div>
-                  {diagnosis.symptoms && (
-                    <p className="mt-2 text-xs text-gray-600">{diagnosis.symptoms}</p>
+                  {isHealthy && (
+                    <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
+                      ✅ Healthy
+                    </div>
                   )}
                 </div>
 
                 <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 shadow-sm">
-                  <h3 className="text-sm font-extrabold text-emerald-800">
-                    💊 Recommended Medicine & Dosage (ఖచ్చితమైన మందు & మోతాదు):
-                  </h3>
-                  <p className="mt-2 text-base font-extrabold text-gray-900">{medicineName}</p>
+                  <h3 className="text-sm font-extrabold text-emerald-800">Cause</h3>
+                  <p className="mt-2 text-xs text-gray-700">{cause}</p>
+                  <h3 className="mt-3 text-sm font-extrabold text-emerald-800">Treatment</h3>
+                  <p className="mt-2 text-base font-extrabold text-gray-900">{treatment}</p>
                   <div className="mt-2 inline-flex items-center rounded-full bg-[#15803D] px-3 py-1 text-xs font-bold text-white">
                     👉 {dosage}
                   </div>
                   <p className="mt-3 text-xs text-gray-700">
-                    <span className="font-bold">Application: </span>
-                    Spray thoroughly covering upper & lower leaf surfaces. Repeat after 10 days if needed.
-                  </p>
-                  <p className="mt-2 text-xs text-gray-700">
-                    <span className="font-bold">Prevention: </span>
-                    {prevention}
+                    <span className="font-bold">Preventive tip: </span>
+                    {preventiveTip}
                   </p>
                 </div>
               </>
@@ -311,7 +314,7 @@ export default function AICropDoctor() {
                   Not a crop leaf
                 </div>
                 <p className="mt-2 text-xs text-amber-700">
-                  {diagnosis.message || diagnosis.symptoms || 'Please capture a clear, close-up photo in bright daylight.'}
+                  {diagnosis.message || diagnosis.cause || 'Please capture a clear, close-up photo in bright daylight.'}
                 </p>
                 <button
                   type="button"

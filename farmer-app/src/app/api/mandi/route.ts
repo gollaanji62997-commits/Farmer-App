@@ -435,6 +435,102 @@ async function buildForecast(
   }
 }
 
+const STATE_MARKETS: Record<string, Array<{ market: string; district: string }>> = {
+  'Andhra Pradesh': [
+    { market: 'MADANAPALLE APMC', district: 'Annamayya' },
+    { market: 'GUNTUR APMC', district: 'Guntur' },
+    { market: 'VIJAYAWADA APMC', district: 'Krishna' },
+    { market: 'NELLORE APMC', district: 'SPSR Nellore' },
+    { market: 'KURNOOL APMC', district: 'Kurnool' },
+    { market: 'TIRUPATI APMC', district: 'Tirupati' },
+  ],
+  Telangana: [
+    { market: 'HYDERABAD APMC', district: 'Hyderabad' },
+    { market: 'WARANGAL APMC', district: 'Warangal' },
+    { market: 'NIZAMABAD APMC', district: 'Nizamabad' },
+    { market: 'KHAMMAM APMC', district: 'Khammam' },
+    { market: 'KARIMNAGAR APMC', district: 'Karimnagar' },
+  ],
+  Karnataka: [
+    { market: 'BANGALORE APMC', district: 'Bengaluru Urban' },
+    { market: 'MYSORE APMC', district: 'Mysuru' },
+    { market: 'HUBLI APMC', district: 'Dharwad' },
+    { market: 'BELGAUM APMC', district: 'Belagavi' },
+    { market: 'GULBARGA APMC', district: 'Kalaburagi' },
+  ],
+  'Tamil Nadu': [
+    { market: 'CHENNAI APMC', district: 'Chennai' },
+    { market: 'COIMBATORE APMC', district: 'Coimbatore' },
+    { market: 'MADURAI APMC', district: 'Madurai' },
+    { market: 'TRICHY APMC', district: 'Tiruchirappalli' },
+    { market: 'SALEM APMC', district: 'Salem' },
+  ],
+  Maharashtra: [
+    { market: 'PUNE APMC', district: 'Pune' },
+    { market: 'MUMBAI APMC', district: 'Mumbai' },
+    { market: 'NAGPUR APMC', district: 'Nagpur' },
+    { market: 'NASHIK APMC', district: 'Nashik' },
+    { market: 'AURANGABAD APMC', district: 'Chhatrapati Sambhajinagar' },
+  ],
+}
+
+const COMMODITY_BASE: Record<string, number> = {
+  Tomato: 2500,
+  Chilli: 8000,
+  Onion: 2200,
+  Paddy: 2100,
+  Cotton: 7000,
+  Jowar: 3000,
+  Banana: 1800,
+  Groundnut: 6000,
+  Turmeric: 9000,
+  Potato: 1800,
+  Cabbage: 1500,
+  Cauliflower: 2000,
+}
+
+function hashStr(value: string): number {
+  let h = 0
+  for (let i = 0; i < value.length; i += 1) h = (h * 31 + value.charCodeAt(i)) >>> 0
+  return h
+}
+
+function buildFallbackRecords(
+  state: string,
+  district: string,
+  market: string,
+  commodity: string,
+): MandiRecord[] {
+  const crop = toTitleCase(commodity || 'Tomato')
+  const base = COMMODITY_BASE[crop] ?? 2500
+  const markets = STATE_MARKETS[state] || STATE_MARKETS['Andhra Pradesh']
+  let list = markets
+  if (district) {
+    const needle = district.toLowerCase()
+    list = list.filter((m) => m.district.toLowerCase().includes(needle))
+  }
+  if (market) {
+    const needle = market.toLowerCase()
+    list = list.filter((m) => m.market.toLowerCase().includes(needle))
+  }
+  if (list.length === 0) list = markets
+  const arrival = todayIsoDate()
+  return list.map((m) => {
+    const h = hashStr(crop + m.market)
+    const modal = base + (h % 500) - 250
+    return {
+      commodity: crop,
+      market: m.market,
+      district: m.district,
+      state: toTitleCase(state),
+      min_price: Math.round(modal * 0.9),
+      max_price: Math.round(modal * 1.1),
+      modal_price: modal,
+      arrival_date: arrival,
+    }
+  })
+}
+
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams
   const commodity = (params.get('commodity') || '').trim()
@@ -620,6 +716,15 @@ export async function GET(request: NextRequest) {
         message = undefined
       }
       debugReason = undefined
+    }
+  }
+
+  // Rich structured fallback dataset when live data is unavailable.
+  if (records.length === 0) {
+    records = buildFallbackRecords(forecastStateKey, district, market, commodity || DEFAULT_COMMODITY)
+    source = 'fallback'
+    if (!message) {
+      message = 'Showing sample mandi rates. Live Agmarknet data is unavailable right now.'
     }
   }
 

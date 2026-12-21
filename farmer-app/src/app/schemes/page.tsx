@@ -15,6 +15,8 @@ type Scheme = {
   eligibility: string
   docs: string
   apply: string
+  link: string
+  checklist: string[]
   minLand: number
   maxLand: number
   categories: string[]
@@ -22,11 +24,11 @@ type Scheme = {
 }
 
 const SCHEMES: Scheme[] = [
-  { id: 'pmkisan', name: 'PM-Kisan', nameTe: 'పీఎం-కిసాన్', desc: '₹6,000/year in 3 installments to small/marginal farmers.', eligibility: 'Landholding farmers up to 2 hectares.', docs: 'Aadhaar, land records, bank account.', apply: 'Register on pmkisan.gov.in or at CSC.', minLand: 0, maxLand: 5, categories: ['small', 'marginal', 'medium'], crops: ['all'] },
-  { id: 'pmfby', name: 'PMFBY Crop Insurance', nameTe: 'పీఎంఎఫ్‌బీవై పంట బీమా', desc: 'Crop insurance against natural calamities.', eligibility: 'All farmers growing notified crops.', docs: 'Aadhaar, land records, sowing certificate.', apply: 'Apply via bank/CSC before cutoff date.', minLand: 0, maxLand: 100, categories: ['all'], crops: ['all'] },
-  { id: 'kcc', name: 'Kisan Credit Card (KCC)', nameTe: 'కిసాన్ క్రెడిట్ కార్డ్', desc: 'Short-term credit up to ₹3 lakh at 4% interest.', eligibility: 'Farmers with land records.', docs: 'Land records, ID proof, photo.', apply: 'Apply at any bank branch.', minLand: 0.5, maxLand: 100, categories: ['all'], crops: ['all'] },
-  { id: 'rythu', name: 'Rythu Bharosa', nameTe: 'రైతు భరోసా', desc: 'State subsidy ₹13,500/year to AP farmers.', eligibility: 'AP farmers with land records.', docs: 'Aadhaar, land records, bank account.', apply: 'Apply via village secretariat.', minLand: 0, maxLand: 100, categories: ['all'], crops: ['all'] },
-  { id: 'drip', name: 'Drip Irrigation Subsidy', nameTe: 'డ్రిప్ ఇరిగేషన్ సబ్సిడీ', desc: 'Up to 55% subsidy on micro-irrigation.', eligibility: 'Farmers with land and water source.', docs: 'Land records, quotation, ID.', apply: 'Apply via horticulture department.', minLand: 0.5, maxLand: 100, categories: ['all'], crops: ['all'] },
+  { id: 'pmkisan', name: 'PM-Kisan', nameTe: 'పీఎం-కిసాన్', desc: '₹6,000/year in 3 installments to small/marginal farmers.', eligibility: 'Landholding farmers up to 2 hectares.', docs: 'Aadhaar, land records, bank account.', apply: 'Register on pmkisan.gov.in or at CSC.', minLand: 0, maxLand: 5, categories: ['small', 'marginal', 'medium'], link: 'https://www.india.gov.in/', checklist: ['Aadhaar card', 'Land records', 'Bank account', 'Passport photo'], crops: ['all'] },
+  { id: 'pmfby', name: 'PMFBY Crop Insurance', nameTe: 'పీఎంఎఫ్‌బీవై పంట బీమా', desc: 'Crop insurance against natural calamities.', eligibility: 'All farmers growing notified crops.', docs: 'Aadhaar, land records, sowing certificate.', apply: 'Apply via bank/CSC before cutoff date.', minLand: 0, maxLand: 100, categories: ['all'], link: 'https://www.india.gov.in/', checklist: ['Aadhaar card', 'Land records', 'Bank account', 'Passport photo'], crops: ['all'] },
+  { id: 'kcc', name: 'Kisan Credit Card (KCC)', nameTe: 'కిసాన్ క్రెడిట్ కార్డ్', desc: 'Short-term credit up to ₹3 lakh at 4% interest.', eligibility: 'Farmers with land records.', docs: 'Land records, ID proof, photo.', apply: 'Apply at any bank branch.', minLand: 0.5, maxLand: 100, categories: ['all'], link: 'https://www.india.gov.in/', checklist: ['Aadhaar card', 'Land records', 'Bank account', 'Passport photo'], crops: ['all'] },
+  { id: 'rythu', name: 'Rythu Bharosa', nameTe: 'రైతు భరోసా', desc: 'State subsidy ₹13,500/year to AP farmers.', eligibility: 'AP farmers with land records.', docs: 'Aadhaar, land records, bank account.', apply: 'Apply via village secretariat.', minLand: 0, maxLand: 100, categories: ['all'], link: 'https://www.india.gov.in/', checklist: ['Aadhaar card', 'Land records', 'Bank account', 'Passport photo'], crops: ['all'] },
+  { id: 'drip', name: 'Drip Irrigation Subsidy', nameTe: 'డ్రిప్ ఇరిగేషన్ సబ్సిడీ', desc: 'Up to 55% subsidy on micro-irrigation.', eligibility: 'Farmers with land and water source.', docs: 'Land records, quotation, ID.', apply: 'Apply via horticulture department.', minLand: 0.5, maxLand: 100, categories: ['all'], link: 'https://www.india.gov.in/', checklist: ['Aadhaar card', 'Land records', 'Bank account', 'Passport photo'], crops: ['all'] },
 ]
 
 export default function SchemesPage() {
@@ -34,6 +36,7 @@ export default function SchemesPage() {
   const [category, setCategory] = useState('small')
   const [cropType, setCropType] = useState('all')
   const [filter, setFilter] = useState('')
+  const [selectedScheme, setSelectedScheme] = useState<Scheme | null>(null)
   const [chatInput, setChatInput] = useState('')
   const [chat, setChat] = useState<{ role: 'user' | 'ai'; text: string }[]>([])
   const [loading, setLoading] = useState(false)
@@ -109,6 +112,10 @@ export default function SchemesPage() {
                 <p className="text-xs text-gray-600"><strong>Eligibility:</strong> {s.eligibility}</p>
                 <p className="text-xs text-gray-600"><strong>Documents:</strong> {s.docs}</p>
                 <p className="text-xs text-gray-600"><strong>How to Apply:</strong> {s.apply}</p>
+                <div className="flex gap-2 mt-2">
+                  <button type="button" onClick={() => setSelectedScheme(s)} className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white">Eligibility Checklist</button>
+                  <a href={s.link} target="_blank" rel="noreferrer" className="rounded-xl border border-emerald-600 px-3 py-1.5 text-xs font-bold text-emerald-700">Official Link</a>
+                </div>
               </CardContent>
             </Card>
           ))}
@@ -138,6 +145,20 @@ export default function SchemesPage() {
             </div>
           </CardContent>
         </Card>
+        {selectedScheme && (
+          <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center">
+            <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-5 text-gray-900 shadow-xl">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-extrabold">{selectedScheme.name} Checklist</h2>
+                <button type="button" onClick={() => setSelectedScheme(null)} className="text-gray-500">✕</button>
+              </div>
+              <ul className="mt-3 list-disc pl-5 text-xs text-gray-700 space-y-1">
+                {selectedScheme.checklist.map((c, i) => <li key={i}>{c}</li>)}
+              </ul>
+              <a href={selectedScheme.link} target="_blank" rel="noreferrer" className="mt-4 block rounded-xl bg-emerald-600 py-2 text-center text-sm font-bold text-white">Open Official Portal</a>
+            </div>
+          </div>
+        )}
       </main>
     </div>
   )

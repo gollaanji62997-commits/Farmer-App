@@ -14,6 +14,7 @@ import { Product, ProductCategory } from '@/types'
 import { formatCurrency } from '@/lib/utils'
 import { fetchMarketplaceCrops, type CropCategoryKey, type MarketplaceCrop } from '@/lib/crops'
 import { buildTelUrl, buildWhatsAppUrl } from '@/lib/contact'
+import { supabase } from '@/lib/supabase'
 import { notify } from '@/lib/notify'
 
 const CATEGORY_OPTIONS: { value: 'all' | CropCategoryKey; en: string; te: string }[] = [
@@ -94,6 +95,20 @@ export default function MarketplacePage() {
 
   useEffect(() => {
     loadCrops()
+  }, [loadCrops])
+
+  // Real-time updates for the crops table.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const channel = supabase
+      .channel('marketplace-crops')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'crops' }, () => {
+        loadCrops()
+      })
+      .subscribe()
+    return () => {
+      supabase.removeChannel(channel)
+    }
   }, [loadCrops])
 
   const filteredCrops = useMemo(() => {
