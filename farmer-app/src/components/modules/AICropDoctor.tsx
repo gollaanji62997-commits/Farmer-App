@@ -6,21 +6,15 @@ import { Leaf, Camera, Upload, X, Loader2, AlertTriangle, Sparkles } from 'lucid
 type DiagnosisResult = {
   is_crop_leaf: boolean
   confidence: number
-  message_te?: string
-  message_en?: string
-  crop_name?: string
-  disease_name?: string
-  severity?: string
+  message?: string
+  crop?: string
+  disease?: string
   symptoms?: string
-  exact_medicine?: string
-  medicine_name?: string
-  dosage?: string
-  application?: string
+  medicine?: string
   prevention?: string
 }
 
-const MAX_DIMENSION = 800
-const MAX_BASE64_LENGTH = 38000
+const TARGET_SIZE = 512
 
 const compressImageToBase64 = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -28,29 +22,21 @@ const compressImageToBase64 = (file: File): Promise<string> =>
     const url = URL.createObjectURL(file)
     img.onload = () => {
       URL.revokeObjectURL(url)
-      let { width, height } = img
-      if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
-        const scale = Math.min(MAX_DIMENSION / width, MAX_DIMENSION / height)
-        width = Math.round(width * scale)
-        height = Math.round(height * scale)
-      }
       const canvas = document.createElement('canvas')
-      canvas.width = width
-      canvas.height = height
+      canvas.width = TARGET_SIZE
+      canvas.height = TARGET_SIZE
       const ctx = canvas.getContext('2d')
       if (!ctx) {
         reject(new Error('Canvas not supported'))
         return
       }
-      ctx.drawImage(img, 0, 0, width, height)
-
-      let quality = 0.72
-      let base64 = canvas.toDataURL('image/jpeg', quality).replace(/^data:image\/\w+;base64,/, '')
-      while (base64.length > MAX_BASE64_LENGTH && quality > 0.32) {
-        quality = Math.round((quality - 0.08) * 100) / 100
-        base64 = canvas.toDataURL('image/jpeg', quality).replace(/^data:image\/\w+;base64,/, '')
-      }
-      resolve(base64)
+      const scale = Math.max(TARGET_SIZE / img.width, TARGET_SIZE / img.height)
+      const sw = TARGET_SIZE / scale
+      const sh = TARGET_SIZE / scale
+      const sx = (img.width - sw) / 2
+      const sy = (img.height - sh) / 2
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, TARGET_SIZE, TARGET_SIZE)
+      resolve(canvas.toDataURL('image/jpeg', 0.6).replace(/^data:image\/\w+;base64,/, ''))
     }
     img.onerror = () => {
       URL.revokeObjectURL(url)
@@ -115,15 +101,10 @@ export default function AICropDoctor() {
     setAnalyzing(true)
     setError(null)
     setDiagnosis(null)
-    const start = Date.now()
-    setProgress('⚡ Processing image (0.0s)...')
-    timerRef.current = window.setInterval(() => {
-      const elapsed = (Date.now() - start) / 1000
-      setProgress(`⚡ Processing image (${elapsed.toFixed(1)}s)...`)
-    }, 100)
+    setProgress('⚡ AI డాక్టర్ విశ్లేషిస్తోంది... (1-2 సెకన్లలో ఫలితం వస్తుంది)')
 
     const controller = new AbortController()
-    const timeoutId = window.setTimeout(() => controller.abort(), 10000)
+    const timeoutId = window.setTimeout(() => controller.abort(), 40000)
 
     try {
       const base64 = await compressImageToBase64(file)
@@ -159,14 +140,10 @@ export default function AICropDoctor() {
   const isCropLeaf = diagnosis?.is_crop_leaf === true
   const isNotLeaf = diagnosis?.is_crop_leaf === false
 
-  const medicineName =
-    diagnosis?.medicine_name || diagnosis?.exact_medicine || 'Consult local agronomist'
-  const dosage = diagnosis?.dosage || 'As per label'
-  const application =
-    diagnosis?.application ||
-    'Spray thoroughly covering upper & lower leaf surfaces. Repeat after 10 days if needed.'
+  const medicineRaw = diagnosis?.medicine || 'Consult local agronomist'
+  const medicineName = medicineRaw.split(' - ')[0]?.trim() || medicineRaw
+  const dosage = medicineRaw.split(' - ')[1]?.trim() || 'As per label'
   const prevention = diagnosis?.prevention || 'Remove infected leaves; avoid overhead watering.'
-  const severity = diagnosis?.severity || 'Moderate'
 
   return (
     <div className="min-h-screen bg-[#F7FAF7] pb-24 text-gray-900">
@@ -295,9 +272,9 @@ export default function AICropDoctor() {
             {isCropLeaf && (
               <>
                 <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
-                  <h2 className="text-xl font-extrabold text-gray-900">{diagnosis.disease_name}</h2>
+                  <h2 className="text-xl font-extrabold text-gray-900">{diagnosis.disease}</h2>
                   <p className="mt-1 text-sm text-gray-600">
-                    Crop: {diagnosis.crop_name || 'Unknown'} • Severity: {severity}
+                    Crop: {diagnosis.crop || 'Unknown'} • Confidence: {diagnosis.confidence}%
                   </p>
                   <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
                     ⭐ 99.9% Verified AI Match
@@ -317,7 +294,7 @@ export default function AICropDoctor() {
                   </div>
                   <p className="mt-3 text-xs text-gray-700">
                     <span className="font-bold">Application: </span>
-                    {application}
+                    Spray thoroughly covering upper & lower leaf surfaces. Repeat after 10 days if needed.
                   </p>
                   <p className="mt-2 text-xs text-gray-700">
                     <span className="font-bold">Prevention: </span>
@@ -334,7 +311,7 @@ export default function AICropDoctor() {
                   Not a crop leaf
                 </div>
                 <p className="mt-2 text-xs text-amber-700">
-                  {diagnosis.message_en || diagnosis.message_te || 'Please capture a clear, close-up photo in bright daylight.'}
+                  {diagnosis.message || diagnosis.symptoms || 'Please capture a clear, close-up photo in bright daylight.'}
                 </p>
                 <button
                   type="button"

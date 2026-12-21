@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
+export const dynamic = 'force-dynamic'
 
 type DiagnoseBody = {
   imageBase64?: string
@@ -10,37 +11,19 @@ type DiagnoseBody = {
 
 const MAX_BASE64_LENGTH = 8 * 1024 * 1024
 
-const PROMPT = `You are an expert Indian agricultural plant pathologist. Analyze the uploaded crop leaf photo and identify the SINGLE most likely disease. NEVER use vague language like 'might be', 'could be', 'or', or list 2-3 possible diseases. Return strictly JSON with:
-- is_crop_leaf (boolean)
-- crop_name (string)
-- disease_name (string - EXACTLY ONE specific disease name in English and Telugu, e.g. 'Leaf Spot Disease (ఆకు మచ్చ తెగులు)', or 'Healthy Leaf (ఆరోగ్యకరమైన ఆకు)')
-- confidence (number 0-100)
-- symptoms (1 short sentence explaining why it matches this exact disease)
-- exact_medicine (1 specific fungicide/pesticide name with exact dosage per liter of water)
-- medicine_name (bold medicine name, e.g. 'CARBENDAZIM 50% WP (Bavistin / కార్బెండజిమ్)')
-- dosage (exact dosage badge text, e.g. '1 Gram per 1 Liter of water (1 గ్రాము / 1 లీటర్ నీటికి)')
-- application (clear application method sentence)
-- severity (Moderate or High)
-- prevention (1 short actionable step)
-If the image is too blurry or not a crop leaf, set is_crop_leaf: false or confidence < 50 and ask the farmer to retake a clear, close-up photo in bright daylight.
-
-First verify whether the image actually shows a real plant/crop leaf. If it is a human face, body part, wall, floor, remote, text screenshot, animal, or blurry/dark non-leaf object, return:
-{ "is_crop_leaf": false, "confidence": 0, "message_te": "ఇది పంట ఆకు కాదు / Not a crop leaf", "message_en": "ఇది పంట ఆకు కాదు / Not a crop leaf", "symptoms": "Please retake a clear, close-up photo in bright daylight." }
-
-Return ONLY valid JSON. When is_crop_leaf is true use this shape:
+const PROMPT = `Identify the SINGLE most likely disease on this crop leaf. Return strictly:
 {
   "is_crop_leaf": true,
-  "crop_name": "exact crop name",
-  "disease_name": "EXACTLY ONE specific disease name in English and Telugu",
-  "confidence": 0-100,
-  "symptoms": "1 short sentence explaining why it matches this exact disease",
-  "exact_medicine": "1 specific fungicide/pesticide name with exact dosage per liter of water",
-  "prevention": "1 short actionable step",
-  "message_te": "",
-  "message_en": ""
+  "crop": "Chilli / మిర్చి",
+  "disease": "Cercospora Leaf Spot (ఆకు మచ్చ తెగులు)",
+  "confidence": 98,
+  "symptoms": "Circular brown spots with yellow halos on leaves.",
+  "medicine": "Carbendazim 50% WP (కార్బెండజిమ్) - 1g / 1 Liter water or Mancozeb 75% WP - 2.5g / 1 Liter water",
+  "prevention": "Remove infected leaves; spray in morning."
 }
-When is_crop_leaf is false return exactly:
-{ "is_crop_leaf": false, "confidence": 0, "message_te": "ఇది పంట ఆకు కాదు / Not a crop leaf", "message_en": "ఇది పంట ఆకు కాదు / Not a crop leaf", "symptoms": "Please retake a clear, close-up photo in bright daylight." }`
+If the image is not a crop leaf, return:
+{"is_crop_leaf":false,"crop":"","disease":"","confidence":0,"symptoms":"","medicine":"","prevention":"Please retake a clear, close-up photo in bright daylight."}
+Return ONLY valid JSON. No markdown.`
 
 function geminiErrorDetails(data: unknown, text: string, status: number): string {
   if (data && typeof data === 'object') {
@@ -83,39 +66,20 @@ export async function POST(request: NextRequest) {
       generationConfig: { temperature: 0.1, responseMimeType: 'application/json' },
     }
 
-    const callGemini = async (model: string) => {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        cache: 'no-store',
-      })
-      const text = await res.text()
-      let data: unknown = null
-      try {
-        data = JSON.parse(text)
-      } catch {
-        data = null
-      }
-      return { res, data, text }
-    }
-
-    let { res, data, text } = await callGemini('gemini-3.8-flash')
-
-    if (!res.ok && res.status === 404) {
-      const fallback = await callGemini('gemini-3.8-flash')
-      res = fallback.res
-      data = fallback.data
-      text = fallback.text
-    }
-
-    if (!res.ok && (res.status === 429 || res.status === 503)) {
-      await new Promise((resolve) => setTimeout(resolve, 1200))
-      const retry = await callGemini('gemini-3.8-flash')
-      res = retry.res
-      data = retry.data
-      text = retry.text
+    const model = 'gemini-2.5-flash'
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      cache: 'no-store',
+    })
+    const text = await res.text()
+    let data: unknown = null
+    try {
+      data = JSON.parse(text)
+    } catch {
+      data = null
     }
 
     if (!res.ok) {
