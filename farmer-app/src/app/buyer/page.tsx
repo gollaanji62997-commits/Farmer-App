@@ -12,6 +12,7 @@ import {
   MapPin,
 } from 'lucide-react'
 import OrderChatDrawer from '@/components/OrderChatDrawer'
+import { supabase } from '@/lib/supabase'
 
 type Lang = 'te' | 'en'
 
@@ -126,7 +127,7 @@ export default function BuyerPage() {
     setQtyError('')
   }
 
-  const placeOrder = () => {
+  const placeOrder = async () => {
     if (!orderModal) return
     if (qty <= 0) { setQtyError(t('పరిమాణం > 0 ఉండాలి.', 'Quantity must be > 0.')); return }
     if (qty > orderModal.availableKg) { setQtyError(t('అందుబాటులో లేదు.', 'Exceeds available.')); return }
@@ -151,6 +152,22 @@ export default function BuyerPage() {
         { status: 'Placed', timestamp: new Date().toISOString(), note: 'Order placed by buyer.' },
         { status: 'Escrow Protected', timestamp: new Date().toISOString(), note: 'Payment locked in escrow.' },
       ],
+    }
+    try {
+      await supabase.from('orders').insert({
+        id,
+        buyer_name: buyerName,
+        farmer_name: orderModal.farmerName,
+        crop_name: orderModal.crop,
+        quantity_kg: qty,
+        price_per_kg: orderModal.pricePerKg,
+        total_amount: total,
+        status: 'Escrow Protected',
+        delivery_otp: otp,
+        created_at: order.createdAt,
+      })
+    } catch {
+      // ignore
     }
     try {
       const raw = localStorage.getItem(ORDERS_KEY)

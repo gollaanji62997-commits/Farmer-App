@@ -208,6 +208,7 @@ export default function BuyerView() {
       } else {
         const total = currentPrice * qty
         const orderId = `ord-${Date.now()}`
+        const otp = String(Math.floor(1000 + Math.random() * 9000))
         await supabase.from('orders').insert({
           id: orderId,
           buyer_name: 'Buyer',
@@ -218,6 +219,7 @@ export default function BuyerView() {
           total_amount: total,
           payment_mode: paymentMode,
           status: 'PENDING',
+          delivery_otp: otp,
           created_at: record.createdAt,
         })
         try {

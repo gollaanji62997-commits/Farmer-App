@@ -8,9 +8,12 @@ export interface SupabaseOrderRow {
   buyer_id: string | null
   farmer_id: string | null
   quantity: number | null
+  quantity_kg?: number | null
   total_price: number | null
+  total_amount?: number | null
   status: string | null
   delivery_address: string | Record<string, unknown> | null
+  delivery_otp?: string | null
   created_at?: string | null
 }
 
@@ -22,6 +25,7 @@ export interface NewOrderRow {
   total_price: number
   status: 'pending'
   delivery_address: string
+  delivery_otp?: string
 }
 
 export interface RemoteOrder extends Order {
@@ -101,14 +105,18 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
     if (!isValidUuid(row.farmer_id)) {
       throw new Error('This product has no valid farmer ID.')
     }
+    const otp = row.delivery_otp || String(Math.floor(1000 + Math.random() * 9000))
     return {
       crop_id: row.crop_id,
       buyer_id: buyerId,
       farmer_id: row.farmer_id,
       quantity: row.quantity,
+      quantity_kg: row.quantity,
       total_price: row.total_price,
+      total_amount: row.total_price,
       status: row.status,
       delivery_address: row.delivery_address,
+      delivery_otp: otp,
     }
   })
 

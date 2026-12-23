@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { useAuthStore } from '@/stores/auth-store'
+import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { isValidUuid } from '@/lib/utils'
 import {
   ArrowLeft,
   Printer,
@@ -39,76 +42,72 @@ type Dispute = { orderId: string; reason: string; createdAt: string }
 
 type Review = { orderId: string; rating: number; comment: string; createdAt: string }
 
-const STORAGE_KEY = 'ff_orders_v2'
 const DISPUTES_KEY = 'ff_disputes'
 const REVIEWS_KEY = 'ff_reviews'
 
-const SEED: Order[] = [
-  {
-    id: 'FF-2026-1042',
-    escrowRefId: 'ESC-99281',
-    crop: 'Tomato',
-    quantityKg: 50,
-    pricePerKg: 22,
-    totalAmount: 1100,
-    farmerName: 'Ramesh Reddy',
-    buyerName: 'Sita Devi',
-    village: 'Madanapalle',
-    createdAt: new Date(Date.now() - 86400000).toISOString(),
-    deliveryOtp: '4821',
-    status: 'In Transit',
-    timeline: [
-      { status: 'Placed', timestamp: new Date(Date.now() - 86400000).toISOString(), note: 'Order placed by buyer.' },
-      { status: 'Escrow Protected', timestamp: new Date(Date.now() - 82800000).toISOString(), note: 'Payment locked in escrow.' },
-      { status: 'In Transit', timestamp: new Date(Date.now() - 43200000).toISOString(), note: 'Dispatched by farmer.' },
-    ],
-  },
-  {
-    id: 'FF-2026-1043',
-    escrowRefId: 'ESC-99282',
-    crop: 'Onion',
-    quantityKg: 30,
-    pricePerKg: 24,
-    totalAmount: 720,
-    farmerName: 'Lakshmi Devi',
-    buyerName: 'Ravi Kumar',
-    village: 'Kurnool',
-    createdAt: new Date(Date.now() - 2 * 86400000).toISOString(),
-    deliveryOtp: '7392',
-    status: 'In Transit',
-    timeline: [
-      { status: 'Placed', timestamp: new Date(Date.now() - 2 * 86400000).toISOString(), note: 'Order placed by buyer.' },
-      { status: 'Escrow Protected', timestamp: new Date(Date.now() - 2 * 86400000 + 3600000).toISOString(), note: 'Payment locked in escrow.' },
-      { status: 'In Transit', timestamp: new Date(Date.now() - 86400000).toISOString(), note: 'Dispatched by farmer.' },
-    ],
-  },
-  {
-    id: 'FF-2026-1041',
-    escrowRefId: 'ESC-99280',
-    crop: 'Paddy',
-    quantityKg: 100,
-    pricePerKg: 21,
-    totalAmount: 2100,
-    farmerName: 'Venkat Rao',
-    buyerName: 'Anitha',
-    village: 'Guntur',
-    createdAt: new Date(Date.now() - 5 * 86400000).toISOString(),
-    deliveryOtp: '1122',
-    status: 'Delivered',
-    timeline: [
-      { status: 'Placed', timestamp: new Date(Date.now() - 5 * 86400000).toISOString(), note: 'Order placed by buyer.' },
-      { status: 'Escrow Protected', timestamp: new Date(Date.now() - 5 * 86400000 + 3600000).toISOString(), note: 'Payment locked in escrow.' },
-      { status: 'In Transit', timestamp: new Date(Date.now() - 4 * 86400000).toISOString(), note: 'Dispatched by farmer.' },
-      { status: 'Delivered', timestamp: new Date(Date.now() - 3 * 86400000).toISOString(), note: 'Delivery OTP verified. Payment released.' },
-    ],
-  },
-]
+function mapRow(
+  r: Record<string, unknown>,
+  cropMap: Map<string, string>,
+  profileMap: Map<string, string>,
+): Order {
+  const id = String(r.id ?? '')
+  const cropId = r.crop_id === null || r.crop_id === undefined ? '' : String(r.crop_id)
+  const cropName =
+    (typeof r.crop_name === 'string' && r.crop_name) ||
+    (typeof r.crop === 'string' && r.crop) ||
+    cropMap.get(cropId) ||
+    'Crop'
+  const buyerId = r.buyer_id === null || r.buyer_id === undefined ? '' : String(r.buyer_id)
+  const farmerId = r.farmer_id === null || r.farmer_id === undefined ? '' : String(r.farmer_id)
+  const buyerName =
+    (typeof r.buyer_name === 'string' && r.buyer_name) ||
+    profileMap.get(buyerId) ||
+    'Buyer'
+  const farmerName =
+    (typeof r.farmer_name === 'string' && r.farmer_name) ||
+    profileMap.get(farmerId) ||
+    'Farmer'
+  const quantityKg = Number(r.quantity_kg ?? r.quantity ?? 0)
+  const pricePerKg = Number(r.price_per_kg ?? 0)
+  const totalAmount = Number(r.total_amount ?? r.total_price ?? 0)
+  const deliveryOtp = String(r.delivery_otp ?? r.otp ?? r.deliveryOtp ?? '')
+  const statusRaw = typeof r.status === 'string' ? r.status : 'Placed'
+  const validStatuses: Order['status'][] = ['Placed', 'Escrow Protected', 'In Transit', 'Delivered', 'Disputed / Frozen', 'Refunded']
+  const status = (validStatuses.includes(statusRaw as Order['status']) ? statusRaw : 'Placed') as Order['status']
+  const createdAt = typeof r.created_at === 'string' ? r.created_at : new Date().toISOString()
+  const escrowRefId =
+    (typeof r.escrow_ref_id === 'string' && r.escrow_ref_id) ||
+    (typeof r.escrowRefId === 'string' && r.escrowRefId) ||
+    `ESC-${id.slice(-5) || '00000'}`
+  const village =
+    (typeof r.village === 'string' && r.village) ||
+    (typeof r.delivery_address === 'string' && r.delivery_address) ||
+    ''
+  const timeline: TimelineEntry[] = [{ status: 'Placed', timestamp: createdAt, note: 'Order loaded from database.' }]
+  return {
+    id,
+    escrowRefId,
+    crop: cropName,
+    quantityKg,
+    pricePerKg,
+    totalAmount,
+    farmerName,
+    buyerName,
+    village,
+    createdAt,
+    deliveryOtp,
+    status,
+    timeline,
+  }
+}
 
 export default function OrdersPage() {
   const router = useRouter()
+  const authUser = useAuthStore((s) => s.user)
   const [lang, setLang] = useState<Lang>('te')
   const [orders, setOrders] = useState<Order[]>([])
   const [user, setUser] = useState<{ name?: string; role?: string } | null>(null)
+  const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState<'Active' | 'History' | 'Disputed' | 'All'>('Active')
 
   const [otpModal, setOtpModal] = useState<Order | null>(null)
@@ -139,23 +138,6 @@ export default function OrdersPage() {
       setUser(null)
     }
     try {
-      const raw = localStorage.getItem(STORAGE_KEY)
-      if (raw) {
-        const parsed = JSON.parse(raw)
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setOrders(parsed as Order[])
-        } else {
-          setOrders(SEED)
-          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED)) } catch { /* ignore */ }
-        }
-      } else {
-        setOrders(SEED)
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED)) } catch { /* ignore */ }
-      }
-    } catch {
-      setOrders(SEED)
-    }
-    try {
       const raw = localStorage.getItem(REVIEWS_KEY)
       if (raw) {
         const parsed = JSON.parse(raw)
@@ -166,14 +148,84 @@ export default function OrdersPage() {
     }
   }, [])
 
+  const userId = authUser?.id || user?.name || null
+
   useEffect(() => {
-    if (orders.length === 0) return
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(orders))
-    } catch {
-      // ignore
+    if (typeof window === 'undefined') return
+    if (!isSupabaseConfigured) {
+      setLoading(false)
+      setOrders([])
+      return
     }
-  }, [orders])
+    let active = true
+    const load = async () => {
+      setLoading(true)
+      try {
+        let uid = authUser?.id
+        if (!uid) {
+          try {
+            const raw = localStorage.getItem('ff_user')
+            if (raw) uid = JSON.parse(raw)?.id
+          } catch {
+            uid = undefined
+          }
+        }
+        let query = supabase.from('orders').select('*').order('created_at', { ascending: false })
+        if (uid && isValidUuid(uid)) {
+          query = query.or(`buyer_id.eq.${uid},farmer_id.eq.${uid}`)
+        }
+        const { data, error } = await query
+        if (error) {
+          console.error('orders fetch error:', error)
+          if (active) setOrders([])
+          return
+        }
+        const rows = (data ?? []) as Record<string, unknown>[]
+        const cropIds = Array.from(
+          new Set(rows.map((r) => r.crop_id).filter((v): v is string | number => v !== null && v !== undefined)),
+        )
+        const cropMap = new Map<string, string>()
+        if (cropIds.length > 0) {
+          const { data: cropsData } = await supabase.from('crops').select('id, crop_name, name').in('id', cropIds)
+          for (const c of cropsData ?? []) {
+            const raw = c as Record<string, unknown>
+            cropMap.set(String(raw.id), String(raw.crop_name ?? raw.name ?? 'Crop'))
+          }
+        }
+        const profileIds = Array.from(
+          new Set(
+            rows
+              .flatMap((r) => [r.buyer_id, r.farmer_id])
+              .filter((v): v is string => typeof v === 'string' && v.length > 0),
+          ),
+        )
+        const profileMap = new Map<string, string>()
+        if (profileIds.length > 0 && profileIds.every(isValidUuid)) {
+          const { data: profs } = await supabase.from('profiles').select('id, full_name').in('id', profileIds)
+          for (const p of profs ?? []) {
+            const raw = p as Record<string, unknown>
+            if (typeof raw.id === 'string') profileMap.set(raw.id, String(raw.full_name ?? ''))
+          }
+        }
+        if (active) setOrders(rows.map((r) => mapRow(r, cropMap, profileMap)))
+      } catch (err) {
+        console.error('orders load error:', err)
+        if (active) setOrders([])
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    load()
+    return () => {
+      active = false
+    }
+  }, [authUser?.id, userId])
+
+  useEffect(() => {
+    if (!toast) return
+    const id = setTimeout(() => setToast(null), 3000)
+    return () => clearTimeout(id)
+  }, [toast])
 
   useEffect(() => {
     try {
@@ -183,11 +235,14 @@ export default function OrdersPage() {
     }
   }, [reviews])
 
-  useEffect(() => {
-    if (!toast) return
-    const id = setTimeout(() => setToast(null), 3000)
-    return () => clearTimeout(id)
-  }, [toast])
+  const persistStatus = async (orderId: string, newStatus: Order['status']) => {
+    if (!isSupabaseConfigured) return
+    try {
+      await supabase.from('orders').update({ status: newStatus }).eq('id', orderId)
+    } catch (err) {
+      console.error('order status update error:', err)
+    }
+  }
 
   const updateStatus = (orderId: string, newStatus: Order['status'], note: string) => {
     setOrders((prev) =>
@@ -197,6 +252,7 @@ export default function OrdersPage() {
         return { ...o, status: newStatus, timeline: [...o.timeline, entry] }
       }),
     )
+    void persistStatus(orderId, newStatus)
   }
 
   const lockEscrow = (o: Order) => {
@@ -327,10 +383,6 @@ export default function OrdersPage() {
       </header>
 
       <main className="max-w-3xl mx-auto px-4 py-6 space-y-5">
-        <div className="rounded-2xl bg-blue-50 border border-blue-200 p-3 text-xs text-blue-800">
-          Escrow Prototype Mode: Simulated secure payment tracking for testing. Real money transfers require backend UPI/Escrow gateway integration (e.g., Razorpay Route).
-        </div>
-
         {/* Tabs */}
         <div className="grid grid-cols-4 gap-2">
           {([
@@ -352,7 +404,13 @@ export default function OrdersPage() {
           ))}
         </div>
 
-        {filtered.length === 0 && (
+        {loading && (
+          <div className="rounded-2xl bg-white p-6 shadow-sm border border-gray-100 text-center text-gray-500 text-sm">
+            {t('లోడ్ అవుతోంది...', 'Loading orders...')}
+          </div>
+        )}
+
+        {!loading && filtered.length === 0 && (
           <div className="rounded-2xl bg-white p-6 shadow-sm border border-gray-100 text-center text-gray-500 text-sm">
             {t('ఆర్డర్లు లేవు.', 'No orders.')}
           </div>
