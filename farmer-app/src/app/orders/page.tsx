@@ -121,8 +121,21 @@ function mapRow(
   const totalAmount = Number(r.total_amount ?? r.total_price ?? 0)
   const deliveryOtp = String(r.otp ?? r.delivery_otp ?? r.deliveryOtp ?? '')
   const statusRaw = typeof r.status === 'string' ? r.status : 'Placed'
-  const validStatuses: Order['status'][] = ['Placed', 'Escrow Protected', 'In Transit', 'Delivered', 'Disputed / Frozen', 'Refunded']
-  const status = (validStatuses.includes(statusRaw as Order['status']) ? statusRaw : 'Placed') as Order['status']
+  const normalizeStatus = (raw: string): Order['status'] => {
+    const key = raw.trim().toLowerCase().replace(/[\s_]+/g, ' ')
+    if (key === 'placed' || key === 'pending' || key === 'accepted' || key === 'confirmed' || key === 'new') return 'Placed'
+    if (key === 'escrow protected' || key === 'escrow' || key === 'locked' || key === 'secured') return 'Escrow Protected'
+    if (key === 'in transit' || key === 'intransit' || key === 'transit' || key === 'dispatched' || key === 'shipped' || key === 'in progress' || key === 'processing') return 'In Transit'
+    if (key === 'delivered' || key === 'complete' || key === 'completed') return 'Delivered'
+    if (key === 'disputed / frozen' || key === 'disputed' || key === 'frozen' || key === 'dispute') return 'Disputed / Frozen'
+    if (key === 'refunded' || key === 'refund') return 'Refunded'
+    // Case-insensitive match against the canonical UI statuses.
+    const validStatuses: Order['status'][] = ['Placed', 'Escrow Protected', 'In Transit', 'Delivered', 'Disputed / Frozen', 'Refunded']
+    const match = validStatuses.find((s) => s.toLowerCase() === key)
+    if (match) return match
+    return 'Placed'
+  }
+  const status = normalizeStatus(statusRaw)
   const createdAt = typeof r.created_at === 'string' ? r.created_at : new Date().toISOString()
   const escrowRefId =
     (typeof r.escrow_ref_id === 'string' && r.escrow_ref_id) ||
@@ -437,11 +450,21 @@ export default function OrdersPage() {
 
   const reviewFor = (orderId: string) => reviews.find((r) => r.orderId === orderId)
 
-  const activeOrders = orders.filter((o) =>
-    o.status === 'Placed' || o.status === 'Escrow Protected' || o.status === 'In Transit',
-  )
-  const historyOrders = orders.filter((o) => o.status === 'Delivered' || o.status === 'Refunded')
-  const disputedOrders = orders.filter((o) => o.status === 'Disputed / Frozen')
+  const isActiveStatus = (s: string) => {
+    const key = String(s).toLowerCase().trim()
+    if (key === 'placed' || key === 'pending' || key === 'accepted' || key === 'confirmed' || key === 'escrow protected' || key === 'escrow' || key === 'in transit' || key === 'in_transit' || key === 'dispatched' || key === 'shipped' || key === 'processing' || key === 'in progress' || key === 'transit' || key === 'locked' || key === 'secured' || key === 'new') return true
+    if (key.includes('transit') || key.includes('pending') || key.includes('accepted') || key.includes('placed') || key.includes('escrow') || key.includes('dispatch')) return true
+    return false
+  }
+  const activeOrders = orders.filter((o) => isActiveStatus(o.status))
+  const historyOrders = orders.filter((o) => {
+    const key = String(o.status).toLowerCase()
+    return key.includes('deliver') || key.includes('refund') || key.includes('cancel') || key.includes('complete')
+  })
+  const disputedOrders = orders.filter((o) => {
+    const key = String(o.status).toLowerCase()
+    return key.includes('disput') || key.includes('frozen')
+  })
 
   const filtered = tab === 'Active' ? activeOrders
     : tab === 'History' ? historyOrders
