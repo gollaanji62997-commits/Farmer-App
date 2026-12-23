@@ -153,7 +153,7 @@ export default function CheckoutPage() {
     const validItems = cartItems.filter((item: any) => {
       const rawCropId = item?.product_id || item?.crop_id || item?.id || item?.product?.id
       const rawFarmerId = item?.farmerId || item?.product?.farmerId || item?.farmer_id
-      return isValidUuid(rawCropId) && isValidUuid(rawFarmerId)
+      return isValidSupabaseId(rawCropId) && isValidSupabaseId(rawFarmerId)
     })
     if (validItems.length !== cartItems.length) {
       useCartStore.getState().setItems(validItems as any)
@@ -185,7 +185,7 @@ export default function CheckoutPage() {
     const rows = validItems.map((item: any) => {
       const rawCropId = item.product_id || item.crop_id || item.id || item.product?.id
       const rawFarmerId = item.farmerId || item.product?.farmerId || item.farmer_id
-      if (!isValidUuid(rawCropId) || !isValidUuid(rawFarmerId)) {
+      if (!isValidSupabaseId(rawCropId) || !isValidSupabaseId(rawFarmerId)) {
         throw new Error('This product is missing a valid Supabase ID. Refresh the marketplace and add it to the cart again.')
       }
       const userMeta = (authData.user?.user_metadata || {}) as { full_name?: string; name?: string; phone?: string }

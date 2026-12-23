@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { CartItem, Product } from '@/types'
-import { isValidUuid } from '@/lib/utils'
+import { isValidUuid, isValidSupabaseId } from '@/lib/utils'
 
 const CART_STORAGE_PREFIX = 'farmer_app_cart_'
 
@@ -19,7 +19,7 @@ function getCartItemFarmerId(item: any): string | undefined {
 function isStaleCartItem(item: any): boolean {
   const id = getCartItemId(item)
   const farmerId = getCartItemFarmerId(item)
-  return !isValidUuid(id) || !isValidUuid(farmerId)
+  return !isValidSupabaseId(id) || !isValidSupabaseId(farmerId)
 }
 
 function loadCartItems(key: string): CartItem[] {

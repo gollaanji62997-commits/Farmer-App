@@ -81,6 +81,14 @@ export function isValidUuid(value: unknown): value is string {
   )
 }
 
+export function isValidSupabaseId(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  const trimmed = value.trim()
+  if (!trimmed) return false
+  if (isValidUuid(trimmed)) return true
+  return /^\d+$/.test(trimmed)
+}
+
 export function debounce<T extends (...args: unknown[]) => unknown>(
   func: T,
   wait: number
