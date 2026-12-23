@@ -248,10 +248,11 @@ export default function OrdersPage() {
         const cropIds = Array.from(
           new Set(rows.map((r) => r.crop_id).filter((v): v is string | number => v !== null && v !== undefined)),
         )
+        const uuidCropIds = cropIds.filter((id) => isValidUuid(id))
         const cropMap = new Map<string, string>()
         const locationMap = new Map<string, string>()
-        if (cropIds.length > 0) {
-          const { data: cropsData } = await supabase.from('crops').select('id, crop_name, name, location, village').in('id', cropIds)
+        if (uuidCropIds.length > 0) {
+          const { data: cropsData } = await supabase.from('crops').select('id, crop_name, name, location, village').in('id', uuidCropIds)
           for (const c of cropsData ?? []) {
             const raw = c as Record<string, unknown>
             cropMap.set(String(raw.id), String(raw.crop_name ?? raw.name ?? 'Fresh Produce'))

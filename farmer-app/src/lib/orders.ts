@@ -364,26 +364,32 @@ async function enrichRows(rows: SupabaseOrderRow[]): Promise<RemoteOrder[]> {
   const cropIds = Array.from(
     new Set(rows.map((r) => r.crop_id).filter((id): id is string | number => id !== null && id !== undefined)),
   )
+  // crops.id is a uuid column; only send valid UUIDs to avoid 400 errors.
+  const uuidCropIds = cropIds.filter((id) => isValidUuid(id))
   const crops = new Map<string, { name: string; image: string }>()
-  if (cropIds.length > 0) {
-    const { data: cropsData, error: cropsError } = await supabase
-      .from('crops')
-      .select('*')
-      .in('id', cropIds)
-    if (cropsError) {
-      console.error('crops join fetch error:', cropsError)
-    } else {
-      for (const crop of cropsData ?? []) {
-        const raw = crop as Record<string, unknown>
-        let image = ''
-        if (typeof raw.image_url === 'string') image = raw.image_url
-        else if (typeof raw.image === 'string') image = raw.image
-        else if (Array.isArray(raw.images) && raw.images.length > 0) image = String(raw.images[0])
-        crops.set(String(raw.id), {
-          name: String(raw.crop_name ?? raw.name ?? 'Fresh Produce'),
-          image,
-        })
+  if (uuidCropIds.length > 0) {
+    try {
+      const { data: cropsData, error: cropsError } = await supabase
+        .from('crops')
+        .select('*')
+        .in('id', uuidCropIds)
+      if (cropsError) {
+        console.warn('crops join fetch error:', cropsError)
+      } else {
+        for (const crop of cropsData ?? []) {
+          const raw = crop as Record<string, unknown>
+          let image = ''
+          if (typeof raw.image_url === 'string') image = raw.image_url
+          else if (typeof raw.image === 'string') image = raw.image
+          else if (Array.isArray(raw.images) && raw.images.length > 0) image = String(raw.images[0])
+          crops.set(String(raw.id), {
+            name: String(raw.crop_name ?? raw.name ?? 'Fresh Produce'),
+            image,
+          })
+        }
       }
+    } catch (err) {
+      console.warn('crops join fetch error:', err)
     }
   }
 
@@ -396,30 +402,35 @@ async function enrichRows(rows: SupabaseOrderRow[]): Promise<RemoteOrder[]> {
   )
   const profiles = new Map<string, { full_name?: string; phone?: string; village?: string }>()
   if (profileIds.length > 0) {
-    const { data: profilesData, error: profilesError } = await supabase
-      .from('profiles')
-      .select('id, full_name, phone, village')
-      .in('id', profileIds)
-    if (profilesError) {
-      console.warn('profiles join fetch error:', profilesError)
-    } else {
-      for (const profile of profilesData ?? []) {
-        profiles.set(String(profile.id), {
-          full_name: profile.full_name ?? undefined,
-          phone: profile.phone ?? undefined,
-          village: profile.village ?? undefined,
-        })
+    try {
+      const { data: profilesData, error: profilesError } = await supabase
+        .from('profiles')
+        .select('id, full_name, phone, village')
+        .in('id', profileIds)
+      if (profilesError) {
+        console.warn('profiles join fetch error:', profilesError)
+      } else {
+        for (const profile of profilesData ?? []) {
+          profiles.set(String(profile.id), {
+            full_name: profile.full_name ?? undefined,
+            phone: profile.phone ?? undefined,
+            village: profile.village ?? undefined,
+          })
+        }
       }
+    } catch (err) {
+      console.warn('profiles join fetch error:', err)
     }
   }
 
   const lots = new Map<string, { name: string; village?: string }>()
   if (cropIds.length > 0) {
-    const { data: lotsData } = await supabase
-      .from('harvest_lots')
-      .select('id, crop_name, village, location')
-      .in('id', cropIds)
-    for (const lot of lotsData ?? []) {
+    try {
+      const { data: lotsData } = await supabase
+        .from('harvest_lots')
+        .select('id, crop_name, village, location')
+        .in('id', cropIds)
+      for (const lot of lotsData ?? []) {
       const raw = lot as Record<string, unknown>
       const name = typeof raw.crop_name === 'string' ? raw.crop_name : 'Fresh Produce'
       const village =
@@ -427,6 +438,9 @@ async function enrichRows(rows: SupabaseOrderRow[]): Promise<RemoteOrder[]> {
         (typeof raw.location === 'string' && raw.location) ||
         undefined
       lots.set(String(raw.id), { name, village })
+    }
+    } catch (err) {
+      console.warn('harvest lots fetch error:', err)
     }
   }
 
