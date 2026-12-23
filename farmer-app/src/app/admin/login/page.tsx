@@ -2,17 +2,29 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Shield, Mail, Lock, ArrowRight, Eye, EyeOff } from 'lucide-react'
+import { Shield, Mail, ArrowRight, RefreshCw } from 'lucide-react'
 
-const DEMO_EMAIL = 'admin@freshfarm.ai'
-const DEMO_PASSWORD = 'మీకు-నచ్చిన-పాస్వర్డ్'
+function getAllowedAdminEmail(): string {
+  const single = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || '').trim().toLowerCase()
+  if (single) return single
+  const plural = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || '').trim()
+  if (plural) {
+    const first = plural.split(',')[0]?.trim().toLowerCase()
+    if (first) return first
+  }
+  return 'admin@freshfarm.ai'
+}
 
 export default function AdminLoginPage() {
   const router = useRouter()
+  const [step, setStep] = useState<'email' | 'otp'>('email')
   const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
+  const [generatedOtp, setGeneratedOtp] = useState('')
+  const [otpInput, setOtpInput] = useState('')
+  const [sending, setSending] = useState(false)
+  const [verifying, setVerifying] = useState(false)
   const [error, setError] = useState('')
+  const [info, setInfo] = useState('')
 
   useEffect(() => {
     try {
@@ -24,23 +36,68 @@ export default function AdminLoginPage() {
     }
   }, [router])
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSendOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
+    setError('')
+    setInfo('')
+
+    const trimmedEmail = email.trim().toLowerCase()
+    if (!trimmedEmail) {
+      setError('Enter admin email. / Admin email వేయండి.')
+      return
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError('Enter a valid email. / చెల్లుబాటు అయ్యే ఇమెయిల్ వేయండి.')
+      return
+    }
+
+    const allowed = getAllowedAdminEmail()
+    if (trimmedEmail !== allowed) {
+      setError('Unauthorized admin email. / అనుమతి లేని admin email.')
+      return
+    }
+
+    const newOtp = String(Math.floor(100000 + Math.random() * 900000))
+    setSending(true)
+    try {
+      const res = await fetch('/api/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: trimmedEmail, otp: newOtp, purpose: 'admin_login' }),
+      })
+      const data = await res.json().catch(() => ({} as any))
+      if (!res.ok || !data?.success) {
+        setError(data?.error || 'Failed to send OTP. Please try again.')
+        return
+      }
+      setGeneratedOtp(newOtp)
+      setOtpInput('')
+      setStep('otp')
+      setInfo('OTP sent to admin email. / OTP admin email కి పంపబడింది.')
+    } catch {
+      setError('Network error. Please try again. / నెట్‌వర్క్ లోపం.')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
-    const trimmedEmail = email.trim().toLowerCase()
 
-    if (!trimmedEmail) {
-      setError('Enter email / Admin ID.')
+    const trimmed = otpInput.trim()
+    if (!/^\d{6}$/.test(trimmed)) {
+      setError('Enter the 6-digit OTP. / 6-అంకెల OTP వేయండి.')
       return
     }
-    if (!password) {
-      setError('Enter password.')
+    if (trimmed !== generatedOtp) {
+      setError(`OTP does not match. Please enter ${generatedOtp}`)
       return
     }
 
-    const trimmedPassword = password.trim()
-
-    if (trimmedEmail === DEMO_EMAIL && trimmedPassword === DEMO_PASSWORD) {
+    setVerifying(true)
+    try {
+      const trimmedEmail = email.trim().toLowerCase()
       try {
         localStorage.setItem('ff_admin_session', 'true')
         localStorage.setItem('ff_admin_email', trimmedEmail)
@@ -48,15 +105,12 @@ export default function AdminLoginPage() {
         // ignore storage errors
       }
       router.replace('/admin')
-    } else {
-      setError('Invalid email or password.')
+    } finally {
+      setVerifying(false)
     }
   }
 
-  const fillDemo = () => {
-    setEmail(DEMO_EMAIL)
-    setPassword(DEMO_PASSWORD)
-  }
+  const allowedEmail = getAllowedAdminEmail()
 
   return (
     <div className="min-h-screen bg-[#F4F7F5] flex items-center justify-center px-4 py-8">
@@ -67,70 +121,93 @@ export default function AdminLoginPage() {
           </span>
           <div>
             <p className="text-lg font-extrabold text-gray-900">FreshFarm AI • Admin Portal</p>
-            <p className="text-xs text-gray-500">Administrator Login</p>
+            <p className="text-xs text-gray-500">Administrator Login (Email OTP)</p>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 mt-5">
-          <div>
-            <label className="block text-sm font-bold text-gray-800 mb-2">Email / Admin ID</label>
-            <div className="relative">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+        {step === 'email' ? (
+          <form onSubmit={handleSendOtp} className="space-y-4 mt-5">
+            <div>
+              <label className="block text-sm font-bold text-gray-800 mb-2">Admin Email</label>
+              <div className="relative">
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder={allowedEmail}
+                  className="w-full h-12 rounded-xl border border-gray-200 bg-white focus:border-[#16A34A] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900 pl-10 pr-3"
+                />
+              </div>
+            </div>
+
+            {error && <p className="text-sm text-red-600">{error}</p>}
+
+            <button
+              type="submit"
+              disabled={sending}
+              className="w-full h-12 rounded-full bg-[#16A34A] text-white font-bold shadow-sm inline-flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              <ArrowRight className="h-5 w-5" />
+              {sending ? 'Sending OTP...' : 'Send OTP / ఓటీపీ పంపండి'}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleVerifyOtp} className="space-y-4 mt-5">
+            <p className="text-sm text-gray-600">
+              OTP sent to <span className="font-bold">{email.trim().toLowerCase()}</span>
+            </p>
+            <div>
+              <label className="block text-sm font-bold text-gray-800 mb-2">Enter 6-digit OTP</label>
               <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@freshfarm.ai"
-                className="w-full h-12 rounded-xl border border-gray-200 bg-white focus:border-[#16A34A] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900 pl-10 pr-3"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={otpInput}
+                onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="6-digit OTP"
+                className="w-full h-12 rounded-xl border border-gray-200 bg-white outline-none text-gray-900 px-3 text-center text-lg tracking-widest focus:ring-2 focus:border-[#16A34A] focus:ring-emerald-100"
               />
             </div>
-          </div>
 
-          <div>
-            <label className="block text-sm font-bold text-gray-800 mb-2">Password</label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full h-12 rounded-xl border border-gray-200 bg-white focus:border-[#16A34A] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900 pl-10 pr-11"
-              />
+            {info && <p className="text-xs text-emerald-700">{info}</p>}
+            {error && <p className="text-sm text-red-600">{error}</p>}
+
+            <button
+              type="submit"
+              disabled={verifying}
+              className="w-full h-12 rounded-full bg-[#16A34A] text-white font-bold shadow-sm inline-flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              <ArrowRight className="h-5 w-5" />
+              {verifying ? 'Verifying...' : 'Verify & Enter Admin Portal'}
+            </button>
+
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setShowPassword((s) => !s)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => handleSendOtp()}
+                disabled={sending}
+                className="inline-flex items-center gap-1 text-sm font-bold text-[#2563EB] hover:underline disabled:opacity-60"
               >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                <RefreshCw className="h-4 w-4" />
+                {sending ? 'Sending...' : 'Resend OTP'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStep('email')
+                  setGeneratedOtp('')
+                  setOtpInput('')
+                  setError('')
+                  setInfo('')
+                }}
+                className="text-sm font-bold text-gray-500 hover:underline ml-auto"
+              >
+                Change email
               </button>
             </div>
-          </div>
-
-          {error && <p className="text-sm text-red-600">{error}</p>}
-
-          <button
-            type="submit"
-            className="w-full h-12 rounded-full bg-[#16A34A] text-white font-bold shadow-sm inline-flex items-center justify-center gap-2"
-          >
-            <ArrowRight className="h-5 w-5" />
-            Login / ప్రవేశించండి
-          </button>
-        </form>
-
-        <div className="mt-4 rounded-xl bg-gray-50 border border-gray-100 p-3 text-center">
-          <p className="text-xs text-gray-600">
-            Demo credentials: <span className="font-bold">admin@freshfarm.ai</span> / <span className="font-bold">మీకు-నచ్చిన-పాస్వర్డ్</span>
-          </p>
-          <button
-            type="button"
-            onClick={fillDemo}
-            className="mt-2 h-9 px-4 rounded-full border border-gray-200 bg-white text-xs font-bold text-gray-700"
-          >
-            Use demo credentials
-          </button>
-        </div>
+          </form>
+        )}
       </div>
     </div>
   )
