@@ -146,7 +146,9 @@ export default function MarketplacePage() {
   }, [crops, searchQuery, selectedCategory, sortBy])
 
   const handleAddToCart = (crop: MarketplaceCrop) => {
-    addItem(cropToProduct(crop))
+    const item = cropToProduct(crop)
+    addItem(item)
+    console.log("Cart item:", item)
     notify(
       lang === 'te' ? 'కార్టుకు చేర్చబడింది' : 'Added to cart',
       lang === 'te' ? `${crop.crop_name} కార్టుకు చేర్చబడింది.` : `${crop.crop_name} was added to your cart.`,

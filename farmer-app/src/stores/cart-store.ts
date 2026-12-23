@@ -1,25 +1,10 @@
 import { create } from 'zustand'
 import { CartItem, Product } from '@/types'
-import { isValidUuid, isValidSupabaseId } from '@/lib/utils'
 
 const CART_STORAGE_PREFIX = 'farmer_app_cart_'
 
 function getCartStorageKey(userId: string | null | undefined): string {
   return `${CART_STORAGE_PREFIX}${userId || 'guest'}`
-}
-
-function getCartItemId(item: any): string | undefined {
-  return item?.product_id || item?.crop_id || item?.id || item?.product?.id
-}
-
-function getCartItemFarmerId(item: any): string | undefined {
-  return item?.farmerId || item?.product?.farmerId || item?.farmer_id
-}
-
-function isStaleCartItem(item: any): boolean {
-  const id = getCartItemId(item)
-  const farmerId = getCartItemFarmerId(item)
-  return !isValidSupabaseId(id) || !isValidSupabaseId(farmerId)
 }
 
 function loadCartItems(key: string): CartItem[] {
@@ -29,7 +14,7 @@ function loadCartItems(key: string): CartItem[] {
     if (!raw) return []
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
-    return (parsed as CartItem[]).filter((item) => !isStaleCartItem(item))
+    return parsed as CartItem[]
   } catch {
     return []
   }
@@ -88,30 +73,29 @@ export const useCartStore = create<CartStore>()((set, get) => {
       const existingItem = current.find((item) => item.product.id === product.id)
 
       if (existingItem) {
+        const item = { ...existingItem, quantity: existingItem.quantity + quantity }
         applyItems(
-          current.map((item) =>
-            item.product.id === product.id
-              ? { ...item, quantity: item.quantity + quantity }
-              : item
+          current.map((i) =>
+            i.product.id === product.id ? item : i
           )
         )
+        console.log("Cart item:", item)
       } else {
-        applyItems([
-          ...current,
-          {
-            id: product.id,
-            product,
-            quantity,
-            farmerId: product.farmerId,
-            product_id: product.id,
-            crop_id: product.id,
-          },
-        ])
+        const item = {
+          id: product.id,
+          product,
+          quantity,
+          farmerId: product.farmerId,
+          product_id: product.id,
+          crop_id: product.id,
+        }
+        applyItems([...current, item])
+        console.log("Cart item:", item)
       }
     },
 
     setItems: (items: CartItem[]) => {
-      applyItems((items ?? []).filter((item) => !isStaleCartItem(item)))
+      applyItems(items ?? [])
     },
 
     removeItem: (productId: string) => {

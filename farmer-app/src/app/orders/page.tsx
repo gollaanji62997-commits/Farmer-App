@@ -226,7 +226,7 @@ export default function OrdersPage() {
           }
         }
         let query = supabase.from('orders').select('*').order('created_at', { ascending: false })
-        if (!uid || !isValidUuid(uid)) {
+        if (!uid) {
           if (active) setOrders([])
           return
         }

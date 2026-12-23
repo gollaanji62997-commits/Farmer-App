@@ -18,7 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { CheckCircle, CreditCard, Truck, MapPin } from 'lucide-react'
-import { formatCurrency, isValidUuid } from '@/lib/utils'
+import { formatCurrency, isValidUuid, isValidSupabaseId } from '@/lib/utils'
 
 type RazorpaySuccessResponse = {
   razorpay_payment_id: string
@@ -150,28 +150,6 @@ export default function CheckoutPage() {
     }
 
     const cartItems = Array.isArray(items) ? items : []
-    const validItems = cartItems.filter((item: any) => {
-      const rawCropId = item?.product_id || item?.crop_id || item?.id || item?.product?.id
-      const rawFarmerId = item?.farmerId || item?.product?.farmerId || item?.farmer_id
-      return isValidSupabaseId(rawCropId) && isValidSupabaseId(rawFarmerId)
-    })
-    if (validItems.length !== cartItems.length) {
-      useCartStore.getState().setItems(validItems as any)
-      notify(
-        lang === 'te' ? 'పాత కార్ట్ వస్తువులు తొలగించబడ్డాయి' : 'Stale cart items removed',
-        lang === 'te' ? 'చెల్లుబాటు కాని వస్తువులు కార్ట్ నుండి తొలగించబడ్డాయి.' : 'Invalid items were removed from your cart.',
-        'warning',
-      )
-    }
-    if (validItems.length === 0) {
-      notify(
-        lang === 'te' ? 'కార్ట్ ఖాళీగా ఉంది' : 'Cart is empty',
-        lang === 'te' ? 'దయచేసి మొదట కార్ట్‌కు వస్తువులు జోడించండి.' : 'Please add items to your cart first.',
-        'warning',
-      )
-      router.push('/buyer/cart')
-      return null
-    }
     if (cartItems.length === 0) {
       notify(
         lang === 'te' ? 'కార్ట్ ఖాళీగా ఉంది' : 'Cart is empty',
@@ -182,7 +160,8 @@ export default function CheckoutPage() {
       return null
     }
 
-    const rows = validItems.map((item: any) => {
+    const rows = cartItems.map((item: any) => {
+      console.log("Cart item:", item)
       const rawCropId = item.product_id || item.crop_id || item.id || item.product?.id
       const rawFarmerId = item.farmerId || item.product?.farmerId || item.farmer_id
       if (!isValidSupabaseId(rawCropId) || !isValidSupabaseId(rawFarmerId)) {

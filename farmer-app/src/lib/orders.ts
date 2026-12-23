@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase'
-import { isValidUuid } from '@/lib/utils'
+import { isValidUuid, isValidSupabaseId } from '@/lib/utils'
 import type { Address, Buyer, Order, OrderStatus, Product } from '@/types'
 
 export interface SupabaseOrderRow {
@@ -117,10 +117,10 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
   }
 
   const payload = safeRows.map((row) => {
-    if (!isValidUuid(row.crop_id)) {
+    if (!isValidSupabaseId(row.crop_id)) {
       throw new Error('This product has an invalid ID. Refresh the marketplace and try again.')
     }
-    if (!isValidUuid(row.farmer_id)) {
+    if (!isValidSupabaseId(row.farmer_id)) {
       throw new Error('This product has no valid farmer ID.')
     }
     const otp = row.delivery_otp || String(Math.floor(1000 + Math.random() * 9000))
