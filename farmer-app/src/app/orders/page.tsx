@@ -96,6 +96,7 @@ function mapRow(
   r: Record<string, unknown>,
   cropMap: Map<string, string>,
   profileMap: Map<string, string>,
+  locationMap: Map<string, string> = new Map(),
 ): Order {
   const id = String(r.id ?? '')
   const cropId = r.crop_id === null || r.crop_id === undefined ? '' : String(r.crop_id)
@@ -103,7 +104,7 @@ function mapRow(
     (typeof r.crop_name === 'string' && r.crop_name) ||
     (typeof r.crop === 'string' && r.crop) ||
     cropMap.get(cropId) ||
-    'Crop'
+    'Fresh Produce'
   const buyerId = r.buyer_id === null || r.buyer_id === undefined ? '' : String(r.buyer_id)
   const farmerId = r.farmer_id === null || r.farmer_id === undefined ? '' : String(r.farmer_id)
   const buyerName =
@@ -129,6 +130,7 @@ function mapRow(
   const village =
     (typeof r.village === 'string' && r.village) ||
     (typeof r.delivery_address === 'string' && r.delivery_address) ||
+    locationMap.get(cropId) ||
     ''
   const timeline: TimelineEntry[] = [{ status: 'Placed', timestamp: createdAt, note: 'Order loaded from database.' }]
   return {
@@ -234,11 +236,23 @@ export default function OrdersPage() {
           new Set(rows.map((r) => r.crop_id).filter((v): v is string | number => v !== null && v !== undefined)),
         )
         const cropMap = new Map<string, string>()
+        const locationMap = new Map<string, string>()
         if (cropIds.length > 0) {
-          const { data: cropsData } = await supabase.from('crops').select('id, crop_name, name').in('id', cropIds)
+          const { data: cropsData } = await supabase.from('crops').select('id, crop_name, name, location, village').in('id', cropIds)
           for (const c of cropsData ?? []) {
             const raw = c as Record<string, unknown>
-            cropMap.set(String(raw.id), String(raw.crop_name ?? raw.name ?? 'Crop'))
+            cropMap.set(String(raw.id), String(raw.crop_name ?? raw.name ?? 'Fresh Produce'))
+            const loc = (typeof raw.village === 'string' && raw.village) || (typeof raw.location === 'string' && raw.location) || ''
+            if (loc) locationMap.set(String(raw.id), loc)
+          }
+          const { data: lotsData } = await supabase.from('harvest_lots').select('id, crop_name, village, location').in('id', cropIds)
+          for (const l of lotsData ?? []) {
+            const raw = l as Record<string, unknown>
+            if (!cropMap.has(String(raw.id)) && typeof raw.crop_name === 'string') {
+              cropMap.set(String(raw.id), String(raw.crop_name))
+            }
+            const loc = (typeof raw.village === 'string' && raw.village) || (typeof raw.location === 'string' && raw.location) || ''
+            if (loc && !locationMap.has(String(raw.id))) locationMap.set(String(raw.id), loc)
           }
         }
         const profileIds = Array.from(
@@ -256,7 +270,7 @@ export default function OrdersPage() {
             if (typeof raw.id === 'string') profileMap.set(raw.id, String(raw.full_name ?? ''))
           }
         }
-        if (active) setOrders(rows.map((r) => mapRow(r, cropMap, profileMap)).map(ensureOrderOtp))
+        if (active) setOrders(rows.map((r) => mapRow(r, cropMap, profileMap, locationMap)).map(ensureOrderOtp))
       } catch (err) {
         console.error('orders load error:', err)
         if (active) setOrders([])

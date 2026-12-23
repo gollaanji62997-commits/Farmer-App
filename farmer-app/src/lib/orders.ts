@@ -14,6 +14,10 @@ export interface SupabaseOrderRow {
   status: string | null
   delivery_address: string | Record<string, unknown> | null
   delivery_otp?: string | null
+  crop_name?: string | null
+  village?: string | null
+  buyer_name?: string | null
+  farmer_name?: string | null
   created_at?: string | null
 }
 
@@ -34,11 +38,16 @@ export interface NewOrderRow {
   crop_name?: string
   buyer_name?: string
   farmer_name?: string
+  buyer_phone?: string
+  farmer_phone?: string
+  village?: string
+  phone?: string
 }
 
 export interface RemoteOrder extends Order {
   isRemote: true
   cropName?: string
+  village?: string
   cropImage?: string
   buyerName?: string
   buyerPhone?: string
@@ -133,6 +142,11 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
     if (row.crop_name) base.crop_name = row.crop_name
     if (row.buyer_name) base.buyer_name = row.buyer_name
     if (row.farmer_name) base.farmer_name = row.farmer_name
+    if (row.buyer_phone) base.buyer_phone = row.buyer_phone
+    if (row.farmer_phone) base.farmer_phone = row.farmer_phone
+    if (row.village) base.village = row.village
+    if (row.phone) base.phone = row.phone
+    if (row.delivery_address) base.delivery_address = row.delivery_address
     return base
   })
 
@@ -166,12 +180,24 @@ function mapOrderRows(
   rows: SupabaseOrderRow[],
   crops: Map<string, { name: string; image: string }>,
   profiles: Map<string, { full_name?: string; phone?: string; village?: string }>,
+  lots: Map<string, { name: string; village?: string }> = new Map(),
 ): RemoteOrder[] {
   return rows.map((row) => {
     const created = row.created_at ? new Date(row.created_at) : new Date()
     const cropId = row.crop_id === null || row.crop_id === undefined ? '' : String(row.crop_id)
     const crop = crops.get(cropId)
-    const cropName = crop?.name || 'Crop'
+    const lot = lots.get(cropId)
+    const cropName =
+      (typeof row.crop_name === 'string' && row.crop_name.trim()) ||
+      crop?.name ||
+      lot?.name ||
+      'Fresh Produce'
+    const village =
+      (typeof row.village === 'string' && row.village.trim()) ||
+      (typeof row.delivery_address === 'string' && row.delivery_address.trim()) ||
+      lot?.village ||
+      (row.farmer_id ? profiles.get(String(row.farmer_id))?.village : undefined) ||
+      ''
     const cropImage = crop?.image || ''
     const quantity = Number(row.quantity) || 0
     const totalPrice = Number(row.total_price) || 0
@@ -264,6 +290,7 @@ function mapOrderRows(
       farmerName,
       farmerPhone: farmerProfile?.phone,
       deliveryAddressText: deliveryText,
+      village: village || deliveryText,
     }
   })
 }
@@ -290,7 +317,7 @@ async function enrichRows(rows: SupabaseOrderRow[]): Promise<RemoteOrder[]> {
         else if (typeof raw.image === 'string') image = raw.image
         else if (Array.isArray(raw.images) && raw.images.length > 0) image = String(raw.images[0])
         crops.set(String(raw.id), {
-          name: String(raw.crop_name ?? raw.name ?? 'Crop'),
+          name: String(raw.crop_name ?? raw.name ?? 'Fresh Produce'),
           image,
         })
       }
@@ -323,7 +350,24 @@ async function enrichRows(rows: SupabaseOrderRow[]): Promise<RemoteOrder[]> {
     }
   }
 
-  return mapOrderRows(rows, crops, profiles)
+  const lots = new Map<string, { name: string; village?: string }>()
+  if (cropIds.length > 0) {
+    const { data: lotsData } = await supabase
+      .from('harvest_lots')
+      .select('id, crop_name, village, location')
+      .in('id', cropIds)
+    for (const lot of lotsData ?? []) {
+      const raw = lot as Record<string, unknown>
+      const name = typeof raw.crop_name === 'string' ? raw.crop_name : 'Fresh Produce'
+      const village =
+        (typeof raw.village === 'string' && raw.village) ||
+        (typeof raw.location === 'string' && raw.location) ||
+        undefined
+      lots.set(String(raw.id), { name, village })
+    }
+  }
+
+  return mapOrderRows(rows, crops, profiles, lots)
 }
 
 export async function fetchOrdersForFarmer(farmerId: string): Promise<RemoteOrder[]> {

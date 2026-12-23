@@ -123,7 +123,13 @@ export default function AdminOrdersPage() {
             <tbody>
               {filteredOrders.map((order) => (
                 <tr key={order.id} className="border-b hover:bg-gray-50">
-                  <td className="p-4 font-medium font-mono text-sm">{order.id}</td>
+                  <td className="p-4 font-medium font-mono text-sm">
+                    {order.id}
+                    <div className="text-[10px] text-gray-500 font-normal">
+                      {order.cropName || 'Fresh Produce'}
+                      {order.village ? ` • ${order.village}` : ''}
+                    </div>
+                  </td>
                   <td className="p-4">{order.buyerName ?? t('noData')}</td>
                   <td className="p-4 text-muted-foreground">{order.farmerName ?? '—'}</td>
                   <td className="p-4 text-muted-foreground">{order.items.length} items</td>

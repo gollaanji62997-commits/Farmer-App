@@ -117,6 +117,9 @@ create table if not exists orders (
   tracking_id text,
   delivery_address text,
   delivery_otp text,
+  village text,
+  buyer_phone text,
+  farmer_phone text,
   created_at timestamptz default now(),
   updated_at timestamptz default now()
 );

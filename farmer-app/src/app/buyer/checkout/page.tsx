@@ -151,6 +151,7 @@ export default function CheckoutPage() {
       if (!isValidUuid(rawCropId) || !isValidUuid(rawFarmerId)) {
         throw new Error('This product is missing a valid Supabase ID. Refresh the marketplace and add it to the cart again.')
       }
+      const userMeta = (authData.user?.user_metadata || {}) as { full_name?: string; name?: string; phone?: string }
       return {
         crop_id: rawCropId,
         buyer_id: buyerId,
@@ -159,6 +160,12 @@ export default function CheckoutPage() {
         total_price: item.product.price * item.quantity,
         status: 'pending',
         delivery_address: deliveryAddress,
+        crop_name: item.product.name,
+        farmer_name: item.product.farmer?.name || 'Farmer',
+        buyer_name: userMeta.full_name || userMeta.name || authData.user?.email || 'Buyer',
+        buyer_phone: userMeta.phone || authData.user?.phone || undefined,
+        farmer_phone: item.product.farmer?.phone || undefined,
+        village: address.city || undefined,
         payment_mode: paymentMethod === 'ONLINE' ? 'ONLINE' : 'COD',
       }
     })

@@ -159,6 +159,8 @@ export default function BuyerPage() {
         buyer_name: buyerName,
         farmer_name: orderModal.farmerName,
         crop_name: orderModal.crop,
+        village: orderModal.village,
+        delivery_address: orderModal.village,
         quantity_kg: qty,
         price_per_kg: orderModal.pricePerKg,
         total_amount: total,
