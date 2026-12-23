@@ -1,10 +1,25 @@
 import { create } from 'zustand'
 import { CartItem, Product } from '@/types'
+import { isValidUuid } from '@/lib/utils'
 
 const CART_STORAGE_PREFIX = 'farmer_app_cart_'
 
 function getCartStorageKey(userId: string | null | undefined): string {
   return `${CART_STORAGE_PREFIX}${userId || 'guest'}`
+}
+
+function getCartItemId(item: any): string | undefined {
+  return item?.product_id || item?.crop_id || item?.id || item?.product?.id
+}
+
+function getCartItemFarmerId(item: any): string | undefined {
+  return item?.farmerId || item?.product?.farmerId || item?.farmer_id
+}
+
+function isStaleCartItem(item: any): boolean {
+  const id = getCartItemId(item)
+  const farmerId = getCartItemFarmerId(item)
+  return !isValidUuid(id) || !isValidUuid(farmerId)
 }
 
 function loadCartItems(key: string): CartItem[] {
@@ -13,7 +28,8 @@ function loadCartItems(key: string): CartItem[] {
     const raw = window.localStorage.getItem(key)
     if (!raw) return []
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? (parsed as CartItem[]) : []
+    if (!Array.isArray(parsed)) return []
+    return (parsed as CartItem[]).filter((item) => !isStaleCartItem(item))
   } catch {
     return []
   }
@@ -49,6 +65,7 @@ export function resetCartOnLogout(): void {
 interface CartStore {
   items: CartItem[]
   addItem: (product: Product, quantity?: number) => void
+  setItems: (items: CartItem[]) => void
   removeItem: (productId: string) => void
   updateQuantity: (productId: string, quantity: number) => void
   clearCart: () => void
@@ -82,13 +99,19 @@ export const useCartStore = create<CartStore>()((set, get) => {
         applyItems([
           ...current,
           {
-            id: Math.random().toString(36).substring(7),
+            id: product.id,
             product,
             quantity,
             farmerId: product.farmerId,
+            product_id: product.id,
+            crop_id: product.id,
           },
         ])
       }
+    },
+
+    setItems: (items: CartItem[]) => {
+      applyItems((items ?? []).filter((item) => !isStaleCartItem(item)))
     },
 
     removeItem: (productId: string) => {

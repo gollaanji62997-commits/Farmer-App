@@ -150,6 +150,28 @@ export default function CheckoutPage() {
     }
 
     const cartItems = Array.isArray(items) ? items : []
+    const validItems = cartItems.filter((item: any) => {
+      const rawCropId = item?.product_id || item?.crop_id || item?.id || item?.product?.id
+      const rawFarmerId = item?.farmerId || item?.product?.farmerId || item?.farmer_id
+      return isValidUuid(rawCropId) && isValidUuid(rawFarmerId)
+    })
+    if (validItems.length !== cartItems.length) {
+      useCartStore.getState().setItems(validItems as any)
+      notify(
+        lang === 'te' ? 'పాత కార్ట్ వస్తువులు తొలగించబడ్డాయి' : 'Stale cart items removed',
+        lang === 'te' ? 'చెల్లుబాటు కాని వస్తువులు కార్ట్ నుండి తొలగించబడ్డాయి.' : 'Invalid items were removed from your cart.',
+        'warning',
+      )
+    }
+    if (validItems.length === 0) {
+      notify(
+        lang === 'te' ? 'కార్ట్ ఖాళీగా ఉంది' : 'Cart is empty',
+        lang === 'te' ? 'దయచేసి మొదట కార్ట్‌కు వస్తువులు జోడించండి.' : 'Please add items to your cart first.',
+        'warning',
+      )
+      router.push('/buyer/cart')
+      return null
+    }
     if (cartItems.length === 0) {
       notify(
         lang === 'te' ? 'కార్ట్ ఖాళీగా ఉంది' : 'Cart is empty',
@@ -160,9 +182,9 @@ export default function CheckoutPage() {
       return null
     }
 
-    const rows = cartItems.map((item) => {
-      const rawCropId = item.product.id
-      const rawFarmerId = item.farmerId || item.product.farmerId
+    const rows = validItems.map((item: any) => {
+      const rawCropId = item.product_id || item.crop_id || item.id || item.product?.id
+      const rawFarmerId = item.farmerId || item.product?.farmerId || item.farmer_id
       if (!isValidUuid(rawCropId) || !isValidUuid(rawFarmerId)) {
         throw new Error('This product is missing a valid Supabase ID. Refresh the marketplace and add it to the cart again.')
       }
@@ -175,14 +197,14 @@ export default function CheckoutPage() {
         buyer_id: buyerId,
         farmer_id: rawFarmerId,
         quantity: item.quantity,
-        total_price: item.product.price * item.quantity,
+        total_price: (item.product?.price || 0) * item.quantity,
         status: 'pending',
         delivery_address: deliveryAddress,
-        crop_name: item.product.name,
-        farmer_name: item.product.farmer?.name || 'Farmer',
+        crop_name: item.product?.name || item.crop_name || 'Crop',
+        farmer_name: item.product?.farmer?.name || item.farmer_name || 'Farmer',
         buyer_name: buyerName,
         buyer_phone: buyerPhone || undefined,
-        farmer_phone: item.product.farmer?.phone || undefined,
+        farmer_phone: item.product?.farmer?.phone || item.farmer_phone || undefined,
         village: address.city || undefined,
         payment_mode: paymentMethod === 'ONLINE' ? 'ONLINE' : 'COD',
       }

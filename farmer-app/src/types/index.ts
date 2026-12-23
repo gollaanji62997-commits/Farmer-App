@@ -80,6 +80,8 @@ export interface CartItem {
   product: Product;
   quantity: number;
   farmerId: string;
+  product_id?: string;
+  crop_id?: string;
 }
 
 export interface Cart {
