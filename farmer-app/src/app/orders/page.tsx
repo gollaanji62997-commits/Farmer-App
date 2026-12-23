@@ -358,8 +358,28 @@ export default function OrdersPage() {
       setOtpError(t('OTP తప్పు. సరైన 4-అంకెల OTP నమోదు చేయండి.', 'OTP does not match. Please enter the correct 4-digit OTP.'))
       return
     }
-    updateStatus(otpModal.id, 'Delivered', 'Delivery OTP verified. Payment released.')
-    await persistStatus(otpModal.id, 'Delivered')
+    // Update Supabase directly and check for errors.
+    // DB check constraint orders_status_check only allows lowercase, so 'Delivered' is stored as 'delivered'.
+    try {
+      const { error: statusError } = await supabase
+        .from('orders')
+        .update({ status: 'delivered' })
+        .eq('id', otpModal.id)
+      if (statusError) {
+        setOtpError(t('స్థితి అప్‌డేట్ విఫలమైంది.', `Could not update order status: ${statusError.message}`))
+        return
+      }
+    } catch (err) {
+      setOtpError(t('స్థితి అప్‌డేట్ విఫలమైంది.', err instanceof Error ? err.message : 'Could not update order status.'))
+      return
+    }
+    setOrders((prev) =>
+      prev.map((o) => {
+        if (o.id !== otpModal.id) return o
+        const entry: TimelineEntry = { status: 'Delivered', timestamp: new Date().toISOString(), note: 'Delivery OTP verified. Payment released.' }
+        return { ...o, status: 'Delivered', timeline: [...o.timeline, entry] }
+      }),
+    )
     if (otpModal.buyerId) {
       void createAppNotification({
         user_id: otpModal.buyerId,

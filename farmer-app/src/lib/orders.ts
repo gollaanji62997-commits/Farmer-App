@@ -79,7 +79,8 @@ const STATUS_TO_DB: Record<OrderStatus, string> = {
 }
 
 export function toUiOrderStatus(status: string | null | undefined): OrderStatus {
-  return STATUS_TO_UI[String(status ?? 'pending').toLowerCase()] ?? 'PENDING'
+  const raw = String(status ?? 'pending')
+  return (STATUS_TO_UI[raw.toLowerCase()] ?? raw.toUpperCase()) as OrderStatus
 }
 
 export function toDbOrderStatus(status: OrderStatus): string {
