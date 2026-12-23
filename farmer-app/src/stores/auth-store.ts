@@ -655,6 +655,63 @@ export const useAuthStore = create<AuthStore>()(
 
         const stored = loadUserSession()
 
+        // Firebase / localStorage sessions do not use Supabase Auth.
+        // Hydrate from the stored session and skip supabase.auth.getUser().
+        const hasLocalUser = typeof window !== 'undefined' && Boolean(window.localStorage.getItem('ff_user'))
+        if (stored?.provider === 'firebase' || (!stored && hasLocalUser)) {
+          if (stored) {
+            const user = userFromSession(stored)
+            set({
+              user,
+              isAuthenticated: true,
+              isLoading: false,
+              hydrated: true,
+              initialized: true,
+              initializing: false,
+              authError: null,
+              profileWarning: null,
+            })
+            syncAppRole(user.role)
+            switchCartUser(user.id)
+            return
+          }
+          try {
+            const raw = window.localStorage.getItem('ff_user')
+            if (raw) {
+              const parsed = JSON.parse(raw)
+              const id = parsed?.id || parsed?.phone || parsed?.email || parsed?.name
+              if (id) {
+                const role: UserRole = parsed?.role === 'buyer' ? 'BUYER' : 'FARMER'
+                const user: User = {
+                  id: String(id),
+                  email: parsed?.email || `${id}@local.freshfarm`,
+                  name: parsed?.name || 'User',
+                  role,
+                  phone: parsed?.phone,
+                  address: parsed?.village,
+                  createdAt: new Date(),
+                  updatedAt: new Date(),
+                }
+                set({
+                  user,
+                  isAuthenticated: true,
+                  isLoading: false,
+                  hydrated: true,
+                  initialized: true,
+                  initializing: false,
+                  authError: null,
+                  profileWarning: null,
+                })
+                syncAppRole(user.role)
+                switchCartUser(user.id)
+                return
+              }
+            }
+          } catch {
+            // ignore
+          }
+        }
+
         // Demo sessions do not need the network. Hydrate immediately.
         if (stored?.provider === 'demo') {
           const user = userFromSession(stored)

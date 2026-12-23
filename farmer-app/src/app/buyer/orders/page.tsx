@@ -55,21 +55,33 @@ export default function BuyerOrdersPage() {
     const loadOrders = async () => {
       setLoading(true)
       setError(null)
-      try {
-        let buyerId = user?.id
-        if (!buyerId) {
-          const { data: authData, error: authError } = await supabase.auth.getUser()
-          if (authError) {
-            console.error('Auth getUser error:', authError)
-          }
-          buyerId = authData.user?.id
-        }
-        if (!buyerId) {
-          if (active) setBuyerOrders([])
-          return
-        }
-        const list = await fetchOrdersForBuyer(buyerId)
-        if (active) setBuyerOrders(list)
+            try {
+        let buyerId = user?.id
+        if (!buyerId) {
+          try {
+            const raw = localStorage.getItem('ff_user')
+            if (raw) {
+              const parsed = JSON.parse(raw)
+              buyerId = parsed?.id || parsed?.phone || parsed?.email || parsed?.name
+            }
+          } catch {
+            buyerId = undefined
+          }
+        }
+        if (!buyerId) {
+          try {
+            const { auth } = await import('@/lib/firebase')
+            if (auth?.currentUser?.uid) buyerId = auth.currentUser.uid
+          } catch {
+            // ignore
+          }
+        }
+        if (!buyerId) {
+          if (active) setBuyerOrders([])
+          return
+        }
+        const list = await fetchOrdersForBuyer(buyerId)
+        if (active) setBuyerOrders(list)
       } catch (err) {
         console.error('Buyer orders fetch error:', err)
         if (active) {
@@ -187,12 +199,26 @@ export default function BuyerOrdersPage() {
       return
     }
 
-    let buyerId = user?.id
-    if (!buyerId) {
-      const { data: authData, error: authError } = await supabase.auth.getUser()
-      if (authError) console.error('Auth getUser error:', authError)
-      buyerId = authData.user?.id
-    }
+        let buyerId = user?.id
+    if (!buyerId) {
+      try {
+        const raw = localStorage.getItem('ff_user')
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          buyerId = parsed?.id || parsed?.phone || parsed?.email || parsed?.name
+        }
+      } catch {
+        buyerId = undefined
+      }
+    }
+    if (!buyerId) {
+      try {
+        const { auth } = await import('@/lib/firebase')
+        if (auth?.currentUser?.uid) buyerId = auth.currentUser.uid
+      } catch {
+        // ignore
+      }
+    }
     if (!buyerId) {
       notify(
         lang === 'te' ? 'లాగిన్ అవసరం' : 'Login required',

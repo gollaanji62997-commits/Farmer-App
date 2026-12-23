@@ -100,13 +100,27 @@ function addressToText(value: SupabaseOrderRow['delivery_address']): string {
  * All IDs must be valid Supabase UUIDs.
  */
 export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRow[]> {
-  const { data: authData, error: authError } = await supabase.auth.getUser()
-  if (authError) {
-    console.error('Auth getUser error:', authError)
-  }
-  const authBuyerId = authData.user?.id
   const rowBuyerId = Array.isArray(rows) && rows.length > 0 ? rows[0]?.buyer_id : undefined
-  const buyerId = authBuyerId || rowBuyerId
+  let buyerId = rowBuyerId
+  if (!buyerId && typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem('ff_user')
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        buyerId = parsed?.id || parsed?.phone || parsed?.email || parsed?.name
+      }
+    } catch {
+      buyerId = undefined
+    }
+  }
+  if (!buyerId) {
+    try {
+      const { auth } = await import('@/lib/firebase')
+      if (auth?.currentUser?.uid) buyerId = auth.currentUser.uid
+    } catch {
+      // ignore
+    }
+  }
   if (!buyerId) {
     throw new Error('Please log in to place an order.')
   }
@@ -377,7 +391,7 @@ async function enrichRows(rows: SupabaseOrderRow[]): Promise<RemoteOrder[]> {
     new Set(
       rows
         .flatMap((r) => [r.buyer_id, r.farmer_id])
-        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+        .filter((id): id is string => typeof id === 'string' && id.length > 0 && isValidUuid(id)),
     ),
   )
   const profiles = new Map<string, { full_name?: string; phone?: string; village?: string }>()
@@ -387,7 +401,7 @@ async function enrichRows(rows: SupabaseOrderRow[]): Promise<RemoteOrder[]> {
       .select('id, full_name, phone, village')
       .in('id', profileIds)
     if (profilesError) {
-      console.error('profiles join fetch error:', profilesError)
+      console.warn('profiles join fetch error:', profilesError)
     } else {
       for (const profile of profilesData ?? []) {
         profiles.set(String(profile.id), {
@@ -440,23 +454,27 @@ export async function fetchOrdersForFarmer(farmerId: string): Promise<RemoteOrde
 }
 
 export async function fetchOrdersForBuyer(buyerId: string): Promise<RemoteOrder[]> {
-  if (!isValidUuid(buyerId)) {
-    console.warn('fetchOrdersForBuyer skipped: invalid UUID', buyerId)
+  if (!buyerId) {
     return []
   }
 
-  const { data, error } = await supabase
-    .from('orders')
-    .select('*')
-    .eq('buyer_id', buyerId)
-    .order('created_at', { ascending: false })
+  try {
+    const { data, error } = await supabase
+      .from('orders')
+      .select('*')
+      .eq('buyer_id', buyerId)
+      .order('created_at', { ascending: false })
 
-  if (error) {
-    console.error('buyer orders fetch error:', error)
-    throw new Error(error.message || 'Could not load orders')
+    if (error) {
+      console.warn('buyer orders fetch error:', error)
+      return []
+    }
+
+    return enrichRows((data ?? []) as SupabaseOrderRow[])
+  } catch (err) {
+    console.warn('buyer orders fetch exception:', err)
+    return []
   }
-
-  return enrichRows((data ?? []) as SupabaseOrderRow[])
 }
 
 export async function fetchAllOrders(): Promise<RemoteOrder[]> {

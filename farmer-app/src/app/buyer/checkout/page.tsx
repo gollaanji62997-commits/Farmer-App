@@ -109,12 +109,7 @@ export default function CheckoutPage() {
   ]
 
   const prepareOrder = async (): Promise<PreparedOrder | null> => {
-    const { data: authData, error: authError } = await supabase.auth.getUser()
-    if (authError) {
-      console.error('Auth getUser error:', authError)
-    }
-    let buyerId = authData.user?.id
-    if (!buyerId) buyerId = authUser?.id
+    let buyerId = authUser?.id
     if (!buyerId) {
       try {
         const raw = localStorage.getItem('ff_user')
@@ -124,6 +119,14 @@ export default function CheckoutPage() {
         }
       } catch {
         buyerId = undefined
+      }
+    }
+    if (!buyerId) {
+      try {
+        const { auth } = await import('@/lib/firebase')
+        if (auth?.currentUser?.uid) buyerId = auth.currentUser.uid
+      } catch {
+        // ignore
       }
     }
     if (!buyerId) {
@@ -200,10 +203,12 @@ export default function CheckoutPage() {
       if (!rawCropId) rawCropId = String(item.product_id || item.crop_id || item.lot_id || item.id || '')
       if (!rawFarmerId) rawFarmerId = String(item.farmerId || item.farmer_id || '')
 
-      const userMeta = (authData.user?.user_metadata || {}) as { full_name?: string; name?: string; phone?: string }
-      const buyerName = userMeta.full_name || userMeta.name || authUser?.name || (typeof window !== 'undefined' ? (JSON.parse(localStorage.getItem('ff_user') || '{}')?.name as string | undefined) : undefined) || 'Buyer'
-      const buyerEmail = authData.user?.email || authUser?.email || undefined
-      const buyerPhone = userMeta.phone || authUser?.phone || undefined
+      let ffUser: any = null
+      try { ffUser = JSON.parse(localStorage.getItem('ff_user') || '{}') } catch { ffUser = {} }
+      const userMeta = (ffUser || {}) as { full_name?: string; name?: string; phone?: string }
+      const buyerName = userMeta.full_name || userMeta.name || authUser?.name || ffUser?.name || 'Buyer'
+      const buyerEmail = authUser?.email || ffUser?.email || undefined
+      const buyerPhone = userMeta.phone || authUser?.phone || ffUser?.phone || undefined
       return {
         crop_id: rawCropId,
         buyer_id: buyerId,
@@ -231,8 +236,8 @@ export default function CheckoutPage() {
     return {
       rows,
       buyerId,
-      email: authData.user?.email || authUser?.email || undefined,
-      name: authData.user?.user_metadata?.full_name || authData.user?.user_metadata?.name || authUser?.name || fallbackName || undefined,
+      email: authUser?.email || (typeof window !== 'undefined' ? (JSON.parse(localStorage.getItem('ff_user') || '{}')?.email as string | undefined) : undefined) || undefined,
+      name: authUser?.name || fallbackName || undefined,
     }
   }
 

@@ -201,6 +201,21 @@ export default function BuyerPage() {
           delete currentPayload[missingCol]
           continue
         }
+        if (msg.toLowerCase().includes('invalid input syntax for type uuid')) {
+          const uuidCols = ['crop_id', 'buyer_id', 'farmer_id']
+          let removed = false
+          for (const col of uuidCols) {
+            if (Object.prototype.hasOwnProperty.call(currentPayload, col)) {
+              const val = currentPayload[col]
+              const isUuid = typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val)
+              if (!isUuid) {
+                delete currentPayload[col]
+                removed = true
+              }
+            }
+          }
+          if (removed) continue
+        }
         break
       }
       if (lastError) {

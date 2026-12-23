@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { isValidUuid } from '@/lib/utils'
 import { fetchReviewStatsByCrop } from '@/lib/reviews'
 import type { Crop, CropUpdate, NewCrop } from '@/types'
 
@@ -171,22 +172,30 @@ export async function fetchMarketplaceCrops(): Promise<MarketplaceCrop[]> {
     ),
   )
 
+  // Only query profiles with UUID ids to avoid 400 errors from non-UUID
+  // (e.g. Firebase) farmer ids stored in the crops table.
+  const uuidFarmerIds = farmerIds.filter((id) => isValidUuid(id))
+
   const profiles = new Map<string, { full_name?: string; village?: string; phone?: string }>()
-  if (farmerIds.length > 0) {
-    const { data: profilesData, error: profilesError } = await supabase
-      .from('profiles')
-      .select('id, full_name, village, phone')
-      .in('id', farmerIds)
-    if (profilesError) {
-      console.error('marketplace profiles join fetch error:', profilesError)
-    } else {
-      for (const profile of profilesData ?? []) {
-        profiles.set(String(profile.id), {
-          full_name: profile.full_name ?? undefined,
-          village: profile.village ?? undefined,
-          phone: profile.phone ?? undefined,
-        })
+  if (uuidFarmerIds.length > 0) {
+    try {
+      const { data: profilesData, error: profilesError } = await supabase
+        .from('profiles')
+        .select('id, full_name, village, phone')
+        .in('id', uuidFarmerIds)
+      if (profilesError) {
+        console.warn('marketplace profiles lookup skipped:', profilesError)
+      } else {
+        for (const profile of profilesData ?? []) {
+          profiles.set(String(profile.id), {
+            full_name: profile.full_name ?? undefined,
+            village: profile.village ?? undefined,
+            phone: profile.phone ?? undefined,
+          })
+        }
       }
+    } catch (err) {
+      console.warn('marketplace profiles lookup error:', err)
     }
   }
 

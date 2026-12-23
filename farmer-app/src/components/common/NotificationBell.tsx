@@ -40,13 +40,16 @@ export default function NotificationBell({
     if (isAdmin) return
     if (resolvedUserId) return
     let active = true
-    supabase.auth
-      .getUser()
-      .then(({ data, error: authError }) => {
-        if (authError) console.error('Auth getUser error:', authError)
-        if (active && data.user?.id) setResolvedUserId(data.user.id)
-      })
-      .catch((err) => console.error('Auth getUser error:', err))
+    try {
+      const raw = localStorage.getItem('ff_user')
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        const id = parsed?.id || parsed?.phone || parsed?.email || parsed?.name
+        if (id && active) setResolvedUserId(String(id))
+      }
+    } catch {
+      // ignore
+    }
     return () => {
       active = false
     }
