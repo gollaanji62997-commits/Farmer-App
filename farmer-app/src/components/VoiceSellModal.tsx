@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { addListing, type CropListing } from '@/lib/freshfarm-store'
+import { useAuthStore } from '@/stores/auth-store'
+import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { Mic, Pause, RotateCcw, Check, Volume2, X } from 'lucide-react'
 
 type Lang = 'te' | 'en'
@@ -114,40 +116,41 @@ function parseTranscript(transcript: string): {
     }
   }
 
-  // quantity: number followed by kg/కిలో or first number
+  // quantity: number followed by kg/kilo/కిలో or first number
   let quantityKg: number | undefined
   const qtyMatch =
-    numericText.match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos?|కిలో|కిలోలు)/i) ||
-    numericText.match(/quantity\s*(\d+(?:\.\d+)?)/i)
-  if (qtyMatch) quantityKg = parseFloat(qtyMatch[1])
+    numericText.match(/(\d+(?:\.\d+)?)\s*(?:kg|kgs|kilos?|కిలో|కిలోలు|కేజీ)/i) ||
+    numericText.match(/quantity\s*(\d+(?:\.\d+)?)/i) ||
+    numericText.match(/(\d+(?:\.\d+)?)\s*(?:కేజీలు)/i)
+  if (qtyMatch && qtyMatch[1]) quantityKg = parseFloat(qtyMatch[1])
 
   // price: number near price keywords
   let pricePerKg: number | undefined
   const priceMatch =
-    numericText.match(/(?:rs|₹|price|రూపాయలు|ధర)\s*(\d+(?:\.\d+)?)/i) ||
-    numericText.match(/(\d+(?:\.\d+)?)\s*(?:rs|₹|\/kg|రూపాయలు)/i)
-  if (priceMatch) pricePerKg = parseFloat(priceMatch[1])
+    numericText.match(/(?:rs|₹|price|rupees?|రూపాయలు|ధర)\s*(\d+(?:\.\d+)?)/i) ||
+    numericText.match(/(\d+(?:\.\d+)?)\s*(?:rs|₹|\/kg|రూపాయలు|rupees?)/i)
+  if (priceMatch && priceMatch[1]) pricePerKg = parseFloat(priceMatch[1])
 
   // if only one number present and quantity missing, use it for quantity
-  if (quantityKg === undefined) {
-    const nums = numericText.match(/\d+(?:\.\d+)?/g)
-    if (nums && nums.length > 0) quantityKg = parseFloat(nums[0])
-  }
-  if (pricePerKg === undefined) {
-    const nums = numericText.match(/\d+(?:\.\d+)?/g)
-    if (nums && nums.length > 1) pricePerKg = parseFloat(nums[1])
-  }
+  const nums = numericText.match(/\d+(?:\.\d+)?/g) || []
+  if (quantityKg === undefined && nums.length > 0 && nums[0]) quantityKg = parseFloat(nums[0])
+  if (pricePerKg === undefined && nums.length > 1 && nums[1]) pricePerKg = parseFloat(nums[1])
 
-  // village extraction
+  // village extraction: keyword before or after name
   let village: string | undefined
   const villageMatch =
-    cleaned.match(/(?:village|గ్రామం|location|ప్రాంతం)\s+([A-Za-z\u0C00-\u0C7F]+)/i)
-  if (villageMatch) village = villageMatch[1]
+    cleaned.match(/(?:village|గ్రామం|location|ప్రాంతం|ఊరు|place)\s+([A-Za-z\u0C00-\u0C7F]+)/i)
+  if (villageMatch && villageMatch[1]) village = villageMatch[1]
+  else {
+    const villageMatch2 = cleaned.match(/([A-Za-z\u0C00-\u0C7F]+)\s+(?:village|గ్రామం|ఊరు)/i)
+    if (villageMatch2 && villageMatch2[1]) village = villageMatch2[1]
+  }
 
   return { crop, quantityKg, pricePerKg, village }
 }
 
 export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceSellModalProps) {
+  const authUser = useAuthStore((s) => s.user)
   const [lang, setLang] = useState<Lang>('te')
   const [supported, setSupported] = useState(true)
   const [listening, setListening] = useState(false)
@@ -162,11 +165,13 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
   const [village, setVillage] = useState('')
 
   const [saved, setSaved] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   const recognitionRef = useRef<any>(null)
   const shouldListenRef = useRef(false)
   const transcriptRef = useRef('')
+  const sessionBaseRef = useRef('')
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -176,23 +181,22 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
       return
     }
     const rec = new SR()
-    rec.continuous = true
+    rec.continuous = false
     rec.interimResults = true
     rec.lang = lang === 'te' ? 'te-IN' : 'en-IN'
 
     rec.onresult = (e: any) => {
-      let finalChunk = ''
+      let currentFinal = ''
       let interimChunk = ''
-      for (let i = e.resultIndex; i < e.results.length; i++) {
+      for (let i = 0; i < e.results.length; i++) {
         const res = e.results[i]
-        if (res.isFinal) finalChunk += res[0].transcript + ' '
+        if (res.isFinal) currentFinal += res[0].transcript + ' '
         else interimChunk += res[0].transcript
       }
-      if (finalChunk) {
-        transcriptRef.current = (transcriptRef.current + ' ' + finalChunk).trim()
-        setTranscript(transcriptRef.current)
-      }
-      setInterim(interimChunk)
+      const base = sessionBaseRef.current
+      transcriptRef.current = [base, currentFinal.trim()].filter(Boolean).join(' ').trim()
+      setTranscript(transcriptRef.current)
+      setInterim(interimChunk.trim())
     }
 
     rec.onerror = (e: any) => {
@@ -206,16 +210,8 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
     }
 
     rec.onend = () => {
-      // Auto-restart if user hasn't clicked Stop & Done and not paused
-      if (shouldListenRef.current && !paused) {
-        try {
-          rec.start()
-        } catch {
-          // ignore
-        }
-      } else {
-        setListening(false)
-      }
+      setListening(false)
+      setInterim('')
     }
 
     recognitionRef.current = rec
@@ -239,19 +235,24 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
 
   const startListening = () => {
     setError('')
-    shouldListenRef.current = true
-    setPaused(false)
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel()
+      } catch {
+        // ignore
+      }
+    }
+    sessionBaseRef.current = transcriptRef.current
+    setInterim('')
     setListening(true)
     try {
       recognitionRef.current?.start()
     } catch {
-      // ignore
+      setListening(false)
     }
   }
 
   const pauseListening = () => {
-    shouldListenRef.current = false
-    setPaused(true)
     setListening(false)
     try {
       recognitionRef.current?.stop()
@@ -261,18 +262,26 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
   }
 
   const resumeListening = () => {
-    shouldListenRef.current = true
-    setPaused(false)
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel()
+      } catch {
+        // ignore
+      }
+    }
+    sessionBaseRef.current = transcriptRef.current
+    setInterim('')
     setListening(true)
     try {
       recognitionRef.current?.start()
     } catch {
-      // ignore
+      setListening(false)
     }
   }
 
   const retryListening = () => {
     transcriptRef.current = ''
+    sessionBaseRef.current = ''
     setTranscript('')
     setInterim('')
     setCrop('')
@@ -282,26 +291,30 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
     setReviewMode(false)
     setSaved(false)
     setError('')
-    shouldListenRef.current = true
-    setPaused(false)
-    setListening(true)
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel()
+      } catch {
+        // ignore
+      }
+    }
     try {
       recognitionRef.current?.stop()
     } catch {
       // ignore
     }
     setTimeout(() => {
+      sessionBaseRef.current = ''
+      setListening(true)
       try {
         recognitionRef.current?.start()
       } catch {
-        // ignore
+        setListening(false)
       }
     }, 200)
   }
 
   const stopAndDone = () => {
-    shouldListenRef.current = false
-    setPaused(false)
     setListening(false)
     setInterim('')
     try {
@@ -309,7 +322,6 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
     } catch {
       // ignore
     }
-    // parse
     const parsed = parseTranscript(transcriptRef.current)
     if (parsed.crop) setCrop(parsed.crop)
     if (parsed.quantityKg !== undefined) setQuantityKg(String(parsed.quantityKg))
@@ -324,7 +336,7 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
     startListening()
   }
 
-  const handleSave = () => {
+  const handleSave = async () => {
     setError('')
     const q = parseFloat(quantityKg)
     const p = parseFloat(pricePerKg)
@@ -340,28 +352,81 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
       setError(lang === 'te' ? 'ధర వేయండి.' : 'Enter price.')
       return
     }
-    let farmerName = 'Farmer'
-    let userVillage = village
+    setSaving(true)
     try {
-      const raw = localStorage.getItem('ff_user')
-      if (raw) {
-        const u = JSON.parse(raw)
-        if (u?.name) farmerName = u.name
-        if (!userVillage && u?.village) userVillage = u.village
+      let farmerName = authUser?.name || 'Farmer'
+      let farmerId: string | null = authUser?.id ?? null
+      let userVillage = village
+      try {
+        const raw = localStorage.getItem('ff_user')
+        if (raw) {
+          const u = JSON.parse(raw)
+          if (u?.name && !authUser?.name) farmerName = u.name
+          if (!farmerId && u?.id) farmerId = String(u.id)
+          if (!userVillage && u?.village) userVillage = u.village
+          if (!userVillage && u?.address) userVillage = u.address
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
+      if (!userVillage && authUser?.address) userVillage = authUser.address
+      const villageValue = userVillage || village || 'Village'
+
+      let newId = `lst-${Date.now()}`
+      if (isSupabaseConfigured) {
+        const cropPayload: Record<string, unknown> = {
+          farmer_name: farmerName,
+          crop_name: crop,
+          price_per_kg: p,
+          quantity_kg: q,
+          location: villageValue,
+          village: villageValue,
+        }
+        if (farmerId) cropPayload.farmer_id = farmerId
+        const { data: cropData, error: cropError } = await supabase
+          .from('crops')
+          .insert([cropPayload])
+          .select()
+          .single()
+        if (cropError) throw new Error(cropError.message || 'Could not save crop')
+        if (cropData?.id) newId = String(cropData.id)
+
+        const lotPayload: Record<string, unknown> = {
+          id: newId,
+          farmer_name: farmerName,
+          crop_name: crop,
+          price_per_kg: p,
+          quantity_kg: q,
+          location: villageValue,
+          village: villageValue,
+        }
+        if (farmerId) lotPayload.farmer_id = farmerId
+        const { error: lotError } = await supabase.from('harvest_lots').insert([lotPayload])
+        if (lotError) throw new Error(lotError.message || 'Could not save harvest lot')
+      }
+
+      const listing: CropListing = {
+        id: newId,
+        farmerName,
+        village: villageValue,
+        crop,
+        quantityKg: q,
+        pricePerKg: p,
+        createdAt: new Date().toISOString(),
+        status: 'Available',
+      }
+      try {
+        addListing(listing)
+      } catch {
+        // ignore
+      }
+      setSaved(true)
+      onSaved?.(listing)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save listing')
+    } finally {
+      setSaving(false)
     }
-    const listing = addListing({
-      farmerName,
-      village: userVillage || village || 'Village',
-      crop,
-      quantityKg: q,
-      pricePerKg: p,
-      status: 'Available',
-    })
-    setSaved(true)
-    onSaved?.(listing)
   }
 
   const readBack = () => {
@@ -566,9 +631,16 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
               <button
                 type="button"
                 onClick={handleSave}
-                className="w-full h-12 rounded-full bg-[#16A34A] text-white font-bold"
+                disabled={saving}
+                className="w-full h-12 rounded-full bg-[#16A34A] text-white font-bold disabled:opacity-50"
               >
-                {lang === 'te' ? 'పంటను లిస్ట్ చేయి' : 'Save Listing'}
+                {saving
+                  ? lang === 'te'
+                    ? 'సేవ్ చేస్తున్నాం...'
+                    : 'Saving...'
+                  : lang === 'te'
+                  ? 'పంటను లిస్ట్ చేయి'
+                  : 'Save Listing'}
               </button>
             )}
           </div>
