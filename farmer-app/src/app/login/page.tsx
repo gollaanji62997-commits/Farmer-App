@@ -31,7 +31,7 @@ type UserDb = {
   createdAt: string
 }
 
-type Session = { name: string; email: string; role: Role; village: string; phone?: string; district?: string }
+type Session = { id?: string; name: string; email: string; role: Role; village: string; phone?: string; district?: string }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -237,7 +237,7 @@ export default function LoginPage() {
         // ignore
       }
 
-      saveSession({ name: trimmedName, email: trimmedEmail, role, village: trimmedVillage })
+      saveSession({ id: newUser.id, name: trimmedName, email: trimmedEmail, role, village: trimmedVillage })
       router.replace(role === 'farmer' ? '/' : '/buyer')
     } finally {
       setVerifying(false)
@@ -276,7 +276,7 @@ export default function LoginPage() {
       return
     }
 
-    saveSession({ name: account.name, email: account.email, role: account.role, village: account.village })
+    saveSession({ id: account.id, name: account.name, email: account.email, role: account.role, village: account.village })
     router.replace(role === 'farmer' ? '/' : '/buyer')
   }
 

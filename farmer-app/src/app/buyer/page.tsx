@@ -13,11 +13,13 @@ import {
 } from 'lucide-react'
 import OrderChatDrawer from '@/components/OrderChatDrawer'
 import { supabase } from '@/lib/supabase'
+import { useAuthStore } from '@/stores/auth-store'
 
 type Lang = 'te' | 'en'
 
 type BuyerListing = {
   id: string
+  farmerId?: string
   crop: string
   variety: string
   grade: string
@@ -49,6 +51,7 @@ const USER_KEY = 'ff_user'
 
 export default function BuyerPage() {
   const router = useRouter()
+  const authUser = useAuthStore((s) => s.user)
   const [lang, setLang] = useState<Lang>('te')
   const [buyerName, setBuyerName] = useState('Venkatesh Traders')
   const [listings, setListings] = useState<BuyerListing[]>([])
@@ -60,6 +63,7 @@ export default function BuyerPage() {
   const [qty, setQty] = useState<number>(100)
   const [qtyError, setQtyError] = useState('')
   const [receipt, setReceipt] = useState<{ id: string; escrowRef: string; otp: string; total: number } | null>(null)
+  const [orderError, setOrderError] = useState('')
   const [chatOpen, setChatOpen] = useState(false)
   const [chatListing, setChatListing] = useState<BuyerListing | null>(null)
   const [notifOpen, setNotifOpen] = useState(false)
@@ -83,6 +87,7 @@ export default function BuyerPage() {
       if (Array.isArray(parsed) && parsed.length > 0) {
         const mapped: BuyerListing[] = parsed.map((l: any, i: number) => ({
           id: l.id || `ls-${i}`,
+          farmerId: l.farmerId || l.farmer_id,
           crop: l.crop || 'Tomato',
           variety: l.variety || l.crop || 'Crop',
           grade: l.grade || 'Grade A',
@@ -131,10 +136,17 @@ export default function BuyerPage() {
     if (!orderModal) return
     if (qty <= 0) { setQtyError(t('పరిమాణం > 0 ఉండాలి.', 'Quantity must be > 0.')); return }
     if (qty > orderModal.availableKg) { setQtyError(t('అందుబాటులో లేదు.', 'Exceeds available.')); return }
+    setOrderError('')
+    const buyerId = authUser?.id || (() => { try { const u = JSON.parse(localStorage.getItem('ff_user') || '{}'); return u?.id || u?.phone || u?.email || u?.name } catch { return undefined } })()
+    if (!buyerId) {
+      setOrderError(t('లాగిన్ అవసరం.', 'Please log in to place an order.'))
+      return
+    }
     const id = `FF-2026-${Math.floor(1000 + Math.random() * 9000)}`
     const escrowRef = `ESC-${Math.floor(10000 + Math.random() * 90000)}`
     const otp = String(Math.floor(1000 + Math.random() * 9000))
     const total = qty * orderModal.pricePerKg
+    const createdAt = new Date().toISOString()
     const order = {
       id,
       escrowRefId: escrowRef,
@@ -143,33 +155,63 @@ export default function BuyerPage() {
       pricePerKg: orderModal.pricePerKg,
       totalAmount: total,
       farmerName: orderModal.farmerName,
-      buyerName,
+      buyerName: authUser?.name || buyerName,
       village: orderModal.village,
-      createdAt: new Date().toISOString(),
+      createdAt,
       deliveryOtp: otp,
-      status: 'Escrow Protected',
+      status: 'Placed',
       timeline: [
-        { status: 'Placed', timestamp: new Date().toISOString(), note: 'Order placed by buyer.' },
-        { status: 'Escrow Protected', timestamp: new Date().toISOString(), note: 'Payment locked in escrow.' },
+        { status: 'Placed', timestamp: createdAt, note: 'Order placed by buyer.' },
       ],
     }
+    // Build payload and insert, dropping columns missing from the live DB.
+    const basePayload: Record<string, unknown> = {
+      id,
+      buyer_id: buyerId,
+      farmer_id: orderModal.farmerId || orderModal.farmerName,
+      crop_name: orderModal.crop,
+      quantity: qty,
+      quantity_kg: qty,
+      total_amount: total,
+      total_price: total,
+      price_per_kg: orderModal.pricePerKg,
+      status: 'Placed',
+      delivery_address: orderModal.village,
+      delivery_otp: otp,
+      escrow_ref_id: escrowRef,
+      escrow_ref: escrowRef,
+      village: orderModal.village,
+      buyer_name: authUser?.name || buyerName,
+      farmer_name: orderModal.farmerName,
+      created_at: createdAt,
+    }
     try {
-      await supabase.from('orders').insert({
-        id,
-        buyer_name: buyerName,
-        farmer_name: orderModal.farmerName,
-        crop_name: orderModal.crop,
-        village: orderModal.village,
-        delivery_address: orderModal.village,
-        quantity_kg: qty,
-        price_per_kg: orderModal.pricePerKg,
-        total_amount: total,
-        status: 'Escrow Protected',
-        delivery_otp: otp,
-        created_at: order.createdAt,
-      })
-    } catch {
-      // ignore
+      const currentPayload = { ...basePayload }
+      let lastError: any = null
+      for (let attempt = 0; attempt < 15; attempt++) {
+        const { error } = await supabase.from('orders').insert(currentPayload)
+        if (!error) { lastError = null; break }
+        lastError = error
+        const msg = error.message || ''
+        const match =
+          msg.match(/Could not find the '([^']+)' column/) ||
+          msg.match(/column [^.]*\.(\w+) does not exist/)
+        const missingCol = match?.[1]
+        if (missingCol && Object.prototype.hasOwnProperty.call(currentPayload, missingCol)) {
+          delete currentPayload[missingCol]
+          continue
+        }
+        break
+      }
+      if (lastError) {
+        console.error('Supabase order insert error:', lastError)
+        setOrderError(lastError.message || 'Failed to place order. Please try again.')
+        return
+      }
+    } catch (err) {
+      console.error('Supabase order insert exception:', err)
+      setOrderError(err instanceof Error ? err.message : 'Failed to place order.')
+      return
     }
     try {
       const map = JSON.parse(localStorage.getItem('ff_order_otps') || '{}')
@@ -406,6 +448,7 @@ export default function BuyerPage() {
             </div>
             <input type="number" value={qty} onChange={(e) => setQty(Number(e.target.value))} className="w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900" />
             {qtyError && <p className="text-sm text-red-600">{qtyError}</p>}
+            {orderError && <p className="text-sm text-red-600">{orderError}</p>}
             <div className="rounded-xl bg-gray-50 p-3 text-xs space-y-1">
               <p>{qty} kg × ₹{orderModal.pricePerKg}/kg = ₹{qty * orderModal.pricePerKg}</p>
               <p>{t('ప్లాట్‌ఫార్మ్ ఫీ', 'Platform Fee')}: ₹0 (Zero Middleman)</p>
@@ -426,7 +469,7 @@ export default function BuyerPage() {
             <p className="text-xs text-gray-600">Escrow Ref: {receipt.escrowRef}</p>
             <p className="text-xs text-gray-600">OTP: {receipt.otp}</p>
             <p className="text-xs text-gray-600">{t('మొత్తం', 'Total')}: ₹{receipt.total}</p>
-            <button type="button" onClick={() => router.push('/orders')} className="w-full h-10 rounded-full bg-[#2563EB] text-white text-xs font-bold">
+            <button type="button" onClick={() => { router.push('/orders'); router.refresh() }} className="w-full h-10 rounded-full bg-[#2563EB] text-white text-xs font-bold">
               {t('My Orders లో చూడండి', 'View in My Orders →')}
             </button>
             <button type="button" onClick={() => setReceipt(null)} className="w-full h-10 rounded-full border border-gray-200 text-gray-700 text-xs font-bold">

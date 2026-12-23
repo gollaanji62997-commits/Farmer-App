@@ -200,7 +200,7 @@ export default function OrdersPage() {
     }
   }, [])
 
-  const userId = authUser?.id || user?.name || null
+  const userId = authUser?.id || (() => { try { const raw = localStorage.getItem('ff_user'); if (!raw) return null; const p = JSON.parse(raw); return p?.id || p?.phone || p?.email || p?.name || null } catch { return null } })()
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -217,7 +217,10 @@ export default function OrdersPage() {
         if (!uid) {
           try {
             const raw = localStorage.getItem('ff_user')
-            if (raw) uid = JSON.parse(raw)?.id
+            if (raw) {
+              const parsed = JSON.parse(raw)
+              uid = parsed?.id || parsed?.phone || parsed?.email || parsed?.name
+            }
           } catch {
             uid = undefined
           }
