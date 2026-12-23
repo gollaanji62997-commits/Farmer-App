@@ -18,15 +18,19 @@ import {
 type Role = 'farmer' | 'buyer'
 type AuthMode = 'login' | 'signup'
 
-type Account = {
+type UserDb = {
+  id: string
   name: string
   email: string
   password: string
   role: Role
+  phone: string
   village: string
+  district: string
+  createdAt: string
 }
 
-type Session = { name: string; email: string; role: Role; village: string }
+type Session = { name: string; email: string; role: Role; village: string; phone?: string; district?: string }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -34,7 +38,7 @@ export default function LoginPage() {
   const router = useRouter()
   const [role, setRole] = useState<Role>('farmer')
   const [mode, setMode] = useState<AuthMode>('login')
-  const [accounts, setAccounts] = useState<Account[]>([])
+  const [users, setUsers] = useState<UserDb[]>([])
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -46,15 +50,52 @@ export default function LoginPage() {
 
   useEffect(() => {
     try {
-      const raw = localStorage.getItem('ff_accounts')
+      const raw = localStorage.getItem('ff_users_db')
       if (raw) {
         const parsed = JSON.parse(raw)
-        if (Array.isArray(parsed)) setAccounts(parsed as Account[])
+        if (Array.isArray(parsed)) setUsers(parsed as UserDb[])
+      } else {
+        // Migrate legacy ff_accounts if present.
+        const legacy = localStorage.getItem('ff_accounts')
+        if (legacy) {
+          const parsedLegacy = JSON.parse(legacy)
+          if (Array.isArray(parsedLegacy)) {
+            const migrated: UserDb[] = parsedLegacy.map((a: any, i: number) => ({
+              id: `u_${Date.now()}_${i}`,
+              name: a.name || '',
+              email: String(a.email || '').trim().toLowerCase(),
+              password: a.password || '',
+              role: a.role === 'buyer' ? 'buyer' : 'farmer',
+              phone: '',
+              village: a.village || '',
+              district: '',
+              createdAt: new Date().toISOString(),
+            }))
+            setUsers(migrated)
+            try {
+              localStorage.setItem('ff_users_db', JSON.stringify(migrated))
+            } catch {
+              // ignore
+            }
+          }
+        }
       }
     } catch {
-      setAccounts([])
+      setUsers([])
     }
-  }, [])
+
+    // Persistent session redirect.
+    try {
+      const sessionRaw = localStorage.getItem('ff_user')
+      if (sessionRaw) {
+        const session = JSON.parse(sessionRaw) as Session
+        if (session?.role === 'buyer') router.replace('/buyer')
+        else router.replace('/')
+      }
+    } catch {
+      // ignore
+    }
+  }, [router])
 
   const resetFields = () => {
     setName('')
@@ -73,14 +114,6 @@ export default function LoginPage() {
   const handleRoleChange = (r: Role) => {
     setRole(r)
     setError('')
-  }
-
-  const persistAccounts = (next: Account[]) => {
-    try {
-      localStorage.setItem('ff_accounts', JSON.stringify(next))
-    } catch {
-      // ignore storage errors
-    }
   }
 
   const saveSession = (session: Session) => {
@@ -115,22 +148,30 @@ export default function LoginPage() {
       return
     }
 
-    const exists = accounts.some((a) => a.email.toLowerCase() === trimmedEmail)
+    const exists = users.some((u) => u.email.toLowerCase() === trimmedEmail)
     if (exists) {
-      setError('ఈ ఇమెయిల్ ఇప్పటికే నమోదైంది (This email is already registered.)')
+      setError('This email is already registered. Please Login instead / ఈ ఇమెయిల్ ఇప్పటికే నమోదు అయింది.')
       return
     }
 
-    const newAccount: Account = {
+    const newUser: UserDb = {
+      id: `u_${Date.now()}`,
       name: trimmedName,
       email: trimmedEmail,
       password,
       role,
+      phone: '',
       village: trimmedVillage,
+      district: '',
+      createdAt: new Date().toISOString(),
     }
-    const next = [...accounts, newAccount]
-    setAccounts(next)
-    persistAccounts(next)
+    const next = [...users, newUser]
+    setUsers(next)
+    try {
+      localStorage.setItem('ff_users_db', JSON.stringify(next))
+    } catch {
+      // ignore
+    }
 
     saveSession({ name: trimmedName, email: trimmedEmail, role, village: trimmedVillage })
     router.replace(role === 'farmer' ? '/' : '/buyer')
@@ -154,13 +195,13 @@ export default function LoginPage() {
       return
     }
 
-    const account = accounts.find((a) => a.email.toLowerCase() === trimmedEmail)
+    const account = users.find((u) => u.email.toLowerCase() === trimmedEmail)
     if (!account) {
-      setError('ఈ ఇమెయిల్ నమోదు కాలేదు (Email not registered.)')
+      setError('Email not registered / ఈ ఇమెయిల్ నమోదు కాలేదు.')
       return
     }
     if (account.password !== password) {
-      setError('పాస్‌వర్డ్ తప్పు (Incorrect password.)')
+      setError('Incorrect password / పాస్‌వర్డ్ తప్పు.')
       return
     }
     if (account.role !== role) {
