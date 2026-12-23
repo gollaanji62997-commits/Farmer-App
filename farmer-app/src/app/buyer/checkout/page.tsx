@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase'
 import { createOrders, type NewOrderRow } from '@/lib/orders'
 import { notify } from '@/lib/notify'
 import { notifyNewOrder } from '@/lib/notifications'
+import { createAppNotification } from '@/lib/notifications-center'
 import { logger } from '@/lib/logger'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -190,6 +191,18 @@ export default function CheckoutPage() {
       }
     })
     const inserted = await createOrders(rows)
+    inserted.forEach((row, i) => {
+      const src = rows[i]
+      if (src?.farmer_id) {
+        void createAppNotification({
+          user_id: src.farmer_id,
+          role: 'farmer',
+          title: 'New Order Received',
+          message: `${src.crop_name || 'Fresh Produce'} x ${src.quantity} kg`,
+          order_id: row?.id ? String(row.id) : undefined,
+        }).catch(() => {})
+      }
+    })
     try {
       const map = JSON.parse(localStorage.getItem('ff_order_otps') || '{}')
       inserted.forEach((row, i) => {

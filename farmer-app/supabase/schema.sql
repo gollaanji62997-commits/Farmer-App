@@ -224,6 +224,18 @@ create table if not exists reviews (
   created_at timestamptz default now()
 );
 
+-- In-app notifications
+create table if not exists notifications (
+  id uuid primary key default uuid_generate_v4(),
+  user_id text,
+  role text,
+  title text,
+  message text,
+  order_id text,
+  is_read boolean default false,
+  created_at timestamptz default now()
+);
+
 -- Disable RLS for demo/admin use
 alter table users disable row level security;
 alter table profiles disable row level security;
@@ -238,6 +250,7 @@ alter table mandi_rates disable row level security;
 alter table disputes disable row level security;
 alter table announcements disable row level security;
 alter table reviews disable row level security;
+alter table notifications disable row level security;
 
 -- Grants for anon/authenticated roles
 grant usage on schema public to anon, authenticated;

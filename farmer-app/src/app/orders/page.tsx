@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useAuthStore } from '@/stores/auth-store'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { isValidUuid } from '@/lib/utils'
+import { createAppNotification } from '@/lib/notifications-center'
 import {
   ArrowLeft,
   Printer,
@@ -322,6 +323,15 @@ export default function OrdersPage() {
     const secured = ensureOrderOtp(o)
     setOrders((prev) => prev.map((x) => (x.id === o.id ? secured : x)))
     updateStatus(secured.id, 'Escrow Protected', 'Payment locked in escrow.')
+    if (o.farmerId) {
+      void createAppNotification({
+        user_id: o.farmerId,
+        role: 'farmer',
+        title: 'Order Locked in Escrow',
+        message: `${o.crop} x ${o.quantityKg} kg`,
+        order_id: o.id,
+      }).catch(() => {})
+    }
   }
 
   const markTransit = (o: Order) => {
@@ -336,6 +346,22 @@ export default function OrdersPage() {
       return
     }
     updateStatus(otpModal.id, 'Delivered', 'Delivery OTP verified. Payment released.')
+    if (otpModal.buyerId) {
+      void createAppNotification({
+        user_id: otpModal.buyerId,
+        role: 'buyer',
+        title: 'Order Delivered',
+        message: `${otpModal.crop} x ${otpModal.quantityKg} kg`,
+        order_id: otpModal.id,
+      }).catch(() => {})
+    }
+    void createAppNotification({
+      user_id: null,
+      role: 'admin',
+      title: 'Order Delivered',
+      message: `${otpModal.crop} x ${otpModal.quantityKg} kg`,
+      order_id: otpModal.id,
+    }).catch(() => {})
     setOtpModal(null)
     setOtpInput('')
     setOtpError('')

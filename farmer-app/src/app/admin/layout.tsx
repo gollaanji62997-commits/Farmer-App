@@ -5,6 +5,7 @@ import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { useAdminStore } from '@/stores/admin-store'
 import AppSplash from '@/components/common/AppSplash'
+import NotificationBell from '@/components/common/NotificationBell'
 import {
   Shield,
   LayoutDashboard,
@@ -14,7 +15,6 @@ import {
   BarChart3,
   Settings,
   LogOut,
-  Bell,
   Gavel,
   Truck,
   MapPin,
@@ -82,13 +82,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </span>
           </Link>
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              className="relative rounded-full p-2 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900"
-            >
-              <Bell className="h-5 w-5" />
-              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500" />
-            </button>
+            <NotificationBell role="admin" href="/admin/orders" />
             <div className="flex items-center gap-3 rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#7C3AED] text-xs font-bold text-white">
                 {(admin?.name || 'Admin').split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase()}
