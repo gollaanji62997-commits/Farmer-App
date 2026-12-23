@@ -199,6 +199,21 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
       for (const p of currentPayload) delete p[missingCol]
       continue
     }
+    // Handle live columns typed as uuid when a non-UUID (e.g. Firebase) id is sent.
+    if (msg.toLowerCase().includes('invalid input syntax for type uuid')) {
+      const uuidCols = ['crop_id', 'buyer_id', 'farmer_id']
+      let removed = false
+      for (const col of uuidCols) {
+        if (currentPayload.some((p) => Object.prototype.hasOwnProperty.call(p, col))) {
+          const val = currentPayload[0]?.[col]
+          if (!isValidUuid(val)) {
+            for (const p of currentPayload) delete p[col]
+            removed = true
+          }
+        }
+      }
+      if (removed) continue
+    }
     break
   }
 
