@@ -1,11 +1,11 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Shield, Mail, Lock, ArrowRight, Eye, EyeOff } from 'lucide-react'
 
 const DEMO_EMAIL = 'admin@freshfarm.ai'
-const DEMO_PASSWORD = 'admin2026'
+const DEMO_PASSWORD = 'మీకు-నచ్చిన-పాస్వర్డ్'
 
 export default function AdminLoginPage() {
   const router = useRouter()
@@ -13,6 +13,16 @@ export default function AdminLoginPage() {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('ff_admin_session') === 'true') {
+        router.replace('/admin')
+      }
+    } catch {
+      // ignore
+    }
+  }, [router])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -28,7 +38,9 @@ export default function AdminLoginPage() {
       return
     }
 
-    if (trimmedEmail === DEMO_EMAIL && password === DEMO_PASSWORD) {
+    const trimmedPassword = password.trim()
+
+    if (trimmedEmail === DEMO_EMAIL && trimmedPassword === DEMO_PASSWORD) {
       try {
         localStorage.setItem('ff_admin_session', 'true')
         localStorage.setItem('ff_admin_email', trimmedEmail)
@@ -109,7 +121,7 @@ export default function AdminLoginPage() {
 
         <div className="mt-4 rounded-xl bg-gray-50 border border-gray-100 p-3 text-center">
           <p className="text-xs text-gray-600">
-            Demo credentials: <span className="font-bold">admin@freshfarm.ai</span> / <span className="font-bold">admin2026</span>
+            Demo credentials: <span className="font-bold">admin@freshfarm.ai</span> / <span className="font-bold">మీకు-నచ్చిన-పాస్వర్డ్</span>
           </p>
           <button
             type="button"
