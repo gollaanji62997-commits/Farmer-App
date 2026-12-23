@@ -156,12 +156,6 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
   )
 
   const payload = resolvedRows.map((row) => {
-    if (!isValidSupabaseId(row.crop_id)) {
-      throw new Error('This product has an invalid ID. Refresh the marketplace and try again.')
-    }
-    if (!isValidSupabaseId(row.farmer_id)) {
-      throw new Error('This product has no valid farmer ID.')
-    }
     const otp = row.delivery_otp || String(Math.floor(1000 + Math.random() * 9000))
     const status = row.status || 'pending'
     const base: Record<string, unknown> = {
