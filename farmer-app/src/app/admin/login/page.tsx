@@ -20,11 +20,11 @@ export default function AdminLoginPage() {
     const trimmedEmail = email.trim().toLowerCase()
 
     if (!trimmedEmail) {
-      setError('ఇమెయిల్ / Admin ID వేయండి (Enter email / Admin ID.)')
+      setError('Enter email / Admin ID.')
       return
     }
     if (!password) {
-      setError('పాస్‌వర్డ్ వేయండి (Enter password.)')
+      setError('Enter password.')
       return
     }
 
@@ -37,20 +37,25 @@ export default function AdminLoginPage() {
       }
       router.replace('/admin')
     } else {
-      setError('తప్పు ఇమెయిల్ లేదా పాస్‌వర్డ్ (Invalid email or password.)')
+      setError('Invalid email or password.')
     }
   }
 
+  const fillDemo = () => {
+    setEmail(DEMO_EMAIL)
+    setPassword(DEMO_PASSWORD)
+  }
+
   return (
-    <div className="min-h-screen bg-[#F5F3FF] flex items-center justify-center px-4 py-8">
-      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-lg border border-purple-100">
+    <div className="min-h-screen bg-[#F4F7F5] flex items-center justify-center px-4 py-8">
+      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-sm border border-gray-100">
         <div className="flex items-center gap-2 mb-2">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7C3AED] text-white">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#16A34A] text-white">
             <Shield className="h-6 w-6" />
           </span>
           <div>
             <p className="text-lg font-extrabold text-gray-900">FreshFarm AI • Admin Portal</p>
-            <p className="text-xs text-gray-500">నిర్వహణ పోర్టల్ (Administrator Login)</p>
+            <p className="text-xs text-gray-500">Administrator Login</p>
           </div>
         </div>
 
@@ -64,7 +69,7 @@ export default function AdminLoginPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="admin@freshfarm.ai"
-                className="w-full h-12 rounded-xl border border-gray-200 bg-white focus:border-[#7C3AED] focus:ring-2 focus:ring-purple-100 outline-none text-gray-900 pl-10 pr-3"
+                className="w-full h-12 rounded-xl border border-gray-200 bg-white focus:border-[#16A34A] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900 pl-10 pr-3"
               />
             </div>
           </div>
@@ -78,7 +83,7 @@ export default function AdminLoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full h-12 rounded-xl border border-gray-200 bg-white focus:border-[#7C3AED] focus:ring-2 focus:ring-purple-100 outline-none text-gray-900 pl-10 pr-11"
+                className="w-full h-12 rounded-xl border border-gray-200 bg-white focus:border-[#16A34A] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900 pl-10 pr-11"
               />
               <button
                 type="button"
@@ -95,16 +100,25 @@ export default function AdminLoginPage() {
 
           <button
             type="submit"
-            className="w-full h-12 rounded-full bg-[#7C3AED] text-white font-bold shadow-lg inline-flex items-center justify-center gap-2"
+            className="w-full h-12 rounded-full bg-[#16A34A] text-white font-bold shadow-sm inline-flex items-center justify-center gap-2"
           >
             <ArrowRight className="h-5 w-5" />
             Login / ప్రవేశించండి
           </button>
         </form>
 
-        <p className="mt-4 text-center text-xs text-gray-400">
-          Demo: admin@freshfarm.ai / admin2026
-        </p>
+        <div className="mt-4 rounded-xl bg-gray-50 border border-gray-100 p-3 text-center">
+          <p className="text-xs text-gray-600">
+            Demo credentials: <span className="font-bold">admin@freshfarm.ai</span> / <span className="font-bold">admin2026</span>
+          </p>
+          <button
+            type="button"
+            onClick={fillDemo}
+            className="mt-2 h-9 px-4 rounded-full border border-gray-200 bg-white text-xs font-bold text-gray-700"
+          >
+            Use demo credentials
+          </button>
+        </div>
       </div>
     </div>
   )

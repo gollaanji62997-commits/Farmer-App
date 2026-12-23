@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { useAdminStore } from '@/stores/admin-store'
 import AppSplash from '@/components/common/AppSplash'
@@ -24,6 +24,7 @@ import {
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
+  const pathname = usePathname()
   const { admin, isAuthenticated, hydrated, isLoading, logout } = useAdminStore()
   const [sessionOk, setSessionOk] = useState<boolean | null>(null)
 
@@ -36,10 +37,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, [])
 
   useEffect(() => {
+    if (pathname === '/admin/login') return
     if (sessionOk === false) {
       router.replace('/admin/login')
     }
-  }, [sessionOk, router])
+  }, [sessionOk, router, pathname])
+
+  if (pathname === '/admin/login') {
+    return <>{children}</>
+  }
 
   if (sessionOk === null) {
     return <AppSplash message="Loading admin portal..." />
