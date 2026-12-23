@@ -13,6 +13,7 @@ import {
   ArrowRight,
   Eye,
   EyeOff,
+  RefreshCw,
 } from 'lucide-react'
 
 type Role = 'farmer' | 'buyer'
@@ -48,6 +49,15 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
 
+  // Signup OTP flow state.
+  const [signupStep, setSignupStep] = useState<'form' | 'otp'>('form')
+  const [generatedOtp, setGeneratedOtp] = useState('')
+  const [otpInput, setOtpInput] = useState('')
+  const [sendingOtp, setSendingOtp] = useState(false)
+  const [verifying, setVerifying] = useState(false)
+  const [otpError, setOtpError] = useState('')
+  const [otpInfo, setOtpInfo] = useState('')
+
   useEffect(() => {
     try {
       const raw = localStorage.getItem('ff_users_db')
@@ -55,7 +65,6 @@ export default function LoginPage() {
         const parsed = JSON.parse(raw)
         if (Array.isArray(parsed)) setUsers(parsed as UserDb[])
       } else {
-        // Migrate legacy ff_accounts if present.
         const legacy = localStorage.getItem('ff_accounts')
         if (legacy) {
           const parsedLegacy = JSON.parse(legacy)
@@ -84,7 +93,6 @@ export default function LoginPage() {
       setUsers([])
     }
 
-    // Persistent session redirect.
     try {
       const sessionRaw = localStorage.getItem('ff_user')
       if (sessionRaw) {
@@ -97,6 +105,16 @@ export default function LoginPage() {
     }
   }, [router])
 
+  const resetOtpState = () => {
+    setSignupStep('form')
+    setGeneratedOtp('')
+    setOtpInput('')
+    setSendingOtp(false)
+    setVerifying(false)
+    setOtpError('')
+    setOtpInfo('')
+  }
+
   const resetFields = () => {
     setName('')
     setEmail('')
@@ -104,6 +122,7 @@ export default function LoginPage() {
     setVillage('')
     setError('')
     setShowPassword(false)
+    resetOtpState()
   }
 
   const handleModeChange = (m: AuthMode) => {
@@ -114,6 +133,7 @@ export default function LoginPage() {
   const handleRoleChange = (r: Role) => {
     setRole(r)
     setError('')
+    resetOtpState()
   }
 
   const saveSession = (session: Session) => {
@@ -124,57 +144,104 @@ export default function LoginPage() {
     }
   }
 
-  const handleSignup = (e: React.FormEvent) => {
-    e.preventDefault()
-    setError('')
+  const validateSignupFields = (): string | null => {
     const trimmedName = name.trim()
     const trimmedEmail = email.trim().toLowerCase()
     const trimmedVillage = village.trim()
 
-    if (!trimmedName) {
-      setError('పేరు వేయండి (Enter your name.)')
-      return
-    }
-    if (!trimmedEmail || !EMAIL_RE.test(trimmedEmail)) {
-      setError('చెల్లుబాటు అయ్యే ఇమెయిల్ వేయండి (Enter a valid email.)')
-      return
-    }
-    if (password.length < 6) {
-      setError('పాస్‌వర్డ్ కనీసం 6 అక్షరాలు (Password must be at least 6 characters.)')
-      return
-    }
-    if (!trimmedVillage) {
-      setError('గ్రామం/నగరం వేయండి (Enter village/city.)')
-      return
-    }
+    if (!trimmedName) return 'పేరు వేయండి (Enter your name.)'
+    if (!trimmedEmail || !EMAIL_RE.test(trimmedEmail)) return 'చెల్లుబాటు అయ్యే ఇమెయిల్ వేయండి (Enter a valid email.)'
+    if (password.length < 6) return 'పాస్‌వర్డ్ కనీసం 6 అక్షరాలు (Password must be at least 6 characters.)'
+    if (!trimmedVillage) return 'గ్రామం/నగరం వేయండి (Enter village/city.)'
 
     const exists = users.some((u) => u.email.toLowerCase() === trimmedEmail)
-    if (exists) {
-      setError('This email is already registered. Please Login instead / ఈ ఇమెయిల్ ఇప్పటికే నమోదు అయింది.')
+    if (exists) return 'This email is already registered. Please Login instead / ఈ ఇమెయిల్ ఇప్పటికే నమోదు అయింది.'
+
+    return null
+  }
+
+  const handleSendOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
+    setError('')
+    setOtpError('')
+    setOtpInfo('')
+
+    const validationError = validateSignupFields()
+    if (validationError) {
+      setError(validationError)
       return
     }
 
-    const newUser: UserDb = {
-      id: `u_${Date.now()}`,
-      name: trimmedName,
-      email: trimmedEmail,
-      password,
-      role,
-      phone: '',
-      village: trimmedVillage,
-      district: '',
-      createdAt: new Date().toISOString(),
-    }
-    const next = [...users, newUser]
-    setUsers(next)
+    const trimmedEmail = email.trim().toLowerCase()
+    const newOtp = String(Math.floor(100000 + Math.random() * 900000))
+
+    setSendingOtp(true)
     try {
-      localStorage.setItem('ff_users_db', JSON.stringify(next))
+      const res = await fetch('/api/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: trimmedEmail, otp: newOtp, purpose: 'login' }),
+      })
+      const data = await res.json().catch(() => ({} as any))
+      if (!res.ok || !data?.success) {
+        setError(data?.error || 'Failed to send OTP. Please try again.')
+        return
+      }
+      setGeneratedOtp(newOtp)
+      setOtpInput('')
+      setSignupStep('otp')
+      setOtpInfo('OTP sent to your email. / ఓటీపీ మీ ఇమెయిల్‌కు పంపబడింది.')
     } catch {
-      // ignore
+      setError('Network error. Please try again. / నెట్‌వర్క్ లోపం. మళ్లీ ప్రయత్నించండి.')
+    } finally {
+      setSendingOtp(false)
+    }
+  }
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setOtpError('')
+
+    const trimmed = otpInput.trim()
+    if (!/^\d{6}$/.test(trimmed)) {
+      setOtpError('Enter the 6-digit OTP. / 6-అంకెల OTP వేయండి.')
+      return
+    }
+    if (trimmed !== generatedOtp) {
+      setOtpError(`OTP does not match. Please enter ${generatedOtp}`)
+      return
     }
 
-    saveSession({ name: trimmedName, email: trimmedEmail, role, village: trimmedVillage })
-    router.replace(role === 'farmer' ? '/' : '/buyer')
+    setVerifying(true)
+    try {
+      const trimmedName = name.trim()
+      const trimmedEmail = email.trim().toLowerCase()
+      const trimmedVillage = village.trim()
+
+      const newUser: UserDb = {
+        id: `u_${Date.now()}`,
+        name: trimmedName,
+        email: trimmedEmail,
+        password,
+        role,
+        phone: '',
+        village: trimmedVillage,
+        district: '',
+        createdAt: new Date().toISOString(),
+      }
+      const next = [...users, newUser]
+      setUsers(next)
+      try {
+        localStorage.setItem('ff_users_db', JSON.stringify(next))
+      } catch {
+        // ignore
+      }
+
+      saveSession({ name: trimmedName, email: trimmedEmail, role, village: trimmedVillage })
+      router.replace(role === 'farmer' ? '/' : '/buyer')
+    } finally {
+      setVerifying(false)
+    }
   }
 
   const handleLogin = (e: React.FormEvent) => {
@@ -286,7 +353,10 @@ export default function LoginPage() {
         </div>
 
         {mode === 'signup' ? (
-          <form onSubmit={handleSignup} className="space-y-4">
+          <form
+            onSubmit={signupStep === 'form' ? handleSendOtp : handleVerifyOtp}
+            className="space-y-4"
+          >
             <div>
               <label className="block text-sm font-bold text-gray-800 mb-2">Full Name</label>
               <div className="relative">
@@ -297,6 +367,7 @@ export default function LoginPage() {
                   onChange={(e) => setName(e.target.value)}
                   placeholder="మీ పేరు (Your name)"
                   className={inputClass}
+                  disabled={signupStep === 'otp'}
                 />
               </div>
             </div>
@@ -311,6 +382,7 @@ export default function LoginPage() {
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
                   className={inputClass}
+                  disabled={signupStep === 'otp'}
                 />
               </div>
             </div>
@@ -325,6 +397,7 @@ export default function LoginPage() {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Min 6 characters"
                   className={`${inputClass} pr-11`}
+                  disabled={signupStep === 'otp'}
                 />
                 <button
                   type="button"
@@ -347,19 +420,66 @@ export default function LoginPage() {
                   onChange={(e) => setVillage(e.target.value)}
                   placeholder="మీ గ్రామం/నగరం"
                   className={inputClass}
+                  disabled={signupStep === 'otp'}
                 />
               </div>
             </div>
+
+            {signupStep === 'otp' && (
+              <div className="rounded-xl border border-gray-200 bg-[#F4F7F5] p-4 space-y-3">
+                <p className="text-sm font-bold text-gray-800">
+                  Enter the 6-digit OTP sent to {email.trim().toLowerCase()}
+                </p>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={otpInput}
+                  onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="6-digit OTP"
+                  className="w-full h-12 rounded-xl border border-gray-200 bg-white outline-none text-gray-900 px-3 text-center text-lg tracking-widest focus:ring-2 focus:border-[#16A34A] focus:ring-emerald-100"
+                />
+                {otpInfo && <p className="text-xs text-emerald-700">{otpInfo}</p>}
+                {otpError && <p className="text-sm text-red-600">{otpError}</p>}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSendOtp()}
+                    disabled={sendingOtp}
+                    className="inline-flex items-center gap-1 text-sm font-bold text-[#2563EB] hover:underline disabled:opacity-60"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    {sendingOtp ? 'Sending...' : 'Resend OTP'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetOtpState()
+                    }}
+                    className="text-sm font-bold text-gray-500 hover:underline ml-auto"
+                  >
+                    Change details
+                  </button>
+                </div>
+              </div>
+            )}
 
             {error && <p className="text-sm text-red-600">{error}</p>}
 
             <button
               type="submit"
-              className="w-full h-12 rounded-full text-white font-bold shadow-lg inline-flex items-center justify-center gap-2"
+              disabled={sendingOtp || verifying}
+              className="w-full h-12 rounded-full text-white font-bold shadow-lg inline-flex items-center justify-center gap-2 disabled:opacity-60"
               style={{ backgroundColor: accent }}
             >
               <ArrowRight className="h-5 w-5" />
-              Create Account / కొత్త ఖాతా
+              {signupStep === 'form'
+                ? sendingOtp
+                  ? 'Sending OTP...'
+                  : 'Send OTP / ఓటీపీ పంపండి'
+                : verifying
+                ? 'Verifying...'
+                : 'Verify & Create Account / వెరిఫై చేసి అకౌంట్ క్రియేట్ చేయండి'}
             </button>
           </form>
         ) : (
