@@ -176,12 +176,12 @@ export async function fetchMarketplaceCrops(): Promise<MarketplaceCrop[]> {
   // (e.g. Firebase) farmer ids stored in the crops table.
   const uuidFarmerIds = farmerIds.filter((id) => isValidUuid(id))
 
-  const profiles = new Map<string, { full_name?: string; village?: string; phone?: string }>()
+  const profiles = new Map<string, { full_name?: string; phone?: string }>()
   if (uuidFarmerIds.length > 0) {
     try {
       const { data: profilesData, error: profilesError } = await supabase
         .from('profiles')
-        .select('id, full_name, village, phone')
+        .select('id, full_name, phone')
         .in('id', uuidFarmerIds)
       if (profilesError) {
         console.warn('marketplace profiles lookup skipped:', profilesError)
@@ -189,7 +189,6 @@ export async function fetchMarketplaceCrops(): Promise<MarketplaceCrop[]> {
         for (const profile of profilesData ?? []) {
           profiles.set(String(profile.id), {
             full_name: profile.full_name ?? undefined,
-            village: profile.village ?? undefined,
             phone: profile.phone ?? undefined,
           })
         }
@@ -208,7 +207,7 @@ export async function fetchMarketplaceCrops(): Promise<MarketplaceCrop[]> {
         ...crop,
         image_url: crop.image_url || (typeof row.image === 'string' ? row.image : null),
         farmer_display_name: profile?.full_name || crop.farmer_name || 'Farmer',
-        village: profile?.village || crop.location || '',
+        village: crop.location || '',
         farmer_phone: profile?.phone || undefined,
         category_key: inferCropCategory(crop.crop_name, crop.category),
       }

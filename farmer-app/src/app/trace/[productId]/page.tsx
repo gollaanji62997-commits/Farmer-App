@@ -48,11 +48,11 @@ async function fetchProduct(productId: string): Promise<Product | null> {
   if (!crop) return null
   const row = crop as Record<string, unknown>
   const created = row.created_at ? new Date(String(row.created_at)) : new Date()
-  let farmerProfile: { full_name?: string; village?: string; phone?: string } | null = null
+  let farmerProfile: { full_name?: string; phone?: string } | null = null
   if (typeof row.farmer_id === 'string' && isValidUuid(row.farmer_id)) {
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
-      .select('full_name, village, phone')
+      .select('full_name, phone')
       .eq('id', row.farmer_id)
       .maybeSingle()
     if (profileError) console.error('trace farmer profile fetch error:', profileError)
@@ -74,7 +74,7 @@ async function fetchProduct(productId: string): Promise<Product | null> {
       name: farmerProfile?.full_name || String(row.farmer_name ?? 'Farmer'),
       role: 'FARMER',
       phone: farmerProfile?.phone,
-      address: String(row.location ?? farmerProfile?.village ?? ''),
+      address: String(row.location ?? ''),
       createdAt: created,
       updatedAt: created,
       isVerified: true,

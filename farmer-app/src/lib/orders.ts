@@ -242,7 +242,7 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
 function mapOrderRows(
   rows: SupabaseOrderRow[],
   crops: Map<string, { name: string; image: string }>,
-  profiles: Map<string, { full_name?: string; phone?: string; village?: string }>,
+  profiles: Map<string, { full_name?: string; phone?: string }>,
   lots: Map<string, { name: string; village?: string }> = new Map(),
 ): RemoteOrder[] {
   return rows.map((row) => {
@@ -259,7 +259,6 @@ function mapOrderRows(
       (typeof row.village === 'string' && row.village.trim()) ||
       (typeof row.delivery_address === 'string' && row.delivery_address.trim()) ||
       lot?.village ||
-      (row.farmer_id ? profiles.get(String(row.farmer_id))?.village : undefined) ||
       ''
     const cropImage = crop?.image || ''
     const quantity = Number(row.quantity) || 0
@@ -287,7 +286,7 @@ function mapOrderRows(
         name: farmerName,
         role: 'FARMER',
         phone: farmerProfile?.phone,
-        address: farmerProfile?.village,
+        address: undefined,
         createdAt: created,
         updatedAt: created,
         isVerified: true,
@@ -308,7 +307,7 @@ function mapOrderRows(
       name: buyerName,
       role: 'BUYER',
       phone: buyerProfile?.phone,
-      address: buyerProfile?.village,
+      address: undefined,
       createdAt: created,
       updatedAt: created,
       shippingAddresses: [],
@@ -400,12 +399,12 @@ async function enrichRows(rows: SupabaseOrderRow[]): Promise<RemoteOrder[]> {
         .filter((id): id is string => typeof id === 'string' && id.length > 0 && isValidUuid(id)),
     ),
   )
-  const profiles = new Map<string, { full_name?: string; phone?: string; village?: string }>()
+  const profiles = new Map<string, { full_name?: string; phone?: string }>()
   if (profileIds.length > 0) {
     try {
       const { data: profilesData, error: profilesError } = await supabase
         .from('profiles')
-        .select('id, full_name, phone, village')
+        .select('id, full_name, phone')
         .in('id', profileIds)
       if (profilesError) {
         console.warn('profiles join fetch error:', profilesError)
@@ -414,7 +413,6 @@ async function enrichRows(rows: SupabaseOrderRow[]): Promise<RemoteOrder[]> {
           profiles.set(String(profile.id), {
             full_name: profile.full_name ?? undefined,
             phone: profile.phone ?? undefined,
-            village: profile.village ?? undefined,
           })
         }
       }

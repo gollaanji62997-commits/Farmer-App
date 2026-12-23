@@ -134,7 +134,7 @@ async function fetchProfile(userId: string): Promise<{ profile: ProfileRow | nul
   try {
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, full_name, role, phone, village, created_at')
+      .select('id, full_name, role, phone, created_at')
       .eq('id', userId)
       .maybeSingle()
 
@@ -160,7 +160,7 @@ function buildUser(authUser: AuthUserLike, profile: ProfileRow | null, fallbackE
     name: profile?.full_name || email.split('@')[0] || 'User',
     role,
     phone: profile?.phone || undefined,
-    address: profile?.village || undefined,
+    address: undefined,
     createdAt: authUser.created_at ? new Date(authUser.created_at) : new Date(),
     updatedAt: new Date(),
   }
