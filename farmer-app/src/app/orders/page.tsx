@@ -1,45 +1,662 @@
 'use client'
 
-import { useState } from 'react'
-import Link from 'next/link'
-import ChatDrawer from '@/components/ChatDrawer'
+import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import {
+  ArrowLeft,
+  Printer,
+  Volume2,
+  X,
+  CheckCircle2,
+  Lock,
+  Truck,
+  Package,
+  AlertTriangle,
+  Star,
+} from 'lucide-react'
 
-const ORDERS = [
-  { id: 'FF-8902', crop: '500 kg Nati Tomato', amount: '₹11,500', buyer: 'Buyer A' },
-  { id: 'FF-8910', crop: '200 kg Onion', amount: '₹18,000', buyer: 'Buyer B' },
+type Lang = 'te' | 'en'
+
+type TimelineEntry = { status: string; timestamp: string; note: string }
+
+type Order = {
+  id: string
+  escrowRefId: string
+  crop: string
+  quantityKg: number
+  pricePerKg: number
+  totalAmount: number
+  farmerName: string
+  buyerName: string
+  village: string
+  createdAt: string
+  deliveryOtp: string
+  status: 'Placed' | 'Escrow Protected' | 'In Transit' | 'Delivered' | 'Disputed / Frozen' | 'Refunded'
+  timeline: TimelineEntry[]
+}
+
+type Dispute = { orderId: string; reason: string; createdAt: string }
+
+type Review = { orderId: string; rating: number; comment: string; createdAt: string }
+
+const STORAGE_KEY = 'ff_orders_v2'
+const DISPUTES_KEY = 'ff_disputes'
+const REVIEWS_KEY = 'ff_reviews'
+
+const SEED: Order[] = [
+  {
+    id: 'FF-2026-1042',
+    escrowRefId: 'ESC-99281',
+    crop: 'Tomato',
+    quantityKg: 50,
+    pricePerKg: 22,
+    totalAmount: 1100,
+    farmerName: 'Ramesh Reddy',
+    buyerName: 'Sita Devi',
+    village: 'Madanapalle',
+    createdAt: new Date(Date.now() - 86400000).toISOString(),
+    deliveryOtp: '4821',
+    status: 'In Transit',
+    timeline: [
+      { status: 'Placed', timestamp: new Date(Date.now() - 86400000).toISOString(), note: 'Order placed by buyer.' },
+      { status: 'Escrow Protected', timestamp: new Date(Date.now() - 82800000).toISOString(), note: 'Payment locked in escrow.' },
+      { status: 'In Transit', timestamp: new Date(Date.now() - 43200000).toISOString(), note: 'Dispatched by farmer.' },
+    ],
+  },
+  {
+    id: 'FF-2026-1043',
+    escrowRefId: 'ESC-99282',
+    crop: 'Onion',
+    quantityKg: 30,
+    pricePerKg: 24,
+    totalAmount: 720,
+    farmerName: 'Lakshmi Devi',
+    buyerName: 'Ravi Kumar',
+    village: 'Kurnool',
+    createdAt: new Date(Date.now() - 2 * 86400000).toISOString(),
+    deliveryOtp: '7392',
+    status: 'In Transit',
+    timeline: [
+      { status: 'Placed', timestamp: new Date(Date.now() - 2 * 86400000).toISOString(), note: 'Order placed by buyer.' },
+      { status: 'Escrow Protected', timestamp: new Date(Date.now() - 2 * 86400000 + 3600000).toISOString(), note: 'Payment locked in escrow.' },
+      { status: 'In Transit', timestamp: new Date(Date.now() - 86400000).toISOString(), note: 'Dispatched by farmer.' },
+    ],
+  },
+  {
+    id: 'FF-2026-1041',
+    escrowRefId: 'ESC-99280',
+    crop: 'Paddy',
+    quantityKg: 100,
+    pricePerKg: 21,
+    totalAmount: 2100,
+    farmerName: 'Venkat Rao',
+    buyerName: 'Anitha',
+    village: 'Guntur',
+    createdAt: new Date(Date.now() - 5 * 86400000).toISOString(),
+    deliveryOtp: '1122',
+    status: 'Delivered',
+    timeline: [
+      { status: 'Placed', timestamp: new Date(Date.now() - 5 * 86400000).toISOString(), note: 'Order placed by buyer.' },
+      { status: 'Escrow Protected', timestamp: new Date(Date.now() - 5 * 86400000 + 3600000).toISOString(), note: 'Payment locked in escrow.' },
+      { status: 'In Transit', timestamp: new Date(Date.now() - 4 * 86400000).toISOString(), note: 'Dispatched by farmer.' },
+      { status: 'Delivered', timestamp: new Date(Date.now() - 3 * 86400000).toISOString(), note: 'Delivery OTP verified. Payment released.' },
+    ],
+  },
 ]
 
 export default function OrdersPage() {
-  const [chatOpen, setChatOpen] = useState(false)
-  const [activeChat, setActiveChat] = useState<string | null>(null)
-  const [activeTitle, setActiveTitle] = useState<string>('')
+  const router = useRouter()
+  const [lang, setLang] = useState<Lang>('te')
+  const [orders, setOrders] = useState<Order[]>([])
+  const [user, setUser] = useState<{ name?: string; role?: string } | null>(null)
+  const [tab, setTab] = useState<'Active' | 'History' | 'Disputed' | 'All'>('Active')
+
+  const [otpModal, setOtpModal] = useState<Order | null>(null)
+  const [otpInput, setOtpInput] = useState('')
+  const [otpError, setOtpError] = useState('')
+
+  const [disputeModal, setDisputeModal] = useState<Order | null>(null)
+  const [disputeReason, setDisputeReason] = useState('')
+
+  const [reviewModal, setReviewModal] = useState<Order | null>(null)
+  const [reviewRating, setReviewRating] = useState(0)
+  const [reviewComment, setReviewComment] = useState('')
+
+  const [reviews, setReviews] = useState<Review[]>([])
+
+  const [printOrder, setPrintOrder] = useState<Order | null>(null)
+  const [expanded, setExpanded] = useState<string | null>(null)
+
+  const [toast, setToast] = useState<string | null>(null)
+
+  const t = (te: string, en: string) => (lang === 'te' ? te : en)
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('ff_user')
+      if (raw) setUser(JSON.parse(raw))
+    } catch {
+      setUser(null)
+    }
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setOrders(parsed as Order[])
+        } else {
+          setOrders(SEED)
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED)) } catch { /* ignore */ }
+        }
+      } else {
+        setOrders(SEED)
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED)) } catch { /* ignore */ }
+      }
+    } catch {
+      setOrders(SEED)
+    }
+    try {
+      const raw = localStorage.getItem(REVIEWS_KEY)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed)) setReviews(parsed as Review[])
+      }
+    } catch {
+      setReviews([])
+    }
+  }, [])
+
+  useEffect(() => {
+    if (orders.length === 0) return
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(orders))
+    } catch {
+      // ignore
+    }
+  }, [orders])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(REVIEWS_KEY, JSON.stringify(reviews))
+    } catch {
+      // ignore
+    }
+  }, [reviews])
+
+  useEffect(() => {
+    if (!toast) return
+    const id = setTimeout(() => setToast(null), 3000)
+    return () => clearTimeout(id)
+  }, [toast])
+
+  const updateStatus = (orderId: string, newStatus: Order['status'], note: string) => {
+    setOrders((prev) =>
+      prev.map((o) => {
+        if (o.id !== orderId) return o
+        const entry: TimelineEntry = { status: newStatus, timestamp: new Date().toISOString(), note }
+        return { ...o, status: newStatus, timeline: [...o.timeline, entry] }
+      }),
+    )
+  }
+
+  const lockEscrow = (o: Order) => {
+    updateStatus(o.id, 'Escrow Protected', 'Payment locked in escrow.')
+  }
+
+  const markTransit = (o: Order) => {
+    updateStatus(o.id, 'In Transit', 'Dispatched by farmer.')
+  }
+
+  const verifyOtp = () => {
+    if (!otpModal) return
+    if (otpInput.trim() !== otpModal.deliveryOtp) {
+      setOtpError(`OTP does not match. Please enter ${otpModal.deliveryOtp}`)
+      return
+    }
+    updateStatus(otpModal.id, 'Delivered', 'Delivery OTP verified. Payment released.')
+    setOtpModal(null)
+    setOtpInput('')
+    setOtpError('')
+    setToast(t('డెలివరీ వెరిఫై అయ్యింది. చెల్లింపు విడుదల.', 'Delivery verified. Payment released.'))
+  }
+
+  const raiseDispute = () => {
+    if (!disputeModal) return
+    const reason = disputeReason.trim() || 'Quality issue'
+    updateStatus(disputeModal.id, 'Disputed / Frozen', `Dispute raised: ${reason}`)
+    try {
+      const raw = localStorage.getItem(DISPUTES_KEY)
+      const list: Dispute[] = raw ? JSON.parse(raw) : []
+      list.push({ orderId: disputeModal.id, reason, createdAt: new Date().toISOString() })
+      localStorage.setItem(DISPUTES_KEY, JSON.stringify(list))
+    } catch {
+      // ignore
+    }
+    setDisputeModal(null)
+    setDisputeReason('')
+  }
+
+  const saveReview = () => {
+    if (!reviewModal || reviewRating < 1) return
+    const review: Review = {
+      orderId: reviewModal.id,
+      rating: reviewRating,
+      comment: reviewComment.trim(),
+      createdAt: new Date().toISOString(),
+    }
+    setReviews((prev) => {
+      const filtered = prev.filter((r) => r.orderId !== reviewModal.id)
+      return [...filtered, review]
+    })
+    setReviewModal(null)
+    setReviewRating(0)
+    setReviewComment('')
+  }
+
+  const reviewFor = (orderId: string) => reviews.find((r) => r.orderId === orderId)
+
+  const activeOrders = orders.filter((o) =>
+    o.status === 'Placed' || o.status === 'Escrow Protected' || o.status === 'In Transit',
+  )
+  const historyOrders = orders.filter((o) => o.status === 'Delivered' || o.status === 'Refunded')
+  const disputedOrders = orders.filter((o) => o.status === 'Disputed / Frozen')
+
+  const filtered = tab === 'Active' ? activeOrders
+    : tab === 'History' ? historyOrders
+    : tab === 'Disputed' ? disputedOrders
+    : orders
+
+  const speak = (o: Order) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
+    try {
+      window.speechSynthesis.cancel()
+      const text =
+        lang === 'te'
+          ? `${o.crop} ఆర్డర్. స్థితి ${o.status}. మొత్తం ${o.totalAmount} రూపాయలు. డెలివరీ OTP ${o.deliveryOtp}.`
+          : `${o.crop} order. Status ${o.status}. Total ${o.totalAmount} rupees. Delivery OTP ${o.deliveryOtp}.`
+      const u = new SpeechSynthesisUtterance(text)
+      u.lang = lang === 'te' ? 'te-IN' : 'en-IN'
+      window.speechSynthesis.speak(u)
+    } catch {
+      // ignore
+    }
+  }
+
+  const statusColor = (s: Order['status']) => {
+    switch (s) {
+      case 'Placed': return 'bg-gray-100 text-gray-700'
+      case 'Escrow Protected': return 'bg-purple-100 text-purple-700'
+      case 'In Transit': return 'bg-blue-100 text-blue-700'
+      case 'Delivered': return 'bg-emerald-100 text-emerald-700'
+      case 'Disputed / Frozen': return 'bg-red-100 text-red-700'
+      case 'Refunded': return 'bg-amber-100 text-amber-700'
+    }
+  }
+
+  const steps = ['Placed', 'Escrow Protected', 'In Transit', 'Delivered']
 
   return (
-    <div className="min-h-screen bg-[#030E09] pb-24 text-white">
-      <header className="mx-auto flex w-full max-w-md items-center gap-3 px-4 pt-4">
-        <Link href="/" className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/5">←</Link>
-        <h1 className="text-lg font-extrabold">Orders / ఆర్డర్లు</h1>
-      </header>
-      <main className="mx-auto w-full max-w-md space-y-3 px-4 pt-4">
-        {ORDERS.map((o) => (
-          <div key={o.id} className="rounded-2xl border border-emerald-500/20 bg-[#0A2E23] p-4">
-            <p className="text-sm font-bold">#{o.id} • {o.crop}</p>
-            <p className="text-xs text-white/60">{o.buyer} • {o.amount}</p>
+    <div className="min-h-screen bg-[#F4F7F5] text-gray-900">
+      <header className="sticky top-0 z-30 bg-white border-b border-gray-100">
+        <div className="flex items-center justify-between px-4 py-3 max-w-3xl mx-auto">
+          <button
+            type="button"
+            onClick={() => router.push('/')}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600"
+            aria-label="Back"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div className="text-center">
+            <p className="text-sm font-extrabold text-gray-900">Orders & Escrow</p>
+            <p className="text-[10px] text-gray-500">ఆర్డర్లు & ఎస్క్రో</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-gray-100 text-gray-700">
+              {user?.role === 'buyer' ? 'Buyer' : 'Farmer'}
+            </span>
             <button
               type="button"
-              onClick={() => {
-                setActiveChat(o.id)
-                setActiveTitle(`Chat with ${o.buyer}`)
-                setChatOpen(true)
-              }}
-              className="mt-3 w-full rounded-xl bg-emerald-600 py-2 text-sm font-bold text-white"
+              onClick={() => setLang((l) => (l === 'te' ? 'en' : 'te'))}
+              className="h-9 px-3 rounded-full border border-gray-200 bg-white text-xs font-bold text-gray-700"
             >
-              Chat with Buyer / కొనుగోలుదారుతో చాట్
+              {lang === 'te' ? 'EN' : 'TE'}
             </button>
           </div>
-        ))}
+        </div>
+      </header>
+
+      <main className="max-w-3xl mx-auto px-4 py-6 space-y-5">
+        <div className="rounded-2xl bg-blue-50 border border-blue-200 p-3 text-xs text-blue-800">
+          Escrow Prototype Mode: Simulated secure payment tracking for testing. Real money transfers require backend UPI/Escrow gateway integration (e.g., Razorpay Route).
+        </div>
+
+        {/* Tabs */}
+        <div className="grid grid-cols-4 gap-2">
+          {([
+            { key: 'Active', label: `Active Orders (${activeOrders.length})` },
+            { key: 'History', label: `Order History (${historyOrders.length})` },
+            { key: 'Disputed', label: `Disputed (${disputedOrders.length})` },
+            { key: 'All', label: `All (${orders.length})` },
+          ] as const).map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTab(t.key)}
+              className={`px-2 py-2 rounded-xl text-[10px] sm:text-xs font-bold border ${
+                tab === t.key ? 'bg-[#16A34A] text-white border-[#16A34A]' : 'bg-white text-gray-700 border-gray-200'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {filtered.length === 0 && (
+          <div className="rounded-2xl bg-white p-6 shadow-sm border border-gray-100 text-center text-gray-500 text-sm">
+            {t('ఆర్డర్లు లేవు.', 'No orders.')}
+          </div>
+        )}
+
+        {filtered.map((o) => {
+          const rv = reviewFor(o.id)
+          return (
+            <div key={o.id} className="rounded-2xl bg-white p-4 shadow-sm border border-gray-100 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-extrabold text-gray-900">{o.id}</p>
+                  <p className="text-xs text-gray-500">{o.crop} • {o.quantityKg} kg • {o.village}</p>
+                  <p className="text-[10px] text-gray-400">{o.farmerName} → {o.buyerName}</p>
+                </div>
+                <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${statusColor(o.status)}`}>
+                  {o.status}
+                </span>
+              </div>
+
+              {/* Stepper */}
+              {(o.status !== 'Disputed / Frozen' && o.status !== 'Refunded') && (
+                <div className="flex items-center justify-between">
+                  {steps.map((s, i) => {
+                    const idx = steps.indexOf(o.status === 'Delivered' ? 'Delivered' : o.status)
+                    const done = idx >= i
+                    const current = o.status === s
+                    return (
+                      <div key={s} className="flex-1 flex flex-col items-center">
+                        <div className={`h-7 w-7 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                          done ? 'bg-[#16A34A] text-white' : 'bg-gray-100 text-gray-400'
+                        }`}>
+                          {done ? '✓' : i + 1}
+                        </div>
+                        <p className={`text-[9px] mt-1 ${current ? 'font-bold text-gray-900' : 'text-gray-400'}`}>{s}</p>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between text-xs text-gray-600">
+                <span>{t('మొత్తం', 'Total')}: ₹{o.totalAmount}</span>
+                <span className="font-bold text-[#16A34A]">Escrow Ref: {o.escrowRefId}</span>
+              </div>
+
+              {o.status === 'In Transit' && (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-sm font-extrabold text-[#16A34A]">
+                  {t('డెలివరీ OTP', 'Delivery OTP')}: {o.deliveryOtp}
+                </div>
+              )}
+
+              {o.status === 'Delivered' && rv && (
+                <div className="text-xs font-bold text-amber-700">
+                  {'★'.repeat(rv.rating)}{'☆'.repeat(5 - rv.rating)} {rv.rating}/5 • Reviewed
+                </div>
+              )}
+
+              {/* Actions */}
+              {o.status === 'Placed' && (
+                <button
+                  type="button"
+                  onClick={() => lockEscrow(o)}
+                  className="w-full h-10 rounded-full bg-[#7C3AED] text-white text-xs font-bold inline-flex items-center justify-center gap-1"
+                >
+                  <Lock className="h-3 w-3" /> {t('Escrow లో లాక్ చేయండి', 'Lock Payment in Escrow')}
+                </button>
+              )}
+              {o.status === 'Escrow Protected' && (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => markTransit(o)}
+                    className="flex-1 h-10 rounded-full bg-[#2563EB] text-white text-xs font-bold inline-flex items-center justify-center gap-1"
+                  >
+                    <Truck className="h-3 w-3" /> {t('డిస్పాచ్ / ట్రాన్సిట్', 'Mark Dispatched / In Transit')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setDisputeModal(o); setDisputeReason('') }}
+                    className="flex-1 h-10 rounded-full border-2 border-red-500 text-red-600 text-xs font-bold"
+                  >
+                    {t('ఫ్రీజ్ & డిస్ప్యూట్', 'Freeze & Raise Dispute')}
+                  </button>
+                </div>
+              )}
+              {o.status === 'In Transit' && (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setOtpModal(o); setOtpInput(''); setOtpError('') }}
+                    className="flex-1 h-10 rounded-full bg-[#16A34A] text-white text-xs font-bold inline-flex items-center justify-center gap-1"
+                  >
+                    <CheckCircle2 className="h-3 w-3" /> {t('OTP వెరిఫై & చెల్లింపు', 'Verify OTP & Release Payment')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setDisputeModal(o); setDisputeReason('') }}
+                    className="flex-1 h-10 rounded-full border-2 border-red-500 text-red-600 text-xs font-bold"
+                  >
+                    {t('ఫ్రీజ్ & డిస్ప్యూట్', 'Freeze & Raise Dispute')}
+                  </button>
+                </div>
+              )}
+
+              {o.status === 'Delivered' && tab === 'History' && !rv && (
+                <button
+                  type="button"
+                  onClick={() => { setReviewModal(o); setReviewRating(0); setReviewComment('') }}
+                  className="w-full h-10 rounded-full border-2 border-amber-500 text-amber-700 text-xs font-bold inline-flex items-center justify-center gap-1"
+                >
+                  <Star className="h-3 w-3" /> ⭐ Rate Farmer / రివ్యూ ఇవ్వండి
+                </button>
+              )}
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setExpanded(expanded === o.id ? null : o.id)}
+                  className="text-xs font-bold text-[#2563EB]"
+                >
+                  {expanded === o.id ? t('దాచు', 'Hide') : t('పూర్తి వివరాలు', 'Full Breakdown')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrintOrder(o)}
+                  className="text-xs font-bold text-gray-600 inline-flex items-center gap-1"
+                >
+                  <Printer className="h-3 w-3" /> {t('ప్రింట్', 'Print')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => speak(o)}
+                  className="text-xs font-bold text-[#16A34A] inline-flex items-center gap-1"
+                >
+                  <Volume2 className="h-3 w-3" /> 🔊
+                </button>
+              </div>
+
+              {expanded === o.id && (
+                <div className="rounded-xl bg-gray-50 p-3 space-y-2 text-xs">
+                  <p>{o.quantityKg} kg × ₹{o.pricePerKg}/kg = ₹{o.totalAmount}</p>
+                  <p>{t('ప్లాట్‌ఫార్మ్ ఫీ', 'Platform Fee')}: ₹0 (Zero Middleman)</p>
+                  <p>{t('రైతుకు నెట్', 'Net to Farmer')}: ₹{o.totalAmount}</p>
+                  <p>Escrow Ref: {o.escrowRefId}</p>
+                  <div className="mt-2 space-y-1">
+                    {o.timeline.map((tl, i) => (
+                      <div key={i} className="flex items-start gap-2">
+                        <span className="font-bold text-gray-700">{tl.status}</span>
+                        <span className="text-gray-400">{new Date(tl.timestamp).toLocaleString()}</span>
+                        <span className="text-gray-500">— {tl.note}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )
+        })}
       </main>
-      <ChatDrawer open={chatOpen} onClose={() => setChatOpen(false)} chatId={activeChat || 'order'} title={activeTitle} />
+
+      {/* OTP modal */}
+      {otpModal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white shadow-lg border border-gray-100 p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-extrabold text-gray-900">{t('డెలివరీ OTP వెరిఫై', 'Verify Delivery OTP')}</p>
+              <button type="button" onClick={() => setOtpModal(null)} className="h-8 w-8 inline-flex items-center justify-center rounded-full border border-gray-200">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="rounded-xl bg-gray-50 p-3 space-y-1">
+              <p className="text-xs font-bold text-gray-900">Order ID: {otpModal.id}</p>
+              <p className="text-xs text-gray-600">Crop: {otpModal.crop}</p>
+            </div>
+            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2">
+              <p className="text-xs text-amber-800">
+                Test / Buyer OTP for this order: <span className="font-extrabold">{otpModal.deliveryOtp}</span>
+              </p>
+              <button
+                type="button"
+                onClick={() => setOtpInput(otpModal.deliveryOtp)}
+                className="w-full h-9 rounded-full bg-amber-600 text-white text-xs font-bold"
+              >
+                Use This OTP
+              </button>
+            </div>
+            <p className="text-xs text-gray-500">{t('4-అంకెల OTP వేయండి', 'Enter 4-digit OTP')}</p>
+            <input
+              value={otpInput}
+              onChange={(e) => setOtpInput(e.target.value)}
+              placeholder="0000"
+              maxLength={4}
+              className="w-full h-11 rounded-xl border border-gray-200 px-3 text-center text-gray-900 tracking-widest font-bold"
+            />
+            {otpError && <p className="text-sm text-red-600">{otpError}</p>}
+            <button type="button" onClick={verifyOtp} className="w-full h-11 rounded-full bg-[#16A34A] text-white font-bold">
+              {t('వెరిఫై', 'Verify')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Dispute modal */}
+      {disputeModal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white shadow-lg border border-gray-100 p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-extrabold text-gray-900">{t('డిస్ప్యూట్ రైజ్', 'Raise Dispute')}</p>
+              <button type="button" onClick={() => setDisputeModal(null)} className="h-8 w-8 inline-flex items-center justify-center rounded-full border border-gray-200">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <input
+              value={disputeReason}
+              onChange={(e) => setDisputeReason(e.target.value)}
+              placeholder={t('కారణం (ఉదా: బరువు తేడా)', 'Reason (e.g., Weight mismatch)')}
+              className="w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900"
+            />
+            <button type="button" onClick={raiseDispute} className="w-full h-11 rounded-full bg-red-600 text-white font-bold">
+              {t('ఫ్రీజ్ & సబ్మిట్', 'Freeze & Submit')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Review modal */}
+      {reviewModal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white shadow-lg border border-gray-100 p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-extrabold text-gray-900">{t('రివ్యూ ఇవ్వండి', 'Rate Farmer')}</p>
+              <button type="button" onClick={() => setReviewModal(null)} className="h-8 w-8 inline-flex items-center justify-center rounded-full border border-gray-200">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-xs text-gray-500">{reviewModal.crop} • {reviewModal.farmerName}</p>
+            <div className="flex items-center justify-center gap-2">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setReviewRating(n)}
+                  className="text-3xl"
+                  aria-label={`${n} star`}
+                >
+                  {n <= reviewRating ? '★' : '☆'}
+                </button>
+              ))}
+            </div>
+            <textarea
+              value={reviewComment}
+              onChange={(e) => setReviewComment(e.target.value)}
+              placeholder={t('కామెంట్ (ఉదా: మంచి నాణ్యత టమోటాలు)', 'Comment (e.g., Good quality tomatoes, exact weight)')}
+              className="w-full h-20 rounded-xl border border-gray-200 px-3 py-2 text-gray-900 text-sm"
+            />
+            <button
+              type="button"
+              onClick={saveReview}
+              disabled={reviewRating < 1}
+              className="w-full h-11 rounded-full bg-[#16A34A] text-white font-bold disabled:opacity-50"
+            >
+              {t('సేవ్', 'Save Review')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Print modal */}
+      {printOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white shadow-lg border border-gray-100 p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-extrabold text-gray-900">{t('ఇన్వాయిస్', 'Invoice')}</p>
+              <button type="button" onClick={() => setPrintOrder(null)} className="h-8 w-8 inline-flex items-center justify-center rounded-full border border-gray-200">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="text-xs space-y-1">
+              <p>Order ID: {printOrder.id}</p>
+              <p>Escrow Ref: {printOrder.escrowRefId}</p>
+              <p>Crop: {printOrder.crop}</p>
+              <p>Quantity: {printOrder.quantityKg} kg</p>
+              <p>Price/kg: ₹{printOrder.pricePerKg}</p>
+              <p>Total: ₹{printOrder.totalAmount}</p>
+              <p>Status: {printOrder.status}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="w-full h-10 rounded-full bg-[#16A34A] text-white text-xs font-bold"
+            >
+              {t('ప్రింట్', 'Print')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Toast */}
+      {toast && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-full bg-emerald-600 text-white text-sm font-bold px-5 py-3 shadow-lg">
+          {toast}
+        </div>
+      )}
     </div>
   )
 }

@@ -1,150 +1,120 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-export const runtime = 'nodejs'
-export const maxDuration = 60
-export const dynamic = 'force-dynamic'
+type Lang = 'te' | 'en'
 
-type DiagnoseBody = {
+type DiagnoseRequest = {
   imageBase64?: string
   mimeType?: string
-  language?: 'te' | 'en'
+  language?: Lang
 }
 
-const MAX_BASE64_LENGTH = 8 * 1024 * 1024
+const SYSTEM_PROMPT = `You are an expert agricultural plant pathologist. FIRST, strictly inspect if the image clearly shows a real plant, crop, leaf, stem, fruit, or vegetable.
 
-function buildPrompt(language: 'te' | 'en'): string {
-  const langLine =
-    language === 'te'
-      ? 'Write all text values (crop, disease, cause, treatment, dosage, preventive_tip) in Telugu where natural, but keep the JSON keys in English.'
-      : 'Write all text values in English.'
-  return `You are an expert agricultural plant pathologist. Look at the leaf image and give ONE decisive diagnosis. If the leaf is healthy, set disease to "Healthy" and explain why. Return strictly valid JSON with these keys only:
-{
-  "crop": "crop name",
-  "disease": "disease name or Healthy",
-  "confidence": 0-100 number,
-  "cause": "short cause",
-  "treatment": "recommended treatment",
-  "dosage": "dosage",
-  "preventive_tip": "preventive tip"
-}
-${langLine}
-If the image is not a crop leaf, set crop to "", disease to "Not a crop leaf", confidence to 0, and other fields to a short message asking for a clear close-up leaf photo in bright daylight.
-Return ONLY valid JSON. No markdown.`
+- If the image shows a human face/person, animal, wall, furniture, gadget, text screenshot, food dish, sky, or anything that is NOT a real crop/plant leaf, OR if it is too blurry/dark to judge, you MUST return ONLY this JSON:
+  {"isPlant":false,"status":"INVALID_IMAGE","message_te":"ఇది పంట ఆకు ఫోటో కాదు. దయచేసి స్పష్టమైన పంట లేదా ఆకు ఫోటోను మాత్రమే అప్‌లోడ్ చేయండి.","message_en":"This does not appear to be a crop or leaf photo. Please upload a clear photo of a plant or leaf."}
+
+- ONLY if it IS a real crop/plant leaf, identify the SINGLE most likely condition (Healthy OR specific disease/pest) without vague hedging. Return ONLY valid JSON:
+  {"isPlant":true,"status":"HEALTHY"|"DISEASED","crop":"...","disease":"...","confidence":0-100,"severity":"None"|"Low"|"Moderate"|"Severe","cause_te":"...","cause_en":"...","treatment_te":"...","treatment_en":"...","dosage_te":"...","dosage_en":"...","organic_te":"...","organic_en":"...","best_time_te":"...","best_time_en":"..."}`
+
+function stripFences(text: string): string {
+  return text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim()
 }
 
-function geminiErrorDetails(data: unknown, text: string, status: number): string {
-  if (data && typeof data === 'object') {
-    const obj = data as Record<string, unknown>
-    const err = obj.error
-    if (err && typeof err === 'object') {
-      const msg = (err as Record<string, unknown>).message
-      if (typeof msg === 'string' && msg.trim()) return msg.trim()
-    }
-    if (typeof err === 'string' && err.trim()) return err.trim()
-    if (typeof obj.message === 'string' && obj.message.trim()) return obj.message.trim()
+export async function POST(req: NextRequest) {
+  const apiKey = process.env.GEMINI_API_KEY
+  if (!apiKey || !apiKey.trim()) {
+    return NextResponse.json(
+      { error: 'GEMINI_API_KEY is missing. Please add it to .env.local.' },
+      { status: 500 },
+    )
   }
-  if (text.trim()) return text.trim().slice(0, 500)
-  return `HTTP ${status}`
-}
 
-export async function POST(request: NextRequest) {
+  let body: DiagnoseRequest
   try {
-    const body = (await request.json().catch(() => null)) as DiagnoseBody | null
-    const mimeType = typeof body?.mimeType === 'string' && body.mimeType ? body.mimeType : 'image/jpeg'
-    const imageBase64 = (body?.imageBase64 || '').replace(/^data:image\/\w+;base64,/, '')
-    const language = body?.language === 'te' ? 'te' : 'en'
+    body = (await req.json()) as DiagnoseRequest
+  } catch {
+    return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 })
+  }
 
-    if (!imageBase64) {
-      return NextResponse.json({ success: false, message: 'Leaf image is required.' }, { status: 400 })
-    }
-    if (imageBase64.length > MAX_BASE64_LENGTH) {
-      return NextResponse.json({ success: false, message: 'Image is too large. Please choose a smaller photo.' }, { status: 413 })
-    }
+  const { imageBase64, mimeType, language } = body
+  if (!imageBase64) {
+    return NextResponse.json({ error: 'imageBase64 is required.' }, { status: 400 })
+  }
 
-    const apiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY
-    if (!apiKey) {
-      return NextResponse.json(
-        { success: false, message: 'GEMINI_API_KEY is missing in environment variables.' },
-        { status: 500 },
-      )
-    }
+  const cleanBase64 = imageBase64.includes(',')
+    ? imageBase64.split(',').pop() || ''
+    : imageBase64
+  const mime = mimeType && mimeType.trim() ? mimeType : 'image/jpeg'
 
-    const prompt = buildPrompt(language)
-    const payload = {
-      contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType, data: imageBase64 } }] }],
-      generationConfig: { temperature: 0.1, responseMimeType: 'application/json' },
-    }
+  const lang = language === 'te' ? 'te' : 'en'
+  const langHint =
+    lang === 'te'
+      ? 'Respond with Telugu text in the _te fields and English in the _en fields.'
+      : 'Respond with English text in the _en fields and Telugu in the _te fields.'
 
-    const model = 'gemini-2.5-flash'
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`
-    const res = await fetch(url, {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`
+
+  let geminiRes: Response
+  try {
+    geminiRes = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      cache: 'no-store',
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { text: `${SYSTEM_PROMPT}\n\n${langHint}` },
+              { inline_data: { mime_type: mime, data: cleanBase64 } },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.2,
+          responseMimeType: 'application/json',
+        },
+      }),
     })
-    const text = await res.text()
-    let data: unknown = null
-    try {
-      data = JSON.parse(text)
-    } catch {
-      data = null
-    }
-
-    if (!res.ok) {
-      const details = geminiErrorDetails(data, text, res.status)
-      return NextResponse.json(
-        { success: false, message: `Gemini API Error (${res.status}): ${details}` },
-        { status: res.status || 502 },
-      )
-    }
-
-    const replyText =
-      typeof (data as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> } | null)?.candidates?.[0]
-        ?.content?.parts?.[0]?.text === 'string'
-        ? ((data as { candidates: Array<{ content: { parts: Array<{ text: string }> } }> }).candidates[0].content.parts[0]
-            .text as string)
-        : ''
-
-    if (!replyText) {
-      return NextResponse.json(
-        { success: false, message: `Gemini API Error (${res.status}): No response text from Gemini.` },
-        { status: 502 },
-      )
-    }
-
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(replyText)
-    } catch {
-      return NextResponse.json(
-        { success: false, message: `Gemini API Error (502): Invalid JSON from Gemini.` },
-        { status: 502 },
-      )
-    }
-
-    if (!parsed || typeof parsed !== 'object') {
-      return NextResponse.json(
-        { success: false, message: `Gemini API Error (502): Invalid response from Gemini.` },
-        { status: 502 },
-      )
-    }
-
-    const obj = parsed as Record<string, unknown>
-    const result = {
-      crop: String(obj.crop ?? ''),
-      disease: String(obj.disease ?? ''),
-      confidence: Number(obj.confidence ?? 0),
-      cause: String(obj.cause ?? ''),
-      treatment: String(obj.treatment ?? ''),
-      dosage: String(obj.dosage ?? ''),
-      preventive_tip: String(obj.preventive_tip ?? ''),
-    }
-
-    return NextResponse.json({ success: true, ...result })
-  } catch (error) {
-    console.error('diagnose error:', error)
-    const msg = error instanceof Error ? error.message : String(error)
-    return NextResponse.json({ success: false, message: `Gemini API Error (500): ${msg}` }, { status: 500 })
+  } catch (err) {
+    return NextResponse.json(
+      { error: 'Failed to reach Gemini API.' },
+      { status: 500 },
+    )
   }
+
+  if (!geminiRes.ok) {
+    const text = await geminiRes.text().catch(() => '')
+    return NextResponse.json(
+      { error: `Gemini API error: ${geminiRes.status} ${text}`.trim() },
+      { status: 500 },
+    )
+  }
+
+  let data: any
+  try {
+    data = await geminiRes.json()
+  } catch {
+    return NextResponse.json({ error: 'Invalid Gemini response.' }, { status: 500 })
+  }
+
+  const rawText =
+    data?.candidates?.[0]?.content?.parts?.[0]?.text ??
+    data?.candidates?.[0]?.content?.parts?.map((p: any) => p?.text).join('') ??
+    ''
+
+  const cleaned = stripFences(String(rawText))
+  let parsed: any
+  try {
+    parsed = JSON.parse(cleaned)
+  } catch {
+    return NextResponse.json(
+      { error: 'Could not parse diagnosis result.' },
+      { status: 500 },
+    )
+  }
+
+  return NextResponse.json(parsed)
 }

@@ -29,20 +29,29 @@ export default function BuyerLayout({
   children: React.ReactNode
 }) {
   const router = useRouter()
-  const { user, isAuthenticated, hydrated, initialized, initializing, authError, profileWarning, logout, initialize } = useAuthStore()
   const { items } = useCartStore()
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [ffUser, setFfUser] = useState<{ name: string; phone: string; role: string } | null>(null)
+  const [ready, setReady] = useState(false)
 
   useEffect(() => {
-    initialize()
-  }, [initialize])
+    try {
+      const raw = localStorage.getItem('ff_user')
+      if (raw) setFfUser(JSON.parse(raw))
+    } catch {
+      setFfUser(null)
+    }
+    setReady(true)
+  }, [])
 
   useEffect(() => {
-    if (!hydrated || !initialized || initializing || authError) return
-    if (!isAuthenticated || !user) {
+    if (!ready) return
+    if (!ffUser) {
       router.replace('/login')
     }
-  }, [hydrated, initialized, initializing, authError, isAuthenticated, user, router])
+  }, [ready, ffUser, router])
+
+  const user = ffUser ? { id: ffUser.phone, name: ffUser.name, role: 'BUYER' as const } : null
 
   useEffect(() => {
     switchCartUser(user?.id ?? null)
@@ -57,20 +66,12 @@ export default function BuyerLayout({
     return () => window.removeEventListener('keydown', onKey)
   }, [sidebarOpen])
 
-  if (!hydrated || !initialized || initializing) {
+  if (!ready) {
     return <AuthLoadingScreen message="Loading marketplace..." />
   }
 
-  if (authError) {
-    return <AuthErrorScreen message={authError} onRetry={() => initialize(true)} />
-  }
-
-  if (!isAuthenticated || !user) {
+  if (!ffUser || !user) {
     return <AuthLoadingScreen message="Redirecting to login..." />
-  }
-
-  if (user.role !== 'BUYER') {
-    return <AccessDeniedScreen requiredRole="BUYER" />
   }
 
   const navigation = [
@@ -131,7 +132,7 @@ export default function BuyerLayout({
                 </div>
               </div>
 
-              <Button variant="ghost" size="icon" className="h-10 w-10" onClick={logout} aria-label="Logout">
+              <Button variant="ghost" size="icon" className="h-10 w-10" onClick={() => { try { localStorage.removeItem('ff_user') } catch {} router.replace('/login') }} aria-label="Logout">
                 <LogOut className="h-5 w-5" />
               </Button>
             </div>
@@ -173,7 +174,6 @@ export default function BuyerLayout({
 
         {/* Main Content */}
         <main className="flex-1 min-w-0 p-3 sm:p-6 lg:p-8">
-          {profileWarning && <ProfileWarningBanner message={profileWarning} onRetry={() => initialize(true)} />}
           {children}
         </main>
       </div>

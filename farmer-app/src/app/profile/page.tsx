@@ -1,129 +1,168 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
-  ChevronRight,
+  ArrowLeft,
   Camera,
-  Coins,
+  ChevronRight,
   X,
-  Home,
-  ShoppingBag,
-  PlayCircle,
-  BookOpen,
+  LogOut,
   User,
-  CloudSun,
-  Newspaper,
-  Landmark,
-  FileText,
-  ShieldCheck,
-  Sprout,
+  Phone,
   MapPin,
-  Users,
-  Settings,
-  Gift,
-  ScanLine,
-  FlaskConical,
-  Star,
+  Sprout,
+  ShoppingBag,
+  MessageCircle,
+  CloudSun,
+  Receipt,
+  ShieldCheck,
+  PlayCircle,
+  Landmark,
   CheckCircle2,
 } from 'lucide-react'
 
-type ProfileState = {
+type Role = 'Farmer' | 'Buyer'
+
+type Profile = {
   name: string
-  location: string
-  phone: string
-  farmArea: string
-  crops: string[]
-  coins: number
-  avatar: string | null
-  district: string
+  email: string
+  role: Role
   village: string
+  district: string
+  phone: string
+  acres: string
+  crops: string[]
+  photo: string | null
+  verifiedId: string
 }
 
-const DEFAULT_PROFILE: ProfileState = {
-  name: 'Ramaiah (Anji) / రామయ్య',
-  location: 'Madanapalle, Chittoor District, AP',
-  phone: '+91 98480 22338',
-  farmArea: '12.4 Acres',
-  crops: ['Tomato', 'Onion', 'Chilli'],
-  coins: 250,
-  avatar: null,
-  district: 'Chittoor',
+const DEFAULT_PROFILE: Profile = {
+  name: 'Ramesh Reddy',
+  email: 'ramesh@freshfarm.ai',
+  role: 'Farmer',
   village: 'Madanapalle',
+  district: 'Chittoor',
+  phone: '+91 98480 22338',
+  acres: '5.2',
+  crops: ['Tomato', 'Onion'],
+  photo: null,
+  verifiedId: 'FF-AP-45920',
 }
 
-const ALL_CROPS = ['Tomato', 'Onion', 'Chilli', 'Paddy', 'Cotton', 'Jowar', 'Groundnut', 'Turmeric', 'Banana']
+const COMMON_CROPS = ['Tomato', 'Onion', 'Chilli', 'Paddy', 'Cotton', 'Jowar', 'Groundnut', 'Turmeric', 'Banana']
 
-function loadProfile(): ProfileState {
+function loadProfile(): Profile {
   try {
-    const raw = localStorage.getItem('freshfarm-profile')
-    if (raw) return { ...DEFAULT_PROFILE, ...JSON.parse(raw) }
+    const rawUser = localStorage.getItem('ff_user')
+    const user = rawUser ? JSON.parse(rawUser) : null
+    let photo: string | null = null
+    try {
+      photo = localStorage.getItem('ff_profile_photo')
+    } catch {
+      photo = null
+    }
+    if (user && typeof user === 'object') {
+      return {
+        name: user.name || DEFAULT_PROFILE.name,
+        email: user.email || DEFAULT_PROFILE.email,
+        role: user.role === 'Buyer' ? 'Buyer' : 'Farmer',
+        village: user.village || DEFAULT_PROFILE.village,
+        district: user.district || DEFAULT_PROFILE.district,
+        phone: user.phone || DEFAULT_PROFILE.phone,
+        acres: user.acres || DEFAULT_PROFILE.acres,
+        crops: Array.isArray(user.crops) ? user.crops : DEFAULT_PROFILE.crops,
+        photo: user.photo || photo || null,
+        verifiedId: user.verifiedId || DEFAULT_PROFILE.verifiedId,
+      }
+    }
+    return { ...DEFAULT_PROFILE, photo }
   } catch {
-    // Ignore.
+    return DEFAULT_PROFILE
   }
-  return DEFAULT_PROFILE
+}
+
+function saveProfileToStorage(profile: Profile) {
+  try {
+    const existing = localStorage.getItem('ff_user')
+    const base = existing ? JSON.parse(existing) : {}
+    const merged = { ...base, name: profile.name, email: profile.email, role: profile.role, village: profile.village, district: profile.district, phone: profile.phone, acres: profile.acres, crops: profile.crops, photo: profile.photo, verifiedId: profile.verifiedId }
+    localStorage.setItem('ff_user', JSON.stringify(merged))
+  } catch {
+    // ignore
+  }
+  try {
+    if (profile.photo) localStorage.setItem('ff_profile_photo', profile.photo)
+    else localStorage.removeItem('ff_profile_photo')
+  } catch {
+    // ignore
+  }
 }
 
 export default function ProfilePage() {
-  const [profile, setProfile] = useState<ProfileState>(DEFAULT_PROFILE)
+  const router = useRouter()
   const [hydrated, setHydrated] = useState(false)
+  const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE)
   const [editOpen, setEditOpen] = useState(false)
-  const [coinsOpen, setCoinsOpen] = useState(false)
-  const [locationOpen, setLocationOpen] = useState(false)
-  const [shareOpen, setShareOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const [form, setForm] = useState<Profile>(DEFAULT_PROFILE)
   const [toast, setToast] = useState<string | null>(null)
-  const [settingsState, setSettingsState] = useState({ language: 'English', theme: 'Dark Emerald', alerts: true })
   const fileRef = useRef<HTMLInputElement>(null)
-
-  const [form, setForm] = useState<ProfileState>(DEFAULT_PROFILE)
+  const modalFileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     const loaded = loadProfile()
     setProfile(loaded)
     setForm(loaded)
-    try {
-      const raw = localStorage.getItem('freshfarm-settings')
-      if (raw) setSettingsState(JSON.parse(raw))
-    } catch {
-      // Ignore.
-    }
     setHydrated(true)
   }, [])
 
   useEffect(() => {
-    if (!hydrated) return
-    try {
-      localStorage.setItem('freshfarm-profile', JSON.stringify(profile))
-    } catch {
-      // Ignore.
-    }
-  }, [profile, hydrated])
+    if (!toast) return
+    const id = setTimeout(() => setToast(null), 2500)
+    return () => clearTimeout(id)
+  }, [toast])
 
-  useEffect(() => {
-    if (!hydrated) return
-    try {
-      localStorage.setItem('freshfarm-settings', JSON.stringify(settingsState))
-    } catch {
-      // Ignore.
-    }
-  }, [settingsState, hydrated])
+  const showToast = (msg: string) => setToast(msg)
 
-  const showToast = (msg: string) => {
-    setToast(msg)
-    setTimeout(() => setToast(null), 2000)
+  const completion = () => {
+    let filled = 0
+    const total = 7
+    if (profile.name.trim()) filled++
+    if (profile.photo) filled++
+    if (profile.phone.trim()) filled++
+    if (profile.village.trim()) filled++
+    if (profile.district.trim()) filled++
+    if (profile.acres.trim()) filled++
+    if (profile.crops.length > 0) filled++
+    return Math.round((filled / total) * 100)
   }
 
-  const handlePhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
+  const handlePhotoFile = (file: File, target: 'profile' | 'form') => {
     const reader = new FileReader()
     reader.onload = () => {
-      setProfile((p) => ({ ...p, avatar: String(reader.result) }))
-      showToast('Photo updated')
+      const dataUrl = String(reader.result)
+      if (dataUrl.length > 1_500_000) {
+        showToast('Image too large. Please choose a smaller photo.')
+        return
+      }
+      if (target === 'profile') {
+        const updated = { ...profile, photo: dataUrl }
+        setProfile(updated)
+        saveProfileToStorage(updated)
+        showToast('Profile photo updated!')
+      } else {
+        setForm((f) => ({ ...f, photo: dataUrl }))
+      }
     }
     reader.readAsDataURL(file)
+  }
+
+  const onPhotoChange = (e: React.ChangeEvent<HTMLInputElement>, target: 'profile' | 'form') => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    handlePhotoFile(file, target)
+    e.target.value = ''
   }
 
   const openEdit = () => {
@@ -131,10 +170,21 @@ export default function ProfilePage() {
     setEditOpen(true)
   }
 
-  const saveProfile = () => {
-    setProfile(form)
+  const saveEdit = () => {
+    if (!form.name.trim()) {
+      showToast('Name is required.')
+      return
+    }
+    if (!form.phone.trim()) {
+      showToast('Phone is required.')
+      return
+    }
+    const crops = form.crops.length ? form.crops : form.crops
+    const updated = { ...form, crops }
+    setProfile(updated)
+    saveProfileToStorage(updated)
     setEditOpen(false)
-    showToast('Profile saved / సేవ్ అయింది')
+    showToast('Profile updated successfully!')
   }
 
   const toggleCrop = (crop: string) => {
@@ -144,280 +194,272 @@ export default function ProfilePage() {
     }))
   }
 
-  const saveLocation = (village: string, district: string) => {
-    setProfile((p) => ({ ...p, village, district, location: `${village}, ${district} District, AP` }))
-    setLocationOpen(false)
-    showToast('Location updated')
+  const removePhoto = (target: 'profile' | 'form') => {
+    if (target === 'profile') {
+      const updated = { ...profile, photo: null }
+      setProfile(updated)
+      saveProfileToStorage(updated)
+      showToast('Photo removed.')
+    } else {
+      setForm((f) => ({ ...f, photo: null }))
+    }
+  }
+
+  const logout = () => {
+    if (!window.confirm('Are you sure you want to log out?')) return
+    try {
+      localStorage.removeItem('ff_user')
+      localStorage.removeItem('ff_admin_session')
+    } catch {
+      // ignore
+    }
+    router.push('/login')
   }
 
   if (!hydrated) {
-    return <div className="min-h-screen bg-[#06241B]" />
+    return <div className="min-h-screen bg-[#F4F7F5]" />
   }
 
-  const Row = ({ icon: Icon, label, badge, href, onClick }: { icon: any; label: string; badge?: string; href?: string; onClick?: () => void }) => {
-    const content = (
-      <div className="flex items-center gap-3 rounded-2xl px-2 py-3 transition-colors hover:bg-white/5">
-        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-300">
-          <Icon className="h-4 w-4" />
-        </span>
-        <span className="flex-1 text-sm font-semibold text-white">{label}</span>
-        {badge && <span className="flex h-5 w-5 items-center justify-center rounded-full bg-rose-500 text-[10px] font-bold text-white">{badge}</span>}
-        <ChevronRight className="h-4 w-4 text-white/40" />
-      </div>
-    )
-    if (href) return <Link href={href}>{content}</Link>
-    return <button type="button" onClick={onClick} className="w-full text-left">{content}</button>
-  }
+  const initials = profile.name
+    .split(' ')
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase()
+
+  const pct = completion()
+
+  const accountLinks = [
+    { label: 'My Orders & History / నా ఆర్డర్లు', href: '/orders', icon: Receipt },
+    { label: 'Voice Chat Inbox / వాయిస్ చాట్', href: '/chat', icon: MessageCircle },
+    { label: 'Buyer Marketplace / బయర్ మార్కెట్', href: '/buyer', icon: ShoppingBag },
+  ]
+
+  const serviceLinks = [
+    { label: 'Live Weather / వాతావరణం', href: '/weather', icon: CloudSun },
+    { label: 'Live Mandi Rates / మండి ధరలు', href: '/mandi', icon: ShoppingBag },
+    { label: 'Government Schemes / ప్రభుత్వ పథకాలు', href: '/schemes', icon: Landmark },
+    { label: 'Verify Products (QR) / నకిలీ గుర్తింపు', href: '/verify-products', icon: ShieldCheck },
+    { label: 'Learn Farming Videos / వ్యవసాయ వీడియోలు', href: '/videos', icon: PlayCircle },
+    { label: 'Admin Command Center', href: '/admin', icon: User },
+  ]
+
+  const LinkRow = ({ label, href, icon: Icon }: { label: string; href: string; icon: any }) => (
+    <Link href={href} className="flex items-center gap-3 rounded-xl px-2 py-3 hover:bg-gray-50">
+      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-[#16A34A]">
+        <Icon className="h-4 w-4" />
+      </span>
+      <span className="flex-1 text-sm font-semibold text-[#1E293B]">{label}</span>
+      <ChevronRight className="h-4 w-4 text-gray-400" />
+    </Link>
+  )
 
   return (
-    <div className="min-h-screen bg-[#06241B] pb-24 text-white">
-      <header className="mx-auto flex w-full max-w-md items-center justify-between px-4 pt-4">
-        <div>
-          <h1 className="text-lg font-extrabold">More • ప్రొఫైల్</h1>
-          <p className="text-[11px] text-white/60">FreshFarm Farmer Portal • రైతు పోర్టల్</p>
+    <div className="min-h-screen bg-[#F4F7F5] text-[#1E293B]">
+      <header className="sticky top-0 z-30 bg-white border-b border-gray-100">
+        <div className="flex items-center justify-between px-4 py-3 max-w-3xl mx-auto">
+          <button
+            type="button"
+            onClick={() => router.push('/')}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600"
+            aria-label="Back"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div className="text-center">
+            <p className="text-sm font-extrabold text-gray-900">Profile • ప్రొఫైల్</p>
+          </div>
+          <button
+            type="button"
+            onClick={logout}
+            className="h-9 px-3 rounded-full border border-red-300 bg-white text-xs font-bold text-red-600"
+          >
+            Logout / లాగౌట్
+          </button>
         </div>
-        <button type="button" onClick={() => setCoinsOpen(true)} className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-300">
-          🪙 {profile.coins} Coins
-        </button>
       </header>
 
-      <main className="mx-auto w-full max-w-md space-y-4 px-4 pt-4">
-        {/* Profile card */}
-        <section className="rounded-3xl border border-emerald-500/20 bg-[#0A2E23] p-5 text-center shadow-sm">
+      <main className="max-w-3xl mx-auto px-4 py-6 space-y-5">
+        {/* Hero card */}
+        <section className="rounded-2xl bg-white p-5 shadow-sm border border-gray-100 text-center space-y-3">
           <div className="relative mx-auto h-24 w-24">
-            <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 border-emerald-400/40 bg-emerald-500/10 text-3xl">
-              {profile.avatar ? <img src={profile.avatar} alt="avatar" className="h-full w-full object-cover" /> : '👨‍🌾'}
+            <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 border-emerald-200 bg-emerald-50 text-3xl text-[#16A34A]">
+              {profile.photo ? (
+                <img src={profile.photo} alt="avatar" className="h-full w-full object-cover" />
+              ) : (
+                <span className="font-extrabold">{initials || '👨‍🌾'}</span>
+              )}
             </div>
-            <button type="button" onClick={() => fileRef.current?.click()} className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full bg-emerald-600 text-white shadow">
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full bg-[#16A34A] text-white shadow"
+              aria-label="Edit photo"
+            >
               <Camera className="h-4 w-4" />
             </button>
-            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handlePhoto} />
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => onPhotoChange(e, 'profile')} />
           </div>
-          <h2 className="mt-3 text-lg font-extrabold">{profile.name}</h2>
-          <p className="text-xs text-white/60">{profile.location} • ID: AP-45920</p>
-          <button type="button" onClick={openEdit} className="mt-3 inline-flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-2 text-sm font-bold text-white">
-            ✏️ Edit Profile / ప్రొఫైల్ మార్చు
+
+          <div>
+            <h2 className="text-lg font-extrabold text-gray-900">{profile.name}</h2>
+            <div className="mt-1 flex items-center justify-center gap-2">
+              <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${profile.role === 'Buyer' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                {profile.role}
+              </span>
+              <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-gray-100 text-gray-700">
+                ID: {profile.verifiedId}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 text-left text-xs">
+            <div className="rounded-xl bg-gray-50 p-3">
+              <p className="text-gray-500">Phone</p>
+              <p className="font-bold text-gray-900 flex items-center gap-1"><Phone className="h-3 w-3" /> {profile.phone}</p>
+            </div>
+            <div className="rounded-xl bg-gray-50 p-3">
+              <p className="text-gray-500">Village & District</p>
+              <p className="font-bold text-gray-900 flex items-center gap-1"><MapPin className="h-3 w-3" /> {profile.village}, {profile.district}</p>
+            </div>
+            <div className="rounded-xl bg-gray-50 p-3">
+              <p className="text-gray-500">Farm Size</p>
+              <p className="font-bold text-gray-900">{profile.acres} Acres</p>
+            </div>
+            <div className="rounded-xl bg-gray-50 p-3">
+              <p className="text-gray-500">Main Crops</p>
+              <p className="font-bold text-gray-900">{profile.crops.join(', ') || '-'}</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={openEdit}
+            className="w-full h-11 rounded-full bg-[#16A34A] text-white text-sm font-bold"
+          >
+            Edit Profile / ప్రొఫైల్ మార్చండి
           </button>
         </section>
 
-        {/* Progress banner */}
-        <section className="flex items-center justify-between rounded-2xl border border-cyan-400/20 bg-cyan-500/10 p-4">
-          <div className="flex-1">
-            <p className="text-xs font-bold text-cyan-200">Complete your profile • మీ ప్రొఫైల్ పూర్తి చేయండి (90%)</p>
-            <div className="mt-2 h-2 w-full rounded-full bg-white/10">
-              <div className="h-2 w-[90%] rounded-full bg-cyan-400" />
-            </div>
+        {/* Completion bar */}
+        <section className="rounded-2xl bg-white p-4 shadow-sm border border-gray-100 space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <p className="font-bold text-gray-700">Profile Completion</p>
+            <p className="font-extrabold text-[#16A34A]">{pct}% Complete</p>
           </div>
-          <button type="button" onClick={openEdit} className="ml-3 text-xl text-cyan-300">→</button>
-        </section>
-
-        {/* Section 1 */}
-        <section className="rounded-3xl border border-emerald-500/20 bg-[#0A2E23] p-3">
-          <h3 className="px-2 pb-2 text-xs font-extrabold uppercase tracking-wider text-white/50">Quick Links / త్వరిత లింకులు</h3>
-          <Row icon={CloudSun} label="Weather / వాతావరణం" href="/weather" />
-          <Row icon={Newspaper} label="News / వ్యవసాయ వార్తలు" badge="2" href="/news" />
-          <Row icon={Landmark} label="Government Schemes / ప్రభుత్వ పథకాలు" href="/schemes" />
-          <Row icon={FileText} label="Expert Articles / నిపుణుల సలహాలు" href="/articles" />
-        </section>
-
-        {/* Section 2 */}
-        <section className="rounded-3xl border border-emerald-500/20 bg-[#0A2E23] p-3">
-          <h3 className="px-2 pb-2 text-xs font-extrabold uppercase tracking-wider text-white/50">My Services / నా సేవలు</h3>
-          <Row icon={ShieldCheck} label="Verify Products / ఉత్పత్తుల తనిఖీ" href="/verify-products" />
-          <Row icon={ScanLine} label="Crop Doctor / పంట రోగాల స్కానర్" href="/disease-scanner" />
-          <Row icon={FlaskConical} label="Explore Products / వ్యవసాయ ఉత్పత్తులు" href="/products" />
-        </section>
-
-        {/* Section 3 */}
-        <section className="rounded-3xl border border-emerald-500/20 bg-[#0A2E23] p-3">
-          <h3 className="px-2 pb-2 text-xs font-extrabold uppercase tracking-wider text-white/50">My Account / నా ఖాతా</h3>
-          <Row icon={Coins} label="FreshFarm Coins / కాయిన్స్" onClick={() => setCoinsOpen(true)} />
-          <Row icon={ScanLine} label="My Scanned Products / స్కాన్ చేసినవి" href="/scan-history" />
-          <Row icon={MapPin} label="Change Location / గ్రామం మార్చండి" onClick={() => setLocationOpen(true)} />
-          <Row icon={Sprout} label="Manage Crops / నా పంటలు" href="/farmer/crops" />
-          <Row icon={Users} label="Invite Friends / స్నేహితులను ఆహ్వానించండి" onClick={() => setShareOpen(true)} />
-          <Row icon={Settings} label="Settings / సెట్టింగులు" onClick={() => setSettingsOpen(true)} />
-        </section>
-
-        {/* Feedback */}
-        <button type="button" onClick={() => setFeedbackOpen(true)} className="flex w-full items-center gap-3 rounded-3xl border border-emerald-500/20 bg-[#0A2E23] p-4 text-left">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/10 text-amber-300">
-            <Star className="h-5 w-5" />
-          </span>
-          <div className="flex-1">
-            <p className="text-sm font-extrabold">Give Feedback / అభిప్రాయం తెలపండి</p>
-            <p className="text-[10px] text-white/50">Help us improve FreshFarm AI</p>
+          <div className="h-2 w-full rounded-full bg-gray-100">
+            <div className="h-2 rounded-full bg-[#16A34A]" style={{ width: `${pct}%` }} />
           </div>
-          <ChevronRight className="h-4 w-4 text-white/40" />
-        </button>
+        </section>
 
-        <footer className="py-4 text-center text-xs text-white/50">
-          <p>Trusted by lakhs of farmers! / లక్షలాది రైతుల నమ్మకం!</p>
-          <p className="mt-1 font-bold text-white/70">FreshFarm • Farmer Portal</p>
-        </footer>
+        {/* My Account */}
+        <section className="rounded-2xl bg-white p-3 shadow-sm border border-gray-100">
+          <h3 className="px-2 pb-2 text-xs font-extrabold uppercase tracking-wider text-gray-500">MY ACCOUNT / నా ఖాతా</h3>
+          {accountLinks.map((l) => (
+            <LinkRow key={l.href} label={l.label} href={l.href} icon={l.icon} />
+          ))}
+        </section>
+
+        {/* Farmer Services */}
+        <section className="rounded-2xl bg-white p-3 shadow-sm border border-gray-100">
+          <h3 className="px-2 pb-2 text-xs font-extrabold uppercase tracking-wider text-gray-500">FARMER SERVICES / రైతు సేవలు</h3>
+          {serviceLinks.map((l) => (
+            <LinkRow key={l.href + l.label} label={l.label} href={l.href} icon={l.icon} />
+          ))}
+        </section>
       </main>
-
-      {/* Bottom nav */}
-      <nav className="fixed bottom-0 left-0 right-0 z-30 border-t border-emerald-500/20 bg-[#051126]/90 backdrop-blur-xl">
-        <div className="mx-auto flex w-full max-w-md items-end justify-around px-2 py-2">
-          <Link href="/" className="flex flex-col items-center gap-0.5 text-white/70">
-            <Home className="h-5 w-5" />
-            <span className="text-[9px] font-bold">Home</span>
-          </Link>
-          <Link href="/mandi" className="flex flex-col items-center gap-0.5 text-white/70">
-            <ShoppingBag className="h-5 w-5" />
-            <span className="text-[9px] font-bold">Mandi</span>
-          </Link>
-          <Link href="/videos" className="flex flex-col items-center gap-0.5 text-white/70">
-            <PlayCircle className="h-5 w-5" />
-            <span className="text-[9px] font-bold">Videos</span>
-          </Link>
-          <Link href="/advisory" className="flex flex-col items-center gap-0.5 text-white/70">
-            <BookOpen className="h-5 w-5" />
-            <span className="text-[9px] font-bold">Advisory</span>
-          </Link>
-          <Link href="/profile" className="flex flex-col items-center gap-0.5 text-emerald-400">
-            <User className="h-5 w-5" />
-            <span className="text-[9px] font-bold">More</span>
-          </Link>
-        </div>
-      </nav>
 
       {/* Edit modal */}
       {editOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center">
-          <div className="w-full max-w-md rounded-2xl border border-emerald-500/20 bg-[#0A2E23] p-5 text-white">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-lg border border-gray-100 p-5 space-y-3 max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-extrabold">Edit Profile / ప్రొఫైల్ మార్చు</h2>
-              <button type="button" onClick={() => setEditOpen(false)}><X className="h-5 w-5 text-white/60" /></button>
+              <p className="text-sm font-extrabold text-gray-900">Edit Profile / ప్రొఫైల్ మార్చండి</p>
+              <button type="button" onClick={() => setEditOpen(false)} className="h-8 w-8 inline-flex items-center justify-center rounded-full border border-gray-200">
+                <X className="h-4 w-4" />
+              </button>
             </div>
-            <div className="mt-4 space-y-3">
-              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Name" className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm" />
-              <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="Phone" className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm" />
-              <input value={form.village} onChange={(e) => setForm({ ...form, village: e.target.value })} placeholder="Village" className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm" />
-              <input value={form.district} onChange={(e) => setForm({ ...form, district: e.target.value })} placeholder="District" className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm" />
-              <input value={form.farmArea} onChange={(e) => setForm({ ...form, farmArea: e.target.value })} placeholder="Farm Size" className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm" />
+
+            {/* Photo */}
+            <div className="flex items-center gap-3">
+              <div className="h-16 w-16 rounded-full overflow-hidden border border-gray-200 bg-gray-50 flex items-center justify-center text-xl text-[#16A34A]">
+                {form.photo ? <img src={form.photo} alt="avatar" className="h-full w-full object-cover" /> : <User className="h-6 w-6" />}
+              </div>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => modalFileRef.current?.click()} className="h-9 px-3 rounded-full border border-gray-200 text-xs font-bold text-gray-700">
+                  Change Photo
+                </button>
+                {form.photo && (
+                  <button type="button" onClick={() => removePhoto('form')} className="h-9 px-3 rounded-full border border-red-200 text-xs font-bold text-red-600">
+                    Remove
+                  </button>
+                )}
+              </div>
+              <input ref={modalFileRef} type="file" accept="image/*" className="hidden" onChange={(e) => onPhotoChange(e, 'form')} />
+            </div>
+
+            <div className="space-y-2">
+              <input
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder="Full Name"
+                className="w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900"
+              />
+              <input
+                value={form.phone}
+                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                placeholder="Phone Number"
+                className="w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900"
+              />
+              <input
+                value={form.village}
+                onChange={(e) => setForm({ ...form, village: e.target.value })}
+                placeholder="Village / Town"
+                className="w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900"
+              />
+              <input
+                value={form.district}
+                onChange={(e) => setForm({ ...form, district: e.target.value })}
+                placeholder="District"
+                className="w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900"
+              />
+              <input
+                value={form.acres}
+                onChange={(e) => setForm({ ...form, acres: e.target.value })}
+                placeholder="Farm Size (Acres)"
+                className="w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900"
+              />
               <div>
-                <p className="text-[10px] font-bold text-white/60">Crops</p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {ALL_CROPS.map((c) => (
-                    <button key={c} type="button" onClick={() => toggleCrop(c)} className={`rounded-full border px-3 py-1 text-xs font-bold ${form.crops.includes(c) ? 'border-emerald-400 bg-emerald-600 text-white' : 'border-white/10 bg-white/5 text-white/70'}`}>
+                <p className="text-xs font-bold text-gray-700 mb-1">Main Crops (comma separated)</p>
+                <input
+                  value={form.crops.join(', ')}
+                  onChange={(e) => setForm({ ...form, crops: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+                  placeholder="Tomato, Onion"
+                  className="w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900"
+                />
+                <div className="flex flex-wrap gap-1 mt-2">
+                  {COMMON_CROPS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => toggleCrop(c)}
+                      className={`rounded-full border px-2 py-1 text-[10px] font-bold ${
+                        form.crops.includes(c) ? 'border-[#16A34A] bg-emerald-50 text-[#16A34A]' : 'border-gray-200 bg-white text-gray-700'
+                      }`}
+                    >
                       {c}
                     </button>
                   ))}
                 </div>
               </div>
             </div>
-            <button type="button" onClick={saveProfile} className="mt-4 w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white">
-              Save / సేవ్ చేయి
-            </button>
-          </div>
-        </div>
-      )}
 
-      {/* Coins modal */}
-      {coinsOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center">
-          <div className="w-full max-w-md rounded-2xl border border-emerald-500/20 bg-[#0A2E23] p-5 text-white">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-extrabold">FreshFarm Coins / కాయిన్స్</h2>
-              <button type="button" onClick={() => setCoinsOpen(false)}><X className="h-5 w-5 text-white/60" /></button>
-            </div>
-            <p className="mt-3 text-2xl font-extrabold text-amber-300">🪙 {profile.coins} Coins</p>
-            <ul className="mt-3 space-y-2 text-xs text-white/70">
-              <li>+50 coins — Profile completed</li>
-              <li>+100 coins — First crop listed</li>
-              <li>+100 coins — Disease scan used</li>
-            </ul>
-            <button type="button" onClick={() => setCoinsOpen(false)} className="mt-4 w-full rounded-xl bg-emerald-600 py-2 text-sm font-bold text-white">Close</button>
-          </div>
-        </div>
-      )}
-
-      {/* Location modal */}
-      {locationOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center">
-          <div className="w-full max-w-md rounded-2xl border border-emerald-500/20 bg-[#0A2E23] p-5 text-white">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-extrabold">Change Location / గ్రామం మార్చండి</h2>
-              <button type="button" onClick={() => setLocationOpen(false)}><X className="h-5 w-5 text-white/60" /></button>
-            </div>
-            <div className="mt-4 space-y-3">
-              <input id="villageInput" defaultValue={profile.village} placeholder="Village" className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm" />
-              <input id="districtInput" defaultValue={profile.district} placeholder="District" className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm" />
-            </div>
-            <button type="button" onClick={() => {
-              const v = (document.getElementById('villageInput') as HTMLInputElement).value
-              const d = (document.getElementById('districtInput') as HTMLInputElement).value
-              saveLocation(v, d)
-            }} className="mt-4 w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white">
-              Save Location
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Share modal */}
-      {shareOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center">
-          <div className="w-full max-w-md rounded-2xl border border-emerald-500/20 bg-[#0A2E23] p-5 text-white">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-extrabold">Invite Friends / స్నేహితులను ఆహ్వానించండి</h2>
-              <button type="button" onClick={() => setShareOpen(false)}><X className="h-5 w-5 text-white/60" /></button>
-            </div>
-            <p className="mt-3 text-xs text-white/70">Share FreshFarm AI with your friends and earn coins.</p>
-            <div className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3 text-xs">https://freshfarm.ai/invite/ramaiah</div>
-            <button type="button" onClick={() => { navigator.clipboard?.writeText('https://freshfarm.ai/invite/ramaiah'); showToast('Link copied') }} className="mt-4 w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white">
-              Copy Invite Link
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Settings modal */}
-      {settingsOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center">
-          <div className="w-full max-w-md rounded-2xl border border-emerald-500/20 bg-[#0A2E23] p-5 text-white">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-extrabold">Settings / సెట్టింగులు</h2>
-              <button type="button" onClick={() => setSettingsOpen(false)}><X className="h-5 w-5 text-white/60" /></button>
-            </div>
-            <div className="mt-4 space-y-3 text-sm text-white/80">
-              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2">
-                <span>Language</span>
-                <button type="button" onClick={() => setSettingsState((s) => ({ ...s, language: s.language === 'English' ? 'Telugu' : 'English' }))} className="rounded-full bg-emerald-600 px-3 py-1 text-xs font-bold text-white">
-                  {settingsState.language}
-                </button>
-              </div>
-              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2">
-                <span>Theme</span>
-                <button type="button" onClick={() => setSettingsState((s) => ({ ...s, theme: s.theme === 'Dark Emerald' ? 'Light' : 'Dark Emerald' }))} className="rounded-full bg-emerald-600 px-3 py-1 text-xs font-bold text-white">
-                  {settingsState.theme}
-                </button>
-              </div>
-              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2">
-                <span>Alerts</span>
-                <button type="button" onClick={() => setSettingsState((s) => ({ ...s, alerts: !s.alerts }))} className={`rounded-full px-3 py-1 text-xs font-bold text-white ${settingsState.alerts ? 'bg-emerald-600' : 'bg-white/10'}`}>
-                  {settingsState.alerts ? 'Enabled' : 'Disabled'}
-                </button>
-              </div>
-            </div>
-            <button type="button" onClick={() => setSettingsOpen(false)} className="mt-4 w-full rounded-xl bg-emerald-600 py-2 text-sm font-bold text-white">Close</button>
-          </div>
-        </div>
-      )}
-
-      {/* Feedback modal */}
-      {feedbackOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center">
-          <div className="w-full max-w-md rounded-2xl border border-emerald-500/20 bg-[#0A2E23] p-5 text-white">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-extrabold">Give Feedback / అభిప్రాయం</h2>
-              <button type="button" onClick={() => setFeedbackOpen(false)}><X className="h-5 w-5 text-white/60" /></button>
-            </div>
-            <textarea placeholder="Your feedback..." className="mt-4 h-24 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm" />
-            <button type="button" onClick={() => { setFeedbackOpen(false); showToast('Feedback submitted') }} className="mt-4 w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white">
-              Submit
+            <button
+              type="button"
+              onClick={saveEdit}
+              className="w-full h-11 rounded-full bg-[#16A34A] text-white font-bold"
+            >
+              Save Changes / సేవ్ చేయండి
             </button>
           </div>
         </div>
@@ -425,7 +467,7 @@ export default function ProfilePage() {
 
       {/* Toast */}
       {toast && (
-        <div className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-lg">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-full bg-emerald-600 text-white text-sm font-bold px-5 py-3 shadow-lg">
           <CheckCircle2 className="mr-1 inline h-4 w-4" />
           {toast}
         </div>

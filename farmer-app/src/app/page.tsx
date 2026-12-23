@@ -1,48 +1,46 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import FarmerView from '@/components/home/FarmerView'
 import BuyerView from '@/components/home/BuyerView'
-import { useAuthStore } from '@/stores/auth-store'
-import { getHomePath } from '@/lib/auth-routes'
-import AppSplash from '@/components/common/AppSplash'
+
+type FfUser = { name: string; phone: string; role: 'farmer' | 'buyer' }
 
 export default function Home() {
   const router = useRouter()
-  const user = useAuthStore((s) => s.user)
-  const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
-  const hydrated = useAuthStore((s) => s.hydrated)
-  const initialized = useAuthStore((s) => s.initialized)
-  const initializing = useAuthStore((s) => s.initializing)
-  const initialize = useAuthStore((s) => s.initialize)
+  const [user, setUser] = useState<FfUser | null>(null)
+  const [ready, setReady] = useState(false)
 
   useEffect(() => {
-    initialize()
-  }, [initialize])
+    try {
+      const raw = localStorage.getItem('ff_user')
+      if (raw) setUser(JSON.parse(raw) as FfUser)
+    } catch {
+      setUser(null)
+    }
+    setReady(true)
+  }, [])
 
   useEffect(() => {
-    if (!hydrated || !initialized || initializing) return
-    if (!isAuthenticated || !user) {
+    if (!ready) return
+    if (!user) {
       router.replace('/login')
       return
     }
-    if (user.role === 'ADMIN') {
-      router.replace('/admin')
+    if (user.role === 'buyer') {
+      router.replace('/buyer')
     }
-  }, [hydrated, initialized, initializing, isAuthenticated, user, router])
+  }, [ready, user, router])
 
-  if (!hydrated || !initialized || initializing) {
-    return <AppSplash message="Loading FreshFarm AI..." />
+  if (!ready) {
+    return <div className="min-h-screen bg-[#F4F7F5] flex items-center justify-center">Loading...</div>
   }
-  if (!isAuthenticated || !user) {
-    return <AppSplash message="Redirecting to login..." />
+  if (!user) {
+    return <div className="min-h-screen bg-[#F4F7F5] flex items-center justify-center">Redirecting to login...</div>
   }
-  if (user.role === 'ADMIN') {
-    return <AppSplash message="Redirecting to command center..." />
+  if (user.role === 'buyer') {
+    return <div className="min-h-screen bg-[#F4F7F5] flex items-center justify-center">Redirecting...</div>
   }
-
-  const effectiveRole = user.role === 'BUYER' ? 'buyer' : 'farmer'
-  if (effectiveRole === 'buyer') return <BuyerView />
   return <FarmerView />
 }

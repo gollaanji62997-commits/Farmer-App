@@ -1,143 +1,396 @@
 'use client'
 
-import { useState } from 'react'
-import Link from 'next/link'
-import { X, ShoppingCart, Plus, Minus } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import {
+  ArrowLeft,
+  ShoppingCart,
+  Volume2,
+  Plus,
+  Minus,
+  X,
+  Search,
+} from 'lucide-react'
+
+type Lang = 'te' | 'en'
 
 type Product = {
   id: string
   name: string
+  brand: string
   category: string
+  unitSize: string
   price: number
-  usage: string
+  dosagePerAcre: string
+  unitsPerAcre: number
+  batchCode: string
+  usageTe: string
+  usageEn: string
 }
 
+type CartItem = { productId: string; quantity: number }
+
 const PRODUCTS: Product[] = [
-  { id: 'p1', name: 'Hybrid Tomato Seeds', category: 'Seeds', price: 450, usage: 'Sow 1 seed per pot, transplant in 25 days.' },
-  { id: 'p2', name: 'Onion Seeds N-53', category: 'Seeds', price: 320, usage: 'Direct sow, keep moist for 10 days.' },
-  { id: 'p3', name: 'NPK 19-19-19', category: 'Fertilizers', price: 1200, usage: 'Apply 2kg per acre every 15 days.' },
-  { id: 'p4', name: 'Vermicompost', category: 'Fertilizers', price: 800, usage: 'Mix with soil before sowing.' },
-  { id: 'p5', name: 'Neem Oil Spray', category: 'Pesticides', price: 350, usage: '5ml per liter water, spray weekly.' },
-  { id: 'p6', name: 'Copper Oxychloride', category: 'Pesticides', price: 420, usage: '2g per liter water for leaf spot.' },
-  { id: 'p7', name: 'Hand Sprayer', category: 'Tools', price: 950, usage: '16L capacity for field spraying.' },
-  { id: 'p8', name: 'Drip Kit', category: 'Tools', price: 3500, usage: 'Covers 1 acre with 16mm laterals.' },
+  { id: 'p1', name: 'Syngenta Saaho (TO-3251) Hybrid Tomato Seeds', brand: 'Syngenta', category: 'Seeds', unitSize: '3,500 seeds pack', price: 950, dosagePerAcre: '1 pack / acre', unitsPerAcre: 1, batchCode: 'BATCH-IN-2026A', usageTe: 'ఎకరాకు 1 ప్యాక్ విత్తండి. నాటే ముందు విత్తనాలను చికిత్స చేయండి.', usageEn: 'Sow 1 pack per acre. Treat seeds before sowing.' },
+  { id: 'p2', name: 'Mahyco Jowar (CSH 24 MF) Seeds', brand: 'Mahyco', category: 'Seeds', unitSize: '4 kg bag', price: 480, dosagePerAcre: '1 bag (4 kg) / acre', unitsPerAcre: 1, batchCode: 'BATCH-IN-2026B', usageTe: 'ఎకరాకు 4 కిలోలు విత్తండి.', usageEn: 'Sow 4 kg per acre.' },
+  { id: 'p3', name: 'Bayer Confidor (Imidacloprid 17.8% SL)', brand: 'Bayer', category: 'Crop Protection', unitSize: '250 ml bottle', price: 420, dosagePerAcre: '1 bottle (250 ml) / acre', unitsPerAcre: 1, batchCode: 'BATCH-IN-2026C', usageTe: 'ఎకరాకు 250 ml నీటిలో కలిపి స్ప్రే చేయండి.', usageEn: 'Spray 250 ml per acre diluted in water.' },
+  { id: 'p4', name: 'Syngenta Amistar Top Fungicide', brand: 'Syngenta', category: 'Crop Protection', unitSize: '200 ml bottle', price: 680, dosagePerAcre: '1 bottle (200 ml) / acre', unitsPerAcre: 1, batchCode: 'BATCH-IN-2026D', usageTe: 'ఎకరాకు 200 ml స్ప్రే చేయండి.', usageEn: 'Spray 200 ml per acre.' },
+  { id: 'p5', name: 'IFFCO Nano Urea Liquid', brand: 'IFFCO', category: 'Fertilizers', unitSize: '500 ml bottle', price: 225, dosagePerAcre: '1 bottle (500 ml) / acre', unitsPerAcre: 1, batchCode: 'BATCH-IN-2026E', usageTe: 'ఎకరాకు 500 ml స్ప్రే చేయండి.', usageEn: 'Spray 500 ml per acre.' },
+  { id: 'p6', name: 'Coromandel Gromor 14-35-14 NPK', brand: 'Coromandel', category: 'Fertilizers', unitSize: '50 kg bag', price: 1470, dosagePerAcre: '1 bag / acre', unitsPerAcre: 1, batchCode: 'BATCH-IN-2026F', usageTe: 'ఎకరాకు 1 బ్యాగ్ వేయండి.', usageEn: 'Apply 1 bag per acre.' },
+  { id: 'p7', name: 'Neem Oil 1500 PPM (Organic Pest Control)', brand: 'Organic', category: 'Organic', unitSize: '1 Liter', price: 340, dosagePerAcre: '1 Liter / acre', unitsPerAcre: 1, batchCode: 'BATCH-IN-2026G', usageTe: 'ఎకరాకు 1 లీటర్ స్ప్రే చేయండి.', usageEn: 'Spray 1 liter per acre.' },
+  { id: 'p8', name: 'Trichoderma Viride Bio-Fungicide', brand: 'Bio', category: 'Organic', unitSize: '1 kg pack', price: 180, dosagePerAcre: '1 kg / acre', unitsPerAcre: 1, batchCode: 'BATCH-IN-2026H', usageTe: 'ఎకరాకు 1 కిలో వేయండి.', usageEn: 'Apply 1 kg per acre.' },
 ]
 
-const CATEGORIES = ['Seeds', 'Fertilizers', 'Pesticides', 'Tools']
-
-type CartItem = { id: string; name: string; price: number; qty: number }
+const CATEGORIES = ['All', 'Seeds', 'Fertilizers', 'Crop Protection', 'Organic']
 
 export default function ProductsPage() {
-  const [category, setCategory] = useState<string>('Seeds')
+  const router = useRouter()
+  const [lang, setLang] = useState<Lang>('te')
+  const [farmAcres, setFarmAcres] = useState<number>(1)
+  const [category, setCategory] = useState<string>('All')
+  const [query, setQuery] = useState('')
   const [cart, setCart] = useState<CartItem[]>([])
   const [cartOpen, setCartOpen] = useState(false)
+  const [delivery, setDelivery] = useState<'COD' | 'Escrow UPI'>('COD')
+  const [address, setAddress] = useState('')
+  const [receipt, setReceipt] = useState<{ id: string; total: number } | null>(null)
 
-  const addToCart = (p: Product) => {
+  const t = (te: string, en: string) => (lang === 'te' ? te : en)
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('ff_cart')
+      if (raw) setCart(JSON.parse(raw))
+    } catch {
+      setCart([])
+    }
+  }, [])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ff_cart', JSON.stringify(cart))
+    } catch {
+      // ignore
+    }
+  }, [cart])
+
+  const recommendedUnits = (p: Product) => Math.ceil(farmAcres * p.unitsPerAcre)
+
+  const addToCart = (productId: string, qty?: number) => {
+    const rec = recommendedUnits(PRODUCTS.find((p) => p.id === productId)!)
+    const q = qty ?? rec
     setCart((prev) => {
-      const existing = prev.find((c) => c.id === p.id)
+      const existing = prev.find((c) => c.productId === productId)
       if (existing) {
-        return prev.map((c) => (c.id === p.id ? { ...c, qty: c.qty + 1 } : c))
+        return prev.map((c) => (c.productId === productId ? { ...c, quantity: c.quantity + q } : c))
       }
-      return [...prev, { id: p.id, name: p.name, price: p.price, qty: 1 }]
+      return [...prev, { productId, quantity: q }]
     })
   }
 
-  const updateQty = (id: string, delta: number) => {
+  const updateQty = (productId: string, delta: number) => {
     setCart((prev) =>
       prev
-        .map((c) => (c.id === id ? { ...c, qty: Math.max(0, c.qty + delta) } : c))
-        .filter((c) => c.qty > 0),
+        .map((c) => (c.productId === productId ? { ...c, quantity: Math.max(1, c.quantity + delta) } : c))
+        .filter((c) => c.quantity > 0),
     )
   }
 
-  const total = cart.reduce((s, c) => s + c.price * c.qty, 0)
-  const count = cart.reduce((s, c) => s + c.qty, 0)
+  const removeFromCart = (productId: string) => {
+    setCart((prev) => prev.filter((c) => c.productId !== productId))
+  }
 
-  const checkout = () => {
-    try {
-      localStorage.setItem('freshfarm-cart', JSON.stringify(cart))
-    } catch {
-      // Ignore.
+  const cartCount = cart.reduce((s, c) => s + c.quantity, 0)
+  const cartTotal = cart.reduce((s, c) => {
+    const p = PRODUCTS.find((x) => x.id === c.productId)
+    return s + (p ? p.price * c.quantity : 0)
+  }, 0)
+
+  const placeOrder = () => {
+    if (!address.trim()) {
+      alert(t('చిరునామా వేయండి.', 'Enter delivery address.'))
+      return
     }
-    alert('Order placed (demo)')
+    const id = `INP-${Date.now()}`
+    const order = { id, items: cart, total: cartTotal, delivery, address, createdAt: new Date().toISOString() }
+    try {
+      const raw = localStorage.getItem('ff_input_orders')
+      const list = raw ? JSON.parse(raw) : []
+      list.push(order)
+      localStorage.setItem('ff_input_orders', JSON.stringify(list))
+    } catch {
+      // ignore
+    }
     setCart([])
+    try {
+      localStorage.removeItem('ff_cart')
+    } catch {
+      // ignore
+    }
+    setReceipt({ id, total: cartTotal })
     setCartOpen(false)
   }
 
+  const speak = (p: Product) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
+    try {
+      window.speechSynthesis.cancel()
+      const text = lang === 'te' ? p.usageTe : p.usageEn
+      const u = new SpeechSynthesisUtterance(text)
+      u.lang = lang === 'te' ? 'te-IN' : 'en-IN'
+      window.speechSynthesis.speak(u)
+    } catch {
+      // ignore
+    }
+  }
+
+  const filtered = PRODUCTS.filter((p) => {
+    const catOk = category === 'All' || p.category === category
+    const qOk = !query || p.name.toLowerCase().includes(query.toLowerCase()) || p.brand.toLowerCase().includes(query.toLowerCase())
+    return catOk && qOk
+  })
+
   return (
-    <div className="min-h-screen bg-[#030E09] pb-24 text-white">
-      <header className="mx-auto flex w-full max-w-md items-center gap-3 px-4 pt-4">
-        <Link href="/" className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/5">←</Link>
-        <h1 className="text-lg font-extrabold">Explore Products / వ్యవసాయ ఉత్పత్తులు</h1>
-        <button type="button" onClick={() => setCartOpen(true)} className="ml-auto flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-bold">
-          <ShoppingCart className="h-4 w-4" /> {count}
-        </button>
+    <div className="min-h-screen bg-[#F4F7F5] text-gray-900">
+      <header className="sticky top-0 z-30 bg-white border-b border-gray-100">
+        <div className="flex items-center justify-between px-4 py-3 max-w-3xl mx-auto">
+          <button
+            type="button"
+            onClick={() => router.push('/')}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600"
+            aria-label="Back"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div className="text-center">
+            <p className="text-sm font-extrabold text-gray-900">Input Store</p>
+            <p className="text-[10px] text-gray-500">విత్తనాలు & ఎరువులు</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCartOpen(true)}
+              className="relative h-9 w-9 inline-flex items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600"
+              aria-label="Cart"
+            >
+              <ShoppingCart className="h-4 w-4" />
+              {cartCount > 0 && (
+                <span className="absolute -top-1 -right-1 h-4 w-4 rounded-full bg-[#16A34A] text-white text-[9px] font-bold flex items-center justify-center">
+                  {cartCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang((l) => (l === 'te' ? 'en' : 'te'))}
+              className="h-9 px-3 rounded-full border border-gray-200 bg-white text-xs font-bold text-gray-700"
+            >
+              {lang === 'te' ? 'EN' : 'TE'}
+            </button>
+          </div>
+        </div>
       </header>
-      <main className="mx-auto w-full max-w-md space-y-3 px-4 pt-4">
+
+      <main className="max-w-3xl mx-auto px-4 py-6 space-y-5">
+        {/* Farm size selector */}
+        <div className="rounded-2xl bg-white p-4 shadow-sm border border-gray-100 space-y-3 sticky top-16 z-20">
+          <p className="text-xs font-bold text-gray-700">{t('నా పొలం విస్తీర్ణం', 'My Farm Size')}</p>
+          <div className="flex flex-wrap gap-2">
+            {[0.5, 1, 2, 3, 5].map((a) => (
+              <button
+                key={a}
+                type="button"
+                onClick={() => setFarmAcres(a)}
+                className={`px-3 py-2 rounded-full text-xs font-bold border ${
+                  farmAcres === a ? 'bg-[#16A34A] text-white border-[#16A34A]' : 'bg-white text-gray-700 border-gray-200'
+                }`}
+              >
+                {a} {t('ఎకరం', 'Acre')}
+              </button>
+            ))}
+            <input
+              type="number"
+              step="0.5"
+              value={farmAcres}
+              onChange={(e) => setFarmAcres(parseFloat(e.target.value) || 0.5)}
+              className="w-24 h-9 rounded-full border border-gray-200 px-3 text-xs text-gray-900"
+            />
+          </div>
+        </div>
+
+        {/* Category filter */}
         <div className="flex gap-2 overflow-x-auto pb-1">
           {CATEGORIES.map((c) => (
             <button
               key={c}
               type="button"
               onClick={() => setCategory(c)}
-              className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold ${category === c ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300' : 'border-white/10 bg-white/5 text-white/70'}`}
+              className={`shrink-0 px-3 py-2 rounded-full text-xs font-bold border ${
+                category === c ? 'bg-[#16A34A] text-white border-[#16A34A]' : 'bg-white text-gray-700 border-gray-200'
+              }`}
             >
               {c}
             </button>
           ))}
         </div>
 
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('శోధించండి', 'Search')}
+            className="w-full h-11 rounded-xl border border-gray-200 pl-10 pr-3 text-gray-900"
+          />
+        </div>
+
+        {/* Product cards */}
         <div className="space-y-3">
-          {PRODUCTS.filter((p) => p.category === category).map((p) => (
-            <div key={p.id} className="rounded-2xl border border-emerald-500/20 bg-[#0A2E23] p-4">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-sm font-bold">{p.name}</p>
-                  <p className="text-[10px] text-white/60">{p.category}</p>
+          {filtered.map((p) => {
+            const rec = recommendedUnits(p)
+            const cartItem = cart.find((c) => c.productId === p.id)
+            const overBuy = cartItem && cartItem.quantity > rec
+            return (
+              <div key={p.id} className="rounded-2xl bg-white p-4 shadow-sm border border-gray-100 space-y-3">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <p className="text-sm font-extrabold text-gray-900">{p.name}</p>
+                    <p className="text-xs text-gray-500">{p.brand} • {p.unitSize}</p>
+                  </div>
+                  <span className="text-sm font-extrabold text-[#16A34A]">₹{p.price}</span>
                 </div>
-                <p className="text-xs font-extrabold text-emerald-300">₹{p.price}</p>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-emerald-50 text-emerald-700">
+                    ✅ {t('Genuine MRP Verified', 'Genuine MRP Verified')}
+                  </span>
+                  <span className="text-[10px] text-gray-400">Batch: {p.batchCode}</span>
+                </div>
+                <p className="text-xs text-gray-600">
+                  {t('డోసేజ్', 'Dosage')}: {p.dosagePerAcre}
+                </p>
+                <div className="rounded-xl bg-emerald-50 p-2 text-xs font-bold text-emerald-800">
+                  ✅ {t('కోసం', 'For')} {farmAcres} {t('ఎకరా(లు)', 'Acre(s)')}: {t('మీకు కేవలం', 'You only need')} {rec} {t('యూనిట్(లు)', 'unit(s)')}
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => addToCart(p.id, rec)}
+                    className="flex-1 h-10 rounded-full bg-[#16A34A] text-white text-xs font-bold"
+                  >
+                    {t('ఖచ్చితమైన పరిమాణం జోడించు', 'Add Exact')} ({rec})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => speak(p)}
+                    className="h-10 px-3 rounded-full border border-gray-200 text-gray-600 text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <Volume2 className="h-3 w-3" /> 🔊
+                  </button>
+                </div>
+                {overBuy && (
+                  <p className="text-xs text-amber-700 bg-amber-50 rounded-xl p-2">
+                    ⚠️ {t('గమనిక', 'Note')}: {rec} {t('యూనిట్(లు) సరిపోతాయి', 'unit(s) is enough for')} {farmAcres} {t('ఎకరా(లు)', 'acre(s)')}. {t('అదనపు డబ్బు వృథా చేయవద్దు!', 'Avoid wasting extra money!')}
+                  </p>
+                )}
               </div>
-              <p className="mt-2 text-xs text-white/70">{p.usage}</p>
-              <button
-                type="button"
-                onClick={() => addToCart(p)}
-                className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2 text-sm font-bold text-white"
-              >
-                <ShoppingCart className="h-4 w-4" /> Add to Cart
-              </button>
-            </div>
-          ))}
+            )
+          })}
         </div>
       </main>
 
+      {/* Cart drawer */}
       {cartOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center">
-          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0A2E23] p-4 text-white shadow-xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-extrabold">Cart / కార్ట్</h2>
-              <button type="button" onClick={() => setCartOpen(false)}><X className="h-5 w-5 text-white/60" /></button>
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/40">
+          <div className="w-full max-w-md bg-white h-full flex flex-col">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
+              <p className="text-sm font-extrabold text-gray-900">{t('కార్ట్', 'Cart')}</p>
+              <button type="button" onClick={() => setCartOpen(false)} className="h-8 w-8 inline-flex items-center justify-center rounded-full border border-gray-200">
+                <X className="h-4 w-4" />
+              </button>
             </div>
-            <div className="mt-3 space-y-2 max-h-64 overflow-y-auto">
-              {cart.length === 0 && <p className="text-xs text-white/60">Cart is empty.</p>}
-              {cart.map((c) => (
-                <div key={c.id} className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 p-2 text-xs">
-                  <div>
-                    <p className="font-bold">{c.name}</p>
-                    <p className="text-white/60">₹{c.price} each</p>
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {cart.length === 0 && <p className="text-center text-gray-400 text-sm">{t('కార్ట్ ఖాళీ', 'Cart is empty')}</p>}
+              {cart.map((c) => {
+                const p = PRODUCTS.find((x) => x.id === c.productId)
+                if (!p) return null
+                const rec = recommendedUnits(p)
+                const over = c.quantity > rec
+                return (
+                  <div key={c.productId} className="rounded-xl border border-gray-100 p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-bold text-gray-900">{p.name}</p>
+                      <button type="button" onClick={() => removeFromCart(c.productId)} className="text-red-600 text-xs">✕</button>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <button type="button" onClick={() => updateQty(c.productId, -1)} className="h-7 w-7 rounded-full border border-gray-200 inline-flex items-center justify-center">
+                          <Minus className="h-3 w-3" />
+                        </button>
+                        <span className="text-sm font-bold">{c.quantity}</span>
+                        <button type="button" onClick={() => updateQty(c.productId, 1)} className="h-7 w-7 rounded-full border border-gray-200 inline-flex items-center justify-center">
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      </div>
+                      <span className="text-sm font-extrabold text-[#16A34A]">₹{p.price * c.quantity}</span>
+                    </div>
+                    {over && (
+                      <p className="text-[10px] text-amber-700">⚠️ {rec} {t('యూనిట్(లు) సరిపోతాయి', 'unit(s) enough')}.</p>
+                    )}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button type="button" onClick={() => updateQty(c.id, -1)} className="rounded-full border border-white/10 bg-white/5 p-1"><Minus className="h-3 w-3" /></button>
-                    <span className="w-6 text-center">{c.qty}</span>
-                    <button type="button" onClick={() => updateQty(c.id, 1)} className="rounded-full border border-white/10 bg-white/5 p-1"><Plus className="h-3 w-3" /></button>
-                  </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
-            <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-3 text-sm font-bold">
-              <span>Order Summary</span>
-              <span className="text-emerald-300">₹{total.toLocaleString('en-IN')}</span>
+            <div className="p-4 border-t border-gray-100 space-y-3">
+              <div className="flex items-center justify-between text-sm font-bold">
+                <span>{t('మొత్తం', 'Total')}</span>
+                <span className="text-[#16A34A]">₹{cartTotal}</span>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDelivery('COD')}
+                  className={`flex-1 h-9 rounded-full text-xs font-bold border ${delivery === 'COD' ? 'bg-[#16A34A] text-white border-[#16A34A]' : 'bg-white text-gray-700 border-gray-200'}`}
+                >
+                  COD
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDelivery('Escrow UPI')}
+                  className={`flex-1 h-9 rounded-full text-xs font-bold border ${delivery === 'Escrow UPI' ? 'bg-[#16A34A] text-white border-[#16A34A]' : 'bg-white text-gray-700 border-gray-200'}`}
+                >
+                  Escrow UPI
+                </button>
+              </div>
+              <input
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder={t('డెలివరీ చిరునామా/గ్రామం', 'Delivery address/village')}
+                className="w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900"
+              />
+              <button
+                type="button"
+                onClick={placeOrder}
+                disabled={cart.length === 0}
+                className="w-full h-12 rounded-full bg-[#16A34A] text-white font-bold disabled:opacity-50"
+              >
+                {t('ఆర్డర్ చేయండి', 'Place Input Order')}
+              </button>
             </div>
-            <button type="button" onClick={checkout} disabled={cart.length === 0} className="mt-3 w-full rounded-xl bg-emerald-600 py-2 text-sm font-bold text-white disabled:opacity-50">Place Order</button>
+          </div>
+        </div>
+      )}
+
+      {/* Receipt modal */}
+      {receipt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white shadow-lg border border-gray-100 p-5 space-y-3">
+            <p className="text-sm font-extrabold text-gray-900">{t('ఆర్డర్ రసీదు', 'Order Receipt')}</p>
+            <p className="text-xs text-gray-600">Order ID: {receipt.id}</p>
+            <p className="text-xs text-gray-600">{t('మొత్తం', 'Total')}: ₹{receipt.total}</p>
+            <p className="text-xs text-gray-600">{t('అంచనా డెలివరీ', 'Expected delivery')}: 3-5 {t('రోజులు', 'days')}</p>
+            <button type="button" onClick={() => setReceipt(null)} className="w-full h-10 rounded-full bg-[#16A34A] text-white text-xs font-bold">
+              {t('సరే', 'OK')}
+            </button>
           </div>
         </div>
       )}

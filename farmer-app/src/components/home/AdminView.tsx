@@ -53,11 +53,11 @@ const INITIAL_QUEUE: QueueRow[] = [
 ]
 
 const KPIS = [
-  { key: 'farmers', label: 'Total Farmers', icon: Users, tone: 'bg-emerald-50 text-[#15803D]', trend: 'Registered farmers' },
+  { key: 'farmers', label: 'Total Farmers', icon: Users, tone: 'bg-emerald-50 text-[#7C3AED]', trend: 'Registered farmers' },
   { key: 'buyers', label: 'Total Buyers', icon: Store, tone: 'bg-amber-50 text-amber-700', trend: 'Registered buyers' },
   { key: 'lots', label: 'Active Harvest Lots', icon: Package, tone: 'bg-sky-50 text-sky-700', trend: 'Live lots' },
   { key: 'orders', label: 'Live Orders', icon: ShoppingBag, tone: 'bg-violet-50 text-violet-700', trend: 'Open orders' },
-  { key: 'escrow', label: 'Total Escrow Revenue', icon: IndianRupee, tone: 'bg-emerald-50 text-[#15803D]', trend: 'Escrow value' },
+  { key: 'escrow', label: 'Total Escrow Revenue', icon: IndianRupee, tone: 'bg-emerald-50 text-[#7C3AED]', trend: 'Escrow value' },
 ]
 
 const NOTIFICATIONS = [
@@ -135,15 +135,15 @@ export default function AdminView() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7FAF7] pb-28 text-gray-900">
+    <div className="min-h-screen bg-[#F5F3FF] pb-28 text-gray-900">
       <header className="mx-auto w-full max-w-3xl px-4 pt-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#15803D] text-white shadow-sm">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#7C3AED] text-white shadow-sm">
               <Sprout className="h-5 w-5" />
             </span>
             <p className="truncate text-base font-extrabold tracking-tight text-gray-900">
-              FreshFarm <span className="text-[#15803D]">AI</span>
+              FreshFarm <span className="text-[#7C3AED]">AI</span>
             </p>
           </div>
 
@@ -152,7 +152,7 @@ export default function AdminView() {
               type="button"
               onClick={() => setNotifyOpen(true)}
               aria-label="Notifications"
-              className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-sm transition-colors hover:text-[#15803D]"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-sm transition-colors hover:text-[#7C3AED]"
             >
               <Bell className="h-[18px] w-[18px]" />
               <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white" />
@@ -172,11 +172,11 @@ export default function AdminView() {
           <div className="min-w-0">
             <h1 className="truncate text-lg font-extrabold tracking-tight text-gray-900">Admin Panel</h1>
             <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-gray-500">
-              <ShieldCheck className="h-3 w-3 shrink-0 text-[#15803D]" />
+              <ShieldCheck className="h-3 w-3 shrink-0 text-[#7C3AED]" />
               Prasad Rao · Super Admin
             </p>
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-[#15803D]">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-[#7C3AED]">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
             System Live
           </span>
@@ -219,7 +219,7 @@ export default function AdminView() {
               <h2 className="text-sm font-bold text-gray-900">Daily Volume</h2>
               <p className="text-[11px] text-gray-500">Trading value this week (₹ lakh)</p>
             </div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-[#15803D]">
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-[#7C3AED]">
               <Activity className="h-3 w-3" />
               1.2k live
             </span>
@@ -231,19 +231,19 @@ export default function AdminView() {
               const isToday = day.day === 'Fri'
               return (
                 <div key={day.day} className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
-                  <span className={`text-[9px] font-bold ${isToday ? 'text-[#15803D]' : 'text-gray-400'}`}>
+                  <span className={`text-[9px] font-bold ${isToday ? 'text-[#7C3AED]' : 'text-gray-400'}`}>
                     {day.value}
                   </span>
                   <div className="flex h-20 w-full items-end justify-center">
                     <div
                       className={`w-full max-w-[34px] rounded-t-lg ${
-                        isToday ? 'bg-[#15803D]' : 'bg-emerald-200'
+                        isToday ? 'bg-[#7C3AED]' : 'bg-emerald-200'
                       }`}
                       style={{ height: `${height}%` }}
                       aria-label={`${day.day}: ${day.value} lakh rupees`}
                     />
                   </div>
-                  <span className={`text-[10px] font-semibold ${isToday ? 'text-[#15803D]' : 'text-gray-500'}`}>
+                  <span className={`text-[10px] font-semibold ${isToday ? 'text-[#7C3AED]' : 'text-gray-500'}`}>
                     {day.day}
                   </span>
                 </div>
@@ -292,7 +292,7 @@ export default function AdminView() {
                 <Card key={row.id} className="flex items-center gap-3 p-3">
                   <span
                     className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
-                      row.type === 'Farmer' ? 'bg-emerald-50 text-[#15803D]' : 'bg-amber-50 text-amber-700'
+                      row.type === 'Farmer' ? 'bg-emerald-50 text-[#7C3AED]' : 'bg-amber-50 text-amber-700'
                     }`}
                   >
                     {row.name
@@ -312,7 +312,7 @@ export default function AdminView() {
                       type="button"
                       onClick={() => decide(row, true)}
                       aria-label={`Approve ${row.name}`}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#15803D] px-2.5 py-1.5 text-[10px] font-bold text-white transition-colors hover:bg-[#166534]"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#7C3AED] px-2.5 py-1.5 text-[10px] font-bold text-white transition-colors hover:bg-[#166534]"
                     >
                       <Check className="h-3 w-3" />
                       Approve
@@ -379,7 +379,7 @@ export default function AdminView() {
                       <p className="truncate text-[13px] font-bold text-gray-900">{order.cropName || 'Crop'} · #{order.id}</p>
                       <p className="truncate text-[10px] text-gray-500">{order.buyerName || 'Buyer'} → {order.farmerName || 'Farmer'}</p>
                     </div>
-                    <span className="shrink-0 text-sm font-bold text-[#15803D]">₹{Number(order.totalAmount || 0).toLocaleString('en-IN')}</span>
+                    <span className="shrink-0 text-sm font-bold text-[#7C3AED]">₹{Number(order.totalAmount || 0).toLocaleString('en-IN')}</span>
                   </div>
                 </Card>
               ))
