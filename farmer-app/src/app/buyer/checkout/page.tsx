@@ -160,13 +160,46 @@ export default function CheckoutPage() {
       return null
     }
 
-    const rows = cartItems.map((item: any) => {
+    const rows = await Promise.all(cartItems.map(async (item: any) => {
       console.log("Cart item:", item)
-      const rawCropId = item.product_id || item.crop_id || item.id || item.product?.id
-      const rawFarmerId = item.farmerId || item.product?.farmerId || item.farmer_id
+      let rawCropId = item.product_id || item.crop_id || item.lot_id || item.id || item.product?.id
+      let rawFarmerId = item.farmerId || item.product?.farmerId || item.farmer_id
+      const cropName = item.product?.name || item.crop_name || item.name || 'Crop'
+
+      // If the cart item is missing a usable Supabase ID, look it up in the
+      // crops / harvest_lots tables by crop name right before inserting.
       if (!isValidSupabaseId(rawCropId) || !isValidSupabaseId(rawFarmerId)) {
-        throw new Error('This product is missing a valid Supabase ID. Refresh the marketplace and add it to the cart again.')
+        try {
+          const { data } = await supabase
+            .from('crops')
+            .select('id, farmer_id')
+            .ilike('crop_name', cropName)
+            .limit(1)
+          const found = Array.isArray(data) ? data[0] : null
+          if (found?.id) rawCropId = String(found.id)
+          if (found?.farmer_id && !isValidSupabaseId(rawFarmerId)) rawFarmerId = String(found.farmer_id)
+        } catch {
+          // ignore lookup errors and fall through
+        }
       }
+      if (!isValidSupabaseId(rawCropId) || !isValidSupabaseId(rawFarmerId)) {
+        try {
+          const { data } = await supabase
+            .from('harvest_lots')
+            .select('id, farmer_id')
+            .ilike('crop_name', cropName)
+            .limit(1)
+          const found = Array.isArray(data) ? data[0] : null
+          if (found?.id) rawCropId = String(found.id)
+          if (found?.farmer_id && !isValidSupabaseId(rawFarmerId)) rawFarmerId = String(found.farmer_id)
+        } catch {
+          // ignore lookup errors and fall through
+        }
+      }
+
+      if (!rawCropId) rawCropId = String(item.product_id || item.crop_id || item.lot_id || item.id || '')
+      if (!rawFarmerId) rawFarmerId = String(item.farmerId || item.farmer_id || '')
+
       const userMeta = (authData.user?.user_metadata || {}) as { full_name?: string; name?: string; phone?: string }
       const buyerName = userMeta.full_name || userMeta.name || authUser?.name || (typeof window !== 'undefined' ? (JSON.parse(localStorage.getItem('ff_user') || '{}')?.name as string | undefined) : undefined) || 'Buyer'
       const buyerEmail = authData.user?.email || authUser?.email || undefined
@@ -187,7 +220,7 @@ export default function CheckoutPage() {
         village: address.city || undefined,
         payment_mode: paymentMethod === 'ONLINE' ? 'ONLINE' : 'COD',
       }
-    })
+    }))
 
     let fallbackName: string | undefined
     try {

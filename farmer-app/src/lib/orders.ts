@@ -116,7 +116,46 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
     throw new Error('Your cart is empty.')
   }
 
-  const payload = safeRows.map((row) => {
+  // Resolve any missing/invalid Supabase IDs by looking up the matching crop
+  // (and harvest lot) by crop name right before inserting into orders.
+  const resolvedRows = await Promise.all(
+    safeRows.map(async (row) => {
+      let cropId = row.crop_id
+      let farmerId = row.farmer_id
+      const cropName = row.crop_name || 'Crop'
+      if (!isValidSupabaseId(cropId) || !isValidSupabaseId(farmerId)) {
+        try {
+          const { data } = await supabase
+            .from('crops')
+            .select('id, farmer_id')
+            .ilike('crop_name', cropName)
+            .limit(1)
+          const found = Array.isArray(data) ? data[0] : null
+          if (found?.id) cropId = String(found.id)
+          if (found?.farmer_id && !isValidSupabaseId(farmerId)) farmerId = String(found.farmer_id)
+        } catch {
+          // ignore
+        }
+      }
+      if (!isValidSupabaseId(cropId) || !isValidSupabaseId(farmerId)) {
+        try {
+          const { data } = await supabase
+            .from('harvest_lots')
+            .select('id, farmer_id')
+            .ilike('crop_name', cropName)
+            .limit(1)
+          const found = Array.isArray(data) ? data[0] : null
+          if (found?.id) cropId = String(found.id)
+          if (found?.farmer_id && !isValidSupabaseId(farmerId)) farmerId = String(found.farmer_id)
+        } catch {
+          // ignore
+        }
+      }
+      return { ...row, crop_id: cropId, farmer_id: farmerId }
+    }),
+  )
+
+  const payload = resolvedRows.map((row) => {
     if (!isValidSupabaseId(row.crop_id)) {
       throw new Error('This product has an invalid ID. Refresh the marketplace and try again.')
     }
