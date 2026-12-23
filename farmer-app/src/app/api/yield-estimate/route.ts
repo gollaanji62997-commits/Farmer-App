@@ -109,6 +109,7 @@ export async function POST(req: NextRequest) {
 
   const apiKey = process.env.GEMINI_API_KEY
   if (!apiKey || !apiKey.trim()) {
+    console.error('yield-estimate: GEMINI_API_KEY is not configured; returning baseline estimate')
     return NextResponse.json(defaultResult)
   }
 
@@ -126,7 +127,10 @@ export async function POST(req: NextRequest) {
         }),
       },
     )
-    if (!res.ok) throw new Error('gemini failed')
+    if (!res.ok) {
+      console.error('yield-estimate: Gemini HTTP error', res.status)
+      throw new Error('gemini failed')
+    }
     const json = await res.json()
     const rawText =
       json?.candidates?.[0]?.content?.parts?.[0]?.text ??
@@ -143,7 +147,8 @@ export async function POST(req: NextRequest) {
       tips_en: parsed.tips_en || defaultResult.tips_en,
       source: 'gemini',
     })
-  } catch {
+  } catch (err) {
+    console.error('yield-estimate: Gemini call failed', err)
     return NextResponse.json(defaultResult)
   }
 }

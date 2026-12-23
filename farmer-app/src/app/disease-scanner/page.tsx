@@ -63,26 +63,6 @@ export default function DiseaseScannerPage() {
   const [error, setError] = useState<string | null>(null)
   const [history, setHistory] = useState<HistoryItem[]>([])
 
-  const FALLBACK_RESULT: ScanResult = {
-    isPlant: true,
-    status: 'DISEASED',
-    isFallback: true,
-    crop: 'Tomato',
-    disease: 'Early Blight / Leaf Spot',
-    confidence: 74,
-    severity: 'Moderate',
-    cause_te: 'అధిక తేమ మరియు వేడి వాతావరణంలో శిలీంధ్రం వ్యాప్తి వల్ల ఆకులపై గోధుమ రంగు మచ్చలు ఏర్పడతాయి.',
-    cause_en: 'Fungal spread in warm, humid weather causes brown spots on leaves.',
-    treatment_te: 'మాంకోజెబ్ 75% WP లేదా క్లోరోథాలోనిల్ స్ప్రే చేయండి.',
-    treatment_en: 'Spray Mancozeb 75% WP or Chlorothalonil.',
-    dosage_te: '2 గ్రాములు / లీటరు నీరు',
-    dosage_en: '2 g per litre of water',
-    organic_te: 'నిమ్మ నూనె + సబ్బు కలిపి స్ప్రే చేయండి.',
-    organic_en: 'Spray neem oil mixed with soap.',
-    best_time_te: 'ఉదయం లేదా సాయంత్రం స్ప్రే చేయండి.',
-    best_time_en: 'Spray in early morning or evening.',
-  }
-
   const cameraInputRef = useRef<HTMLInputElement>(null)
   const galleryInputRef = useRef<HTMLInputElement>(null)
 
@@ -125,8 +105,8 @@ export default function DiseaseScannerPage() {
         body: JSON.stringify({ imageBase64, mimeType, language: lang }),
       })
       const data = await res.json().catch(() => null)
-      if (!res.ok || !data) {
-        setResult(FALLBACK_RESULT)
+      if (!res.ok || !data?.success) {
+        setError(data?.message || 'Leaf diagnosis service failed. Please retry.')
         return
       }
       const scan = data as ScanResult
@@ -153,7 +133,7 @@ export default function DiseaseScannerPage() {
         })
       }
     } catch (e) {
-      setResult(FALLBACK_RESULT)
+      setError('Leaf diagnosis failed. Please retry.')
     } finally {
       setScanning(false)
     }
@@ -374,11 +354,6 @@ export default function DiseaseScannerPage() {
                   </p>
                 </div>
 
-                {result.isFallback && (
-                  <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800">
-                    {t('అంచనా నిర్ధారణ (లైవ్ AI ఆఫ్‌లైన్)', 'Estimated diagnosis (live AI offline)')}
-                  </div>
-                )}
                 <Section title={t('కారణం', 'Cause')} text={lang === 'te' ? result.cause_te : result.cause_en} />
                 <Section
                   title={t('రసాయన చికిత్స & మోతాదు', 'Chemical Treatment & Dosage')}

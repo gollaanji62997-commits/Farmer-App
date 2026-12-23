@@ -24,32 +24,10 @@ function stripFences(text: string): string {
     .trim()
 }
 
-const FALLBACK = {
-  isPlant: true,
-  status: 'DISEASED',
-  isFallback: true,
-  crop: 'Tomato',
-  disease: 'Early Blight / Leaf Spot',
-  confidence: 74,
-  severity: 'Moderate',
-  cause_te:
-    'అధిక తేమ మరియు వేడి వాతావరణంలో శిలీంధ్రం వ్యాప్తి వల్ల ఆకులపై గోధుమ రంగు మచ్చలు ఏర్పడతాయి.',
-  cause_en:
-    'Fungal spread in warm, humid weather causes brown spots on leaves.',
-  treatment_te:
-    'మాంకోజెబ్ 75% WP లేదా క్లోరోథాలోనిల్ స్ప్రే చేయండి.',
-  treatment_en:
-    'Spray Mancozeb 75% WP or Chlorothalonil.',
-  dosage_te: '2 గ్రాములు / లీటరు నీరు',
-  dosage_en: '2 g per litre of water',
-  organic_te: 'నిమ్మ నూనె + సబ్బు కలిపి స్ప్రే చేయండి.',
-  organic_en: 'Spray neem oil mixed with soap.',
-  best_time_te: 'ఉదయం లేదా సాయంత్రం స్ప్రే చేయండి.',
-  best_time_en: 'Spray in early morning or evening.',
-}
-
-function fallbackResponse() {
-  return NextResponse.json(FALLBACK, { status: 200 })
+function errorResponse(status: number, message: string, reason?: unknown) {
+  if (reason) console.error('diagnose:', message, reason)
+  else console.error('diagnose:', message)
+  return NextResponse.json({ success: false, status, message }, { status })
 }
 
 export async function POST(req: NextRequest) {
@@ -58,13 +36,13 @@ export async function POST(req: NextRequest) {
   let body: DiagnoseRequest
   try {
     body = (await req.json()) as DiagnoseRequest
-  } catch {
-    return fallbackResponse()
+  } catch (err) {
+    return errorResponse(400, 'Invalid request body. Please retry.', err)
   }
 
   const { imageBase64, mimeType, language } = body || {}
   if (!imageBase64) {
-    return fallbackResponse()
+    return errorResponse(400, 'No image provided. Please upload a leaf photo and retry.')
   }
 
   const cleanBase64 = imageBase64.includes(',')
@@ -73,11 +51,11 @@ export async function POST(req: NextRequest) {
 
   // Guard against very large payloads.
   if (!cleanBase64 || cleanBase64.length > 4_000_000) {
-    return fallbackResponse()
+    return errorResponse(413, 'Image is too large. Please choose a smaller photo and retry.')
   }
 
   if (!apiKey || !apiKey.trim()) {
-    return fallbackResponse()
+    return errorResponse(503, 'AI diagnosis service is not configured. Please contact support or retry later.')
   }
 
   const mime = mimeType && mimeType.trim() ? mimeType : 'image/jpeg'
@@ -109,20 +87,21 @@ export async function POST(req: NextRequest) {
         },
       }),
     })
-  } catch {
-    return fallbackResponse()
+  } catch (err) {
+    return errorResponse(502, 'Could not reach the AI diagnosis service. Please retry.', err)
   }
 
   if (!geminiRes.ok) {
-    // Rate limits / server errors -> fallback instead of crash.
-    return fallbackResponse()
+    const text = await geminiRes.text().catch(() => '')
+    console.error('diagnose: Gemini HTTP error', geminiRes.status, text)
+    return errorResponse(502, 'AI diagnosis service returned an error. Please retry.')
   }
 
   let data: any
   try {
     data = await geminiRes.json()
-  } catch {
-    return fallbackResponse()
+  } catch (err) {
+    return errorResponse(502, 'Invalid response from AI diagnosis service. Please retry.', err)
   }
 
   const rawText =
@@ -134,13 +113,14 @@ export async function POST(req: NextRequest) {
   let parsed: any
   try {
     parsed = JSON.parse(cleaned)
-  } catch {
-    return fallbackResponse()
+  } catch (err) {
+    console.error('diagnose: JSON parse failed', err, rawText)
+    return errorResponse(502, 'Could not read the AI diagnosis result. Please retry.')
   }
 
   if (!parsed || typeof parsed !== 'object') {
-    return fallbackResponse()
+    return errorResponse(502, 'Could not read the AI diagnosis result. Please retry.')
   }
 
-  return NextResponse.json(parsed)
+  return NextResponse.json({ success: true, ...parsed })
 }

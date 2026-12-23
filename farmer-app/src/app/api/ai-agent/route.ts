@@ -126,8 +126,9 @@ export async function POST(request: NextRequest) {
 
     const apiKey = process.env.GEMINI_API_KEY
     const intent = resolveIntent(message, language)
-    if (!apiKey) {
-      return NextResponse.json({ success: true, demo: true, reply: intent.reply, actionButton: intent.actionButton })
+    if (!apiKey || !apiKey.trim()) {
+      console.error('ai-agent: GEMINI_API_KEY is not configured')
+      return NextResponse.json({ success: false, message: 'AI help service is not configured. Please retry later.' }, { status: 503 })
     }
 
     const model = 'gemini-3.5-flash-lite'
@@ -145,7 +146,8 @@ export async function POST(request: NextRequest) {
     })
     const data = await res.json().catch(() => null)
     if (!res.ok) {
-      return NextResponse.json({ success: true, demo: true, reply: intent.reply, actionButton: intent.actionButton })
+      console.error('ai-agent: Gemini HTTP error', res.status, data)
+      return NextResponse.json({ success: false, message: 'AI help service returned an error. Please retry.' }, { status: 502 })
     }
 
     const replyText =
@@ -156,7 +158,8 @@ export async function POST(request: NextRequest) {
         : ''
 
     if (!replyText) {
-      return NextResponse.json({ success: true, demo: true, reply: intent.reply, actionButton: intent.actionButton })
+      console.error('ai-agent: empty reply from Gemini')
+      return NextResponse.json({ success: false, message: 'AI help service returned an empty reply. Please retry.' }, { status: 502 })
     }
 
     let parsed: any
@@ -179,6 +182,6 @@ export async function POST(request: NextRequest) {
     })
   } catch (error) {
     console.error('ai-agent error:', error)
-    return NextResponse.json({ success: true, demo: true, reply: 'I can help you. Choose a feature.', actionButton: null })
+    return NextResponse.json({ success: false, message: 'AI help service failed. Please retry.' }, { status: 500 })
   }
 }

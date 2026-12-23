@@ -210,34 +210,16 @@ export default function MandiRates() {
     [visibleCropIds],
   )
 
-  // Build merged market list: fallback for all AP markets + any API extras.
+  // Build market list only from live API records; no fabricated fallback prices.
   const mergedRecords = useMemo(() => {
-    const fallback = AP_MARKETS.map((m) => {
-      const p = fallbackPrice(activeCrop.nameEn, m.market)
-      return {
-        commodity: activeCrop.nameEn,
-        market: m.market,
-        district: m.district,
-        state: 'Andhra Pradesh',
-        min_price: p.min,
-        max_price: p.max,
-        modal_price: p.modal,
-        arrival_date: '21/12/2026',
-      } as MandiRecord
-    })
-    const extras = records.filter(
-      (r) => !AP_MARKETS.some((m) => m.market.toLowerCase() === r.market.toLowerCase()),
-    )
     const byMarket = new Map<string, MandiRecord>()
-    for (const r of [...fallback, ...extras]) byMarket.set(r.market.toLowerCase(), r)
-    // Overlay API records onto fallback by market name.
     for (const r of records) {
       const key = r.market.toLowerCase()
       if (byMarket.has(key)) byMarket.set(key, { ...byMarket.get(key)!, ...r })
       else byMarket.set(key, r)
     }
     return Array.from(byMarket.values())
-  }, [records, activeCrop.nameEn])
+  }, [records])
 
   const distanceLimit = distanceFilter === 'all' ? 9999 : Number(distanceFilter)
 

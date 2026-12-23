@@ -22,9 +22,9 @@ type WeatherState = {
 }
 
 const FALLBACK: WeatherState = {
-  temperature: '32°C',
-  humidity: '68%',
-  forecast: 'Rain expected in 2 days',
+  temperature: '—',
+  humidity: '—',
+  forecast: 'Weather unavailable. Please retry.',
   lastUpdated: formatNow(),
   hasData: false,
   fetchFailed: true,
@@ -61,12 +61,12 @@ export default function VoiceWeatherGuard() {
         const tempRaw = current.temperature_2m
         const temp = typeof tempRaw === 'number' && !Number.isNaN(tempRaw)
           ? `${Math.round(tempRaw)}°C`
-          : toString(tempRaw) || FALLBACK.temperature
+          : '—'
 
         const humidityRaw = current.relative_humidity_2m
         const humidity = typeof humidityRaw === 'number' && !Number.isNaN(humidityRaw)
           ? `${Math.round(humidityRaw)}%`
-          : toString(humidityRaw).replace(/[^0-9.]/g, '') || FALLBACK.humidity
+          : '—'
 
         const codes: unknown[] = Array.isArray(daily.weather_code) ? daily.weather_code : []
         const probs: unknown[] = Array.isArray(daily.precipitation_probability_max)
@@ -86,7 +86,7 @@ export default function VoiceWeatherGuard() {
         const now = formatNow()
         setState({
           temperature: temp,
-          humidity: humidity || FALLBACK.humidity,
+          humidity: humidity || '—',
           forecast,
           lastUpdated: now,
           hasData: true,
@@ -221,7 +221,7 @@ export default function VoiceWeatherGuard() {
 
         {state.fetchFailed && (
           <p className="text-xs text-amber-700 bg-amber-50 rounded-lg border border-amber-200 p-2">
-            Showing current weather estimates.
+            Weather data could not be loaded. Please retry.
           </p>
         )}
 

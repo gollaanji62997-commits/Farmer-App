@@ -43,18 +43,9 @@ export async function POST(request: NextRequest) {
     }
 
     const apiKey = process.env.GEMINI_API_KEY
-    if (!apiKey) {
-      // Lightweight fallback: very rough parse.
-      return NextResponse.json({
-        success: true,
-        demo: true,
-        data: {
-          cropName: text.split(' ')[0] || '',
-          quantity: 0,
-          unit: 'kg',
-          expectedPricePerKg: 0,
-        } as ParsedListing,
-      })
+    if (!apiKey || !apiKey.trim()) {
+      console.error('parse-crop-listing: GEMINI_API_KEY is not configured')
+      return NextResponse.json({ success: false, message: 'Listing parse service is not configured. Please retry later.' }, { status: 503 })
     }
 
     const model = 'gemini-3.5-flash-lite'
