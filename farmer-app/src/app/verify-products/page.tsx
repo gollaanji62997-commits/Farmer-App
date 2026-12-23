@@ -211,7 +211,7 @@ export default function VerifyProductsPage() {
         </div>
 
         <p className="text-[10px] text-gray-400 text-center">
-          Prototype Registry: Demo batch database for testing. Live brand verification connects to manufacturer/government QR APIs.
+          Prototype Registry: batch database for testing. Live brand verification connects to manufacturer/government QR APIs.
         </p>
 
         {/* Result card */}

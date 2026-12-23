@@ -441,7 +441,7 @@ export default function ProfilePage() {
             onClick={clearCachedData}
             className="w-full h-11 rounded-full border border-gray-200 bg-white text-sm font-bold text-gray-700"
           >
-            Clear Cached Demo Data / క్యాష్ క్లియర్ చేయండి
+            Clear Cached Data / క్యాష్ క్లియర్ చేయండి
           </button>
         </section>
       </main>

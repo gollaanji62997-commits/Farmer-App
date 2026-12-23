@@ -131,7 +131,7 @@ export default function AdminView() {
     setQueue((prev) => prev.filter((item) => item.id !== row.id))
     if (ok) setApproved((prev) => [...prev, row.name])
     else setRejected((prev) => [...prev, row.name])
-    setNote(`${row.name} ${ok ? 'approved' : 'rejected'}. Demo only.`)
+    setNote(`${row.name} ${ok ? 'approved' : 'rejected'}.`)
   }
 
   return (
@@ -388,7 +388,7 @@ export default function AdminView() {
         </section>
 
         <p className="px-1 text-center text-[10px] text-gray-400">
-          FreshFarm AI · Admin numbers are sample data for this demo
+          FreshFarm AI · Admin
         </p>
       </main>
 
@@ -401,9 +401,9 @@ export default function AdminView() {
             active: true,
             onClick: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
           },
-          { key: 'users', label: 'Users', icon: Users, onClick: () => setNote('User management is a demo in this build.') },
-          { key: 'markets', label: 'Markets', icon: MapPin, onClick: () => setNote('Mandi market settings are a demo in this build.') },
-          { key: 'payments', label: 'Payments', icon: CreditCard, onClick: () => setNote('Payout reports are a demo in this build.') },
+          { key: 'users', label: 'Users', icon: Users, onClick: () => setNote('User management is not available yet.') },
+          { key: 'markets', label: 'Markets', icon: MapPin, onClick: () => setNote('Mandi market settings are not available yet.') },
+          { key: 'payments', label: 'Payments', icon: CreditCard, onClick: () => setNote('Payout reports are not available yet.') },
           { key: 'settings', label: 'Settings', icon: Settings, onClick: () => setProfileOpen(true) },
         ]}
       />

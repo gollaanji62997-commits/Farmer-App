@@ -21,9 +21,7 @@ export default function BidsPage() {
         if (Array.isArray(data)) setBids(data as Bid[])
         else setBids([])
       } else {
-        const raw = localStorage.getItem('freshfarm_bid_records')
-        const parsed = raw ? JSON.parse(raw) : []
-        setBids((Array.isArray(parsed) ? parsed : []).map((r: any) => ({ id: r.id, lot_title: r.lotTitle, bid_amount: 0, status: 'open', created_at: r.createdAt })))
+        setBids([])
       }
     } catch {
       setBids([])
