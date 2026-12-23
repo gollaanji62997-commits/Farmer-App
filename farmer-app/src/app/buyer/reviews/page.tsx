@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Star, Loader2, RefreshCw } from 'lucide-react'
-import { formatDate } from '@/lib/utils'
+import { formatDate, isValidUuid } from '@/lib/utils'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -51,11 +51,12 @@ export default function ReviewsPage() {
           new Set(rows.map((r) => r.crop_id).filter((id): id is string | number => id !== null && id !== undefined)),
         )
         const cropNames = new Map<string, string>()
-        if (cropIds.length > 0) {
+        const uuidCropIds = cropIds.filter((id) => isValidUuid(id))
+        if (uuidCropIds.length > 0) {
           const { data: cropsData, error: cropsError } = await supabase
             .from('crops')
             .select('*')
-            .in('id', cropIds)
+            .in('id', uuidCropIds)
           if (cropsError) {
             console.error('reviews crops join error:', cropsError)
           } else {

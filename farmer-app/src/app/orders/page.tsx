@@ -256,7 +256,7 @@ export default function OrdersPage() {
           for (const c of cropsData ?? []) {
             const raw = c as Record<string, unknown>
             cropMap.set(String(raw.id), String(raw.crop_name ?? raw.name ?? 'Fresh Produce'))
-            const loc = (typeof raw.village === 'string' && raw.village) || (typeof raw.location === 'string' && raw.location) || ''
+            const loc = (typeof raw.location === 'string' && raw.location) || ''
             if (loc) locationMap.set(String(raw.id), loc)
           }
           const { data: lotsData } = await supabase.from('harvest_lots').select('id, crop_name, village').in('id', cropIds)
