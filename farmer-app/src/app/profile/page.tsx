@@ -107,6 +107,13 @@ export default function ProfilePage() {
   const [editOpen, setEditOpen] = useState(false)
   const [form, setForm] = useState<Profile>(DEFAULT_PROFILE)
   const [toast, setToast] = useState<string | null>(null)
+  const [settings, setSettings] = useState<{ language: 'తెలుగు' | 'English'; voiceAlerts: boolean; notifications: boolean }>({
+    language: 'తెలుగు',
+    voiceAlerts: true,
+    notifications: true,
+  })
+  const [logoutOpen, setLogoutOpen] = useState(false)
+  const [clearOpen, setClearOpen] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const modalFileRef = useRef<HTMLInputElement>(null)
 
@@ -114,8 +121,30 @@ export default function ProfilePage() {
     const loaded = loadProfile()
     setProfile(loaded)
     setForm(loaded)
+    try {
+      const raw = localStorage.getItem('ff_settings')
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        setSettings({
+          language: parsed.language === 'English' ? 'English' : 'తెలుగు',
+          voiceAlerts: parsed.voiceAlerts !== false,
+          notifications: parsed.notifications !== false,
+        })
+      }
+    } catch {
+      // ignore
+    }
     setHydrated(true)
   }, [])
+
+  useEffect(() => {
+    if (!hydrated) return
+    try {
+      localStorage.setItem('ff_settings', JSON.stringify(settings))
+    } catch {
+      // ignore
+    }
+  }, [settings, hydrated])
 
   useEffect(() => {
     if (!toast) return
@@ -205,15 +234,27 @@ export default function ProfilePage() {
     }
   }
 
-  const logout = () => {
-    if (!window.confirm('Are you sure you want to log out?')) return
+  const confirmLogout = () => {
     try {
       localStorage.removeItem('ff_user')
       localStorage.removeItem('ff_admin_session')
     } catch {
       // ignore
     }
+    setLogoutOpen(false)
     router.push('/login')
+  }
+
+  const clearCachedData = () => {
+    if (!window.confirm('Clear all cached demo data?')) return
+    try {
+      const keys = ['ff_orders_v2', 'ff_disputes', 'ff_reviews', 'ff_voice_chats', 'ff_crop_scans']
+      keys.forEach((k) => localStorage.removeItem(k))
+    } catch {
+      // ignore
+    }
+    setClearOpen(false)
+    showToast('Cached demo data cleared.')
   }
 
   if (!hydrated) {
@@ -269,13 +310,7 @@ export default function ProfilePage() {
           <div className="text-center">
             <p className="text-sm font-extrabold text-gray-900">Profile • ప్రొఫైల్</p>
           </div>
-          <button
-            type="button"
-            onClick={logout}
-            className="h-9 px-3 rounded-full border border-red-300 bg-white text-xs font-bold text-red-600"
-          >
-            Logout / లాగౌట్
-          </button>
+          <div className="w-[96px]" />
         </div>
       </header>
 
@@ -367,7 +402,60 @@ export default function ProfilePage() {
             <LinkRow key={l.href + l.label} label={l.label} href={l.href} icon={l.icon} />
           ))}
         </section>
+
+        {/* Settings */}
+        <section className="rounded-2xl bg-white p-4 shadow-sm border border-gray-100 space-y-3">
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500">SETTINGS / సెట్టింగ్స్</h3>
+          <div className="flex items-center justify-between rounded-xl border border-gray-100 px-3 py-2">
+            <span className="text-sm font-semibold text-gray-900">Language / భాష</span>
+            <button
+              type="button"
+              onClick={() => setSettings((s) => ({ ...s, language: s.language === 'తెలుగు' ? 'English' : 'తెలుగు' }))}
+              className="h-9 px-3 rounded-full border border-gray-200 bg-white text-xs font-bold text-gray-700"
+            >
+              {settings.language}
+            </button>
+          </div>
+          <div className="flex items-center justify-between rounded-xl border border-gray-100 px-3 py-2">
+            <span className="text-sm font-semibold text-gray-900">Voice Alerts / వాయిస్ సూచనలు</span>
+            <button
+              type="button"
+              onClick={() => setSettings((s) => ({ ...s, voiceAlerts: !s.voiceAlerts }))}
+              className={`h-9 px-3 rounded-full text-xs font-bold text-white ${settings.voiceAlerts ? 'bg-[#16A34A]' : 'bg-gray-400'}`}
+            >
+              {settings.voiceAlerts ? 'ON' : 'OFF'}
+            </button>
+          </div>
+          <div className="flex items-center justify-between rounded-xl border border-gray-100 px-3 py-2">
+            <span className="text-sm font-semibold text-gray-900">Weather & Mandi Notifications / నోటిఫికేషన్లు</span>
+            <button
+              type="button"
+              onClick={() => setSettings((s) => ({ ...s, notifications: !s.notifications }))}
+              className={`h-9 px-3 rounded-full text-xs font-bold text-white ${settings.notifications ? 'bg-[#16A34A]' : 'bg-gray-400'}`}
+            >
+              {settings.notifications ? 'ON' : 'OFF'}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={clearCachedData}
+            className="w-full h-11 rounded-full border border-gray-200 bg-white text-sm font-bold text-gray-700"
+          >
+            Clear Cached Demo Data / క్యాష్ క్లియర్ చేయండి
+          </button>
+        </section>
       </main>
+
+      {/* Bottom logout */}
+      <div className="max-w-3xl mx-auto px-4 pb-6">
+        <button
+          type="button"
+          onClick={() => setLogoutOpen(true)}
+          className="w-full h-12 rounded-full border border-red-300 bg-white text-sm font-bold text-red-600"
+        >
+          Logout / లాగౌట్
+        </button>
+      </div>
 
       {/* Edit modal */}
       {editOpen && (
@@ -461,6 +549,24 @@ export default function ProfilePage() {
             >
               Save Changes / సేవ్ చేయండి
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Logout modal */}
+      {logoutOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white shadow-lg border border-gray-100 p-5 space-y-3">
+            <p className="text-sm font-extrabold text-gray-900">Confirm Logout?</p>
+            <p className="text-xs text-gray-600">Are you sure you want to log out?</p>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setLogoutOpen(false)} className="flex-1 h-10 rounded-full border border-gray-200 bg-white text-sm font-bold text-gray-700">
+                Cancel
+              </button>
+              <button type="button" onClick={confirmLogout} className="flex-1 h-10 rounded-full bg-red-600 text-white text-sm font-bold">
+                Logout
+              </button>
+            </div>
           </div>
         </div>
       )}

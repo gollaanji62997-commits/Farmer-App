@@ -13,7 +13,6 @@ import {
   Package,
   User,
 } from 'lucide-react'
-import LogoutButton from '@/components/LogoutButton'
 import VoiceSellModal from '@/components/VoiceSellModal'
 
 type FfUser = { name?: string; email?: string; role?: string; village?: string }
@@ -102,11 +101,6 @@ export default function FarmerView() {
             >
               <Bell className="h-[18px] w-[18px]" />
             </button>
-            <LogoutButton
-              type="user"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/20 text-white"
-              label=""
-            />
           </div>
         </div>
       </header>
