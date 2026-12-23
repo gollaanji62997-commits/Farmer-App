@@ -44,6 +44,51 @@ type Review = { orderId: string; rating: number; comment: string; createdAt: str
 
 const DISPUTES_KEY = 'ff_disputes'
 const REVIEWS_KEY = 'ff_reviews'
+const ORDER_OTP_KEY = 'ff_order_otps'
+
+function loadOtpMap(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(ORDER_OTP_KEY)
+    if (raw) return JSON.parse(raw) as Record<string, string>
+  } catch {
+    // ignore
+  }
+  return {}
+}
+
+function saveOtpMap(map: Record<string, string>) {
+  try {
+    localStorage.setItem(ORDER_OTP_KEY, JSON.stringify(map))
+  } catch {
+    // ignore
+  }
+}
+
+function generateFourDigitOtp(): string {
+  return String(Math.floor(1000 + Math.random() * 9000))
+}
+
+function ensureOrderOtp(order: Order): Order {
+  let otp = (order.deliveryOtp || '').trim()
+  const map = loadOtpMap()
+  if (!otp && map[order.id]) otp = map[order.id]
+  if (!otp) {
+    otp = generateFourDigitOtp()
+    map[order.id] = otp
+    saveOtpMap(map)
+  } else {
+    map[order.id] = otp
+    saveOtpMap(map)
+  }
+  if (isSupabaseConfigured) {
+    void supabase
+      .from('orders')
+      .update({ delivery_otp: otp })
+      .eq('id', order.id)
+      .then(() => undefined, () => undefined)
+  }
+  return { ...order, deliveryOtp: otp }
+}
 
 function mapRow(
   r: Record<string, unknown>,
@@ -207,7 +252,7 @@ export default function OrdersPage() {
             if (typeof raw.id === 'string') profileMap.set(raw.id, String(raw.full_name ?? ''))
           }
         }
-        if (active) setOrders(rows.map((r) => mapRow(r, cropMap, profileMap)))
+        if (active) setOrders(rows.map((r) => mapRow(r, cropMap, profileMap)).map(ensureOrderOtp))
       } catch (err) {
         console.error('orders load error:', err)
         if (active) setOrders([])
@@ -256,16 +301,19 @@ export default function OrdersPage() {
   }
 
   const lockEscrow = (o: Order) => {
-    updateStatus(o.id, 'Escrow Protected', 'Payment locked in escrow.')
+    const secured = ensureOrderOtp(o)
+    setOrders((prev) => prev.map((x) => (x.id === o.id ? secured : x)))
+    updateStatus(secured.id, 'Escrow Protected', 'Payment locked in escrow.')
   }
 
   const markTransit = (o: Order) => {
     updateStatus(o.id, 'In Transit', 'Dispatched by farmer.')
   }
 
-  const verifyOtp = () => {
+  const verifyOtp = (value?: string) => {
     if (!otpModal) return
-    if (otpInput.trim() !== otpModal.deliveryOtp) {
+    const entered = (value ?? otpInput).trim()
+    if (entered !== otpModal.deliveryOtp.trim()) {
       setOtpError(`OTP does not match. Please enter ${otpModal.deliveryOtp}`)
       return
     }
@@ -592,7 +640,10 @@ export default function OrdersPage() {
               </p>
               <button
                 type="button"
-                onClick={() => setOtpInput(otpModal.deliveryOtp)}
+                onClick={() => {
+                  setOtpInput(otpModal.deliveryOtp)
+                  verifyOtp(otpModal.deliveryOtp)
+                }}
                 className="w-full h-9 rounded-full bg-amber-600 text-white text-xs font-bold"
               >
                 Use This OTP
@@ -607,7 +658,7 @@ export default function OrdersPage() {
               className="w-full h-11 rounded-xl border border-gray-200 px-3 text-center text-gray-900 tracking-widest font-bold"
             />
             {otpError && <p className="text-sm text-red-600">{otpError}</p>}
-            <button type="button" onClick={verifyOtp} className="w-full h-11 rounded-full bg-[#16A34A] text-white font-bold">
+            <button type="button" onClick={() => verifyOtp()} className="w-full h-11 rounded-full bg-[#16A34A] text-white font-bold">
               {t('వెరిఫై', 'Verify')}
             </button>
           </div>

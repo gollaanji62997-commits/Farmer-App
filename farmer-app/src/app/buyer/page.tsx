@@ -170,6 +170,13 @@ export default function BuyerPage() {
       // ignore
     }
     try {
+      const map = JSON.parse(localStorage.getItem('ff_order_otps') || '{}')
+      map[id] = otp
+      localStorage.setItem('ff_order_otps', JSON.stringify(map))
+    } catch {
+      // ignore
+    }
+    try {
       const raw = localStorage.getItem(ORDERS_KEY)
       const list = raw ? JSON.parse(raw) : []
       list.unshift(order)

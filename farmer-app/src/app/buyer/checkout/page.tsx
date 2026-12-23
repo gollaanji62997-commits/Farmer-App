@@ -173,12 +173,26 @@ export default function CheckoutPage() {
   }
 
   const finishOrder = async (prepared: PreparedOrder, successTitle?: string, paymentStatus?: string) => {
-    const rows = prepared.rows.map((r) => ({
-      ...r,
-      payment_status: paymentStatus ?? r.payment_status,
-      status: paymentStatus === 'paid' ? 'confirmed' : r.status,
-    }))
-    await createOrders(rows)
+    const rows = prepared.rows.map((r) => {
+      const otp = r.delivery_otp || String(Math.floor(1000 + Math.random() * 9000))
+      return {
+        ...r,
+        delivery_otp: otp,
+        payment_status: paymentStatus ?? r.payment_status,
+        status: paymentStatus === 'paid' ? 'confirmed' : r.status,
+      }
+    })
+    const inserted = await createOrders(rows)
+    try {
+      const map = JSON.parse(localStorage.getItem('ff_order_otps') || '{}')
+      inserted.forEach((row, i) => {
+        const otp = rows[i]?.delivery_otp
+        if (row?.id && otp) map[String(row.id)] = String(otp)
+      })
+      localStorage.setItem('ff_order_otps', JSON.stringify(map))
+    } catch {
+      // ignore
+    }
     clearCart()
     notifyNewOrder({
       buyerId: prepared.buyerId,
