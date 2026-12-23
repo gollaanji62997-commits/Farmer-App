@@ -291,7 +291,7 @@ export default function LeafDiseaseDiagnostic() {
           })
 
           const data = await res.json().catch(() => null)
-          if (!res.ok || !data?.success) {
+          if (!res.ok || (!data?.success && !data?.ok)) {
             return {
               ok: false,
               status: data?.status || res.status,

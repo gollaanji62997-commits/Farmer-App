@@ -18,26 +18,38 @@ import {
 
 type Lang = 'te' | 'en'
 
+type MedicineRow = {
+  active_ingredient?: string | null
+  formulation?: string | null
+  dose_per_acre?: string | null
+  water_per_acre?: string | null
+  max_sprays?: string | null
+  days_before_harvest?: string | null
+  safety_te?: string | null
+  source_url?: string | null
+  source_date?: string | null
+}
+
 type ScanResult = {
-  isFallback?: boolean
   isPlant: boolean
   status: 'INVALID_IMAGE' | 'HEALTHY' | 'DISEASED'
   message_te?: string
   message_en?: string
   crop?: string
+  crop_key?: string
   disease?: string
-  confidence?: number
+  disease_key?: string
+  confidence?: string
   severity?: string
   cause_te?: string
   cause_en?: string
   treatment_te?: string
   treatment_en?: string
-  dosage_te?: string
-  dosage_en?: string
-  organic_te?: string
-  organic_en?: string
-  best_time_te?: string
-  best_time_en?: string
+  advice_te?: string
+  medicine?: MedicineRow | null
+  medicine_message?: string
+  symptoms_te?: string
+  seen_te?: string
 }
 
 type HistoryItem = {
@@ -51,6 +63,7 @@ type HistoryItem = {
 }
 
 const HISTORY_KEY = 'ff_crop_scans'
+const MEDICINE_FALLBACK_TEXT = 'మందు కోసం వ్యవసాయ అధికారిని సంప్రదించండి. 1800-180-1551'
 
 export default function DiseaseScannerPage() {
   const router = useRouter()
@@ -71,7 +84,18 @@ export default function DiseaseScannerPage() {
       const raw = localStorage.getItem(HISTORY_KEY)
       if (raw) {
         const parsed = JSON.parse(raw)
-        if (Array.isArray(parsed)) setHistory(parsed as HistoryItem[])
+        if (Array.isArray(parsed)) {
+          // Remove the old ceiling-fan misclassified as Tomato record.
+          const cleaned = (parsed as HistoryItem[]).filter(
+            (h) => !(h && h.crop === 'Tomato' && (String(h.disease || '').toLowerCase().includes('leaf spot') || h.confidence === 74)),
+          )
+          setHistory(cleaned)
+          try {
+            localStorage.setItem(HISTORY_KEY, JSON.stringify(cleaned))
+          } catch {
+            // ignore
+          }
+        }
       }
     } catch {
       setHistory([])
@@ -105,20 +129,67 @@ export default function DiseaseScannerPage() {
         body: JSON.stringify({ imageBase64, mimeType, language: lang }),
       })
       const data = await res.json().catch(() => null)
-      if (!res.ok || !data?.success) {
+
+      // Non-plant / object / person photo: show a friendly amber card, never a disease.
+      if (data && data.ok === false && data.category && data.category !== 'plant' && data.category !== 'unclear') {
+        const scan: ScanResult = {
+          isPlant: false,
+          status: 'INVALID_IMAGE',
+          message_te: data.message_te || data.message,
+          message_en: data.message_en || data.message,
+          seen_te: data.seen_te,
+        }
+        setResult(scan)
+        return
+      }
+
+      if (!res.ok || !data?.ok) {
         setError(data?.message || 'Leaf diagnosis service failed. Please retry.')
         return
       }
-      const scan = data as ScanResult
+
+      const formatMedicine = (m: MedicineRow | null | undefined) => {
+        if (!m) return data.medicine_message || MEDICINE_FALLBACK_TEXT
+        const lines = [
+          m.active_ingredient ? `చురుకైన పదార్థం: ${m.active_ingredient}` : null,
+          m.formulation ? `తయారీ: ${m.formulation}` : null,
+          m.dose_per_acre ? `మోతాదు (ఎకరానికి): ${m.dose_per_acre}` : null,
+          m.water_per_acre ? `నీరు (ఎకరానికి): ${m.water_per_acre}` : null,
+          m.max_sprays ? `గరిష్ట స్ప్రేలు: ${m.max_sprays}` : null,
+          m.days_before_harvest ? `కోతకు ముందు రోజులు: ${m.days_before_harvest}` : null,
+          m.safety_te ? `భద్రత: ${m.safety_te}` : null,
+        ].filter(Boolean)
+        return lines.length ? lines.join('\n') : (data.medicine_message || MEDICINE_FALLBACK_TEXT)
+      }
+
+      const scan: ScanResult = {
+        isPlant: true,
+        status: data.status === 'healthy' ? 'HEALTHY' : 'DISEASED',
+        message_te: data.message_te,
+        message_en: data.message_en,
+        crop: data.crop_te || 'Crop',
+        crop_key: data.crop_key,
+        disease: data.status === 'healthy' ? 'Healthy' : (data.disease_te || 'Unknown'),
+        disease_key: data.disease_key,
+        confidence: data.confidence,
+        cause_te: data.symptoms_te,
+        treatment_te: formatMedicine(data.medicine),
+        advice_te: data.advice_te,
+        medicine: data.medicine,
+        medicine_message: data.medicine_message,
+        symptoms_te: data.symptoms_te,
+        seen_te: data.seen_te,
+      }
       setResult(scan)
 
-      if (scan.isPlant && imageDataUrl) {
+      // Save to recent scans ONLY when ok:true.
+      if (imageDataUrl) {
         const item: HistoryItem = {
           id: `${Date.now()}`,
           crop: scan.crop || 'Crop',
           disease: scan.disease || (scan.status === 'HEALTHY' ? 'Healthy' : 'Unknown'),
           status: scan.status,
-          confidence: scan.confidence ?? 0,
+          confidence: scan.confidence === 'high' ? 90 : scan.confidence === 'medium' ? 60 : 30,
           imageDataUrl,
           createdAt: new Date().toISOString(),
         }
@@ -350,17 +421,13 @@ export default function DiseaseScannerPage() {
                   <p className="text-xs text-gray-500">{t('వ్యాధి', 'Disease')}</p>
                   <p className="font-bold text-red-600">{result.disease}</p>
                   <p className="text-xs text-gray-500 mt-1">
-                    {t('నమ్మకం', 'Confidence')}: {result.confidence}%
+                    {t('నమ్మకం', 'Confidence')}: {result.confidence}
                   </p>
                 </div>
 
-                <Section title={t('కారణం', 'Cause')} text={lang === 'te' ? result.cause_te : result.cause_en} />
-                <Section
-                  title={t('రసాయన చికిత్స & మోతాదు', 'Chemical Treatment & Dosage')}
-                  text={`${lang === 'te' ? result.treatment_te : result.treatment_en}\n${t('మోతాదు', 'Dosage')}: ${lang === 'te' ? result.dosage_te : result.dosage_en}`}
-                />
-                <Section title={t('సేంద్రియ ప్రత్యామ్నాయం', 'Organic Alternative')} text={lang === 'te' ? result.organic_te : result.organic_en} />
-                <Section title={t('స్ప్రే చేయడానికి ఉత్తమ సమయం', 'Best Spray Time')} text={lang === 'te' ? result.best_time_te : result.best_time_en} />
+                <Section title={t('లక్షణాలు', 'Symptoms')} text={result.symptoms_te || result.cause_te} />
+                <Section title={t('మందు & మోతాదు', 'Medicine & Dosage')} text={result.treatment_te} />
+                <Section title={t('సురక్షిత సలహా', 'Safe Advice')} text={result.advice_te} />
 
                 <div className="flex flex-wrap gap-3">
                   <button
@@ -370,9 +437,9 @@ export default function DiseaseScannerPage() {
                         [
                           result.crop,
                           result.disease,
-                          lang === 'te' ? result.cause_te : result.cause_en,
-                          lang === 'te' ? result.treatment_te : result.treatment_en,
-                          lang === 'te' ? result.dosage_te : result.dosage_en,
+                          result.symptoms_te,
+                          result.treatment_te,
+                          result.advice_te,
                         ]
                           .filter(Boolean)
                           .join('. '),

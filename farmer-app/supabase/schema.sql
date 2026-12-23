@@ -259,3 +259,26 @@ alter default privileges in schema public grant select, insert, update, delete o
 
 -- Storage bucket for crop images (create in Supabase dashboard if missing)
 -- insert into storage.buckets (id, name, public) values ('crop-images','crop-images',true) on conflict do nothing;
+
+-- Treatments (crop disease -> approved medicine). Created EMPTY; filled only by an agriculture officer.
+create table if not exists treatments (
+  id uuid primary key default uuid_generate_v4(),
+  crop_key text not null,
+  disease_key text not null,
+  active_ingredient text,
+  formulation text,
+  dose_per_acre text,
+  water_per_acre text,
+  max_sprays text,
+  days_before_harvest text,
+  safety_te text,
+  source_url text,
+  source_date text,
+  approved_by text,
+  approved_on timestamptz,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+alter table treatments disable row level security;
+grant select, insert, update, delete on table treatments to anon, authenticated;
