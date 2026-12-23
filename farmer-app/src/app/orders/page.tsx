@@ -86,7 +86,7 @@ function ensureOrderOtp(order: Order): Order {
   if (isSupabaseConfigured) {
     void supabase
       .from('orders')
-      .update({ delivery_otp: otp })
+      .update({ otp, delivery_otp: otp })
       .eq('id', order.id)
       .then(() => undefined, () => undefined)
   }
@@ -119,7 +119,7 @@ function mapRow(
   const quantityKg = Number(r.quantity_kg ?? r.quantity ?? 0)
   const pricePerKg = Number(r.price_per_kg ?? 0)
   const totalAmount = Number(r.total_amount ?? r.total_price ?? 0)
-  const deliveryOtp = String(r.delivery_otp ?? r.otp ?? r.deliveryOtp ?? '')
+  const deliveryOtp = String(r.otp ?? r.delivery_otp ?? r.deliveryOtp ?? '')
   const statusRaw = typeof r.status === 'string' ? r.status : 'Placed'
   const validStatuses: Order['status'][] = ['Placed', 'Escrow Protected', 'In Transit', 'Delivered', 'Disputed / Frozen', 'Refunded']
   const status = (validStatuses.includes(statusRaw as Order['status']) ? statusRaw : 'Placed') as Order['status']
@@ -351,14 +351,15 @@ export default function OrdersPage() {
     updateStatus(o.id, 'In Transit', 'Dispatched by farmer.')
   }
 
-  const verifyOtp = (value?: string) => {
+  const verifyOtp = async (value?: string) => {
     if (!otpModal) return
     const entered = (value ?? otpInput).trim()
     if (entered !== otpModal.deliveryOtp.trim()) {
-      setOtpError(`OTP does not match. Please enter ${otpModal.deliveryOtp}`)
+      setOtpError(t('OTP తప్పు. సరైన 4-అంకెల OTP నమోదు చేయండి.', 'OTP does not match. Please enter the correct 4-digit OTP.'))
       return
     }
     updateStatus(otpModal.id, 'Delivered', 'Delivery OTP verified. Payment released.')
+    await persistStatus(otpModal.id, 'Delivered')
     if (otpModal.buyerId) {
       void createAppNotification({
         user_id: otpModal.buyerId,

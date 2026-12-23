@@ -14,6 +14,7 @@ export interface SupabaseOrderRow {
   status: string | null
   delivery_address: string | Record<string, unknown> | null
   delivery_otp?: string | null
+  otp?: string | null
   crop_name?: string | null
   village?: string | null
   buyer_name?: string | null
@@ -30,6 +31,7 @@ export interface NewOrderRow {
   status?: string
   delivery_address: string
   delivery_otp?: string
+  otp?: string
   payment_mode?: string
   payment_status?: string
   quantity_kg?: number
@@ -45,6 +47,8 @@ export interface NewOrderRow {
 }
 
 export interface RemoteOrder extends Order {
+  otp?: string
+  deliveryOtp?: string
   isRemote: true
   cropName?: string
   village?: string
@@ -183,6 +187,7 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
       status,
       delivery_address: row.delivery_address,
       delivery_otp: otp,
+      otp,
     }
     if (row.payment_mode) base.payment_mode = row.payment_mode
     if (row.payment_status) base.payment_status = row.payment_status
@@ -265,6 +270,7 @@ function mapOrderRows(
     const totalPrice = Number(row.total_price) || 0
     const pricePerUnit = quantity > 0 ? totalPrice / quantity : totalPrice
     const deliveryText = addressToText(row.delivery_address)
+    const orderOtp = String(row.otp ?? row.delivery_otp ?? '')
     const buyerProfile = row.buyer_id ? profiles.get(String(row.buyer_id)) : undefined
     const farmerProfile = row.farmer_id ? profiles.get(String(row.farmer_id)) : undefined
     const buyerName = buyerProfile?.full_name || 'Buyer'
@@ -353,6 +359,8 @@ function mapOrderRows(
       farmerPhone: farmerProfile?.phone,
       deliveryAddressText: deliveryText,
       village: village || deliveryText,
+      otp: orderOtp,
+      deliveryOtp: orderOtp,
     }
   })
 }

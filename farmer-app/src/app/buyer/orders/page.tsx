@@ -371,12 +371,19 @@ export default function BuyerOrdersPage() {
                         <p className="text-xs text-muted-foreground mt-0.5">
                           {lang === 'te' ? 'ఆర్డర్' : 'Order'} #{order.id}
                         </p>
-                        {addressText && (
-                          <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
-                            <MapPin className="h-3.5 w-3.5" />
-                            {addressText}
-                          </p>
-                        )}
+                                                {addressText && (
+                          <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
+                            <MapPin className="h-3.5 w-3.5" />
+                            {addressText}
+                          </p>
+                        )}
+                        {(order.otp || order.deliveryOtp) &&
+                          order.status !== 'DELIVERED' &&
+                          order.status !== 'CANCELLED' && (
+                            <p className="text-sm font-bold text-emerald-700 mt-1">
+                              {lang === 'te' ? 'డెలివరీ OTP' : 'Delivery OTP'}: {order.otp || order.deliveryOtp}
+                            </p>
+                          )}
                       </div>
                     </div>
                     <div className="w-full sm:w-auto flex sm:flex-col items-center sm:items-end justify-between gap-2">
