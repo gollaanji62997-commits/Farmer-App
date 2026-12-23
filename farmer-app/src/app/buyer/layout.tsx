@@ -31,7 +31,7 @@ export default function BuyerLayout({
   const router = useRouter()
   const { items } = useCartStore()
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [ffUser, setFfUser] = useState<{ name: string; phone: string; role: string } | null>(null)
+  const [ffUser, setFfUser] = useState<{ id?: string; name: string; phone?: string; email?: string; role: string } | null>(null)
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
@@ -51,7 +51,7 @@ export default function BuyerLayout({
     }
   }, [ready, ffUser, router])
 
-  const user = ffUser ? { id: ffUser.phone, name: ffUser.name, role: 'BUYER' as const } : null
+  const user = ffUser ? { id: ffUser.id || ffUser.phone || ffUser.email || ffUser.name, name: ffUser.name, role: 'BUYER' as const } : null
 
   useEffect(() => {
     switchCartUser(user?.id ?? null)

@@ -27,12 +27,25 @@ function saveCartItems(key: string, items: CartItem[]): void {
   } catch {}
 }
 
-let activeCartKey = getCartStorageKey(null)
-let loadedCartKey: string | null = null
+function getInitialCartUserId(): string | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem('ff_user')
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return parsed?.id || parsed?.phone || parsed?.email || parsed?.name || null
+  } catch {
+    return null
+  }
+}
+
+let activeCartKey = getCartStorageKey(getInitialCartUserId())
+let loadedCartKey: string | null = activeCartKey
 
 // Switch the cart to the given user's storage key and load their saved items.
 export function switchCartUser(userId: string | null | undefined): void {
-  const key = getCartStorageKey(userId)
+  const resolvedUserId = userId || getInitialCartUserId()
+  const key = getCartStorageKey(resolvedUserId)
   if (loadedCartKey === key && activeCartKey === key) return
   activeCartKey = key
   loadedCartKey = key
@@ -41,6 +54,7 @@ export function switchCartUser(userId: string | null | undefined): void {
 
 // Clear the in-memory cart on logout and point persistence back to guest storage.
 export function resetCartOnLogout(): void {
+  try { saveCartItems(activeCartKey, []) } catch {}
   const key = getCartStorageKey(null)
   activeCartKey = key
   loadedCartKey = key
@@ -66,7 +80,7 @@ export const useCartStore = create<CartStore>()((set, get) => {
   }
 
   return {
-    items: [],
+    items: loadCartItems(activeCartKey),
 
     addItem: (product: Product, quantity = 1) => {
       const current = Array.isArray(get().items) ? get().items : []
