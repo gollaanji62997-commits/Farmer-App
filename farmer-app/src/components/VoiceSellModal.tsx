@@ -383,11 +383,31 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
           village: villageValue,
         }
         if (farmerId) cropPayload.farmer_id = farmerId
-        const { data: cropData, error: cropError } = await supabase
-          .from('crops')
-          .insert([cropPayload])
-          .select()
-          .single()
+
+        // Insert, retrying without any column the database does not have.
+        let cropData: any = null
+        let cropError: any = null
+        let currentCropPayload: Record<string, unknown> = { ...cropPayload }
+        for (let attempt = 0; attempt < 10; attempt++) {
+          const result = await supabase
+            .from('crops')
+            .insert([currentCropPayload])
+            .select()
+            .single()
+          cropData = result.data
+          cropError = result.error
+          if (!cropError) break
+          const msg = cropError.message || ''
+          const match =
+            msg.match(/Could not find the '([^']+)' column/) ||
+            msg.match(/column [^.]*\.(\w+) does not exist/)
+          const missingCol = match?.[1]
+          if (missingCol && Object.prototype.hasOwnProperty.call(currentCropPayload, missingCol)) {
+            delete currentCropPayload[missingCol]
+            continue
+          }
+          break
+        }
         if (cropError) throw new Error(cropError.message || 'Could not save crop')
         if (cropData?.id) newId = String(cropData.id)
 
@@ -399,9 +419,27 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
           quantity_kg: q,
           location: villageValue,
           village: villageValue,
+          district: villageValue,
         }
         if (farmerId) lotPayload.farmer_id = farmerId
-        const { error: lotError } = await supabase.from('harvest_lots').insert([lotPayload])
+
+        let lotError: any = null
+        let currentLotPayload: Record<string, unknown> = { ...lotPayload }
+        for (let attempt = 0; attempt < 10; attempt++) {
+          const result = await supabase.from('harvest_lots').insert([currentLotPayload])
+          lotError = result.error
+          if (!lotError) break
+          const msg = lotError.message || ''
+          const match =
+            msg.match(/Could not find the '([^']+)' column/) ||
+            msg.match(/column [^.]*\.(\w+) does not exist/)
+          const missingCol = match?.[1]
+          if (missingCol && Object.prototype.hasOwnProperty.call(currentLotPayload, missingCol)) {
+            delete currentLotPayload[missingCol]
+            continue
+          }
+          break
+        }
         if (lotError) throw new Error(lotError.message || 'Could not save harvest lot')
       }
 

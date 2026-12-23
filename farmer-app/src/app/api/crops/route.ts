@@ -57,22 +57,28 @@ export async function POST(request: NextRequest) {
     if (body?.category) newCrop.category = String(body.category)
     if (body?.image_url) newCrop.image_url = String(body.image_url)
 
-    let result = await supabase
-      .from('crops')
-      .insert([newCrop])
-      .select(CROP_COLUMNS)
-      .single()
-
-    // If optional columns do not exist in the table, retry with the core columns.
-    if (result.error && /farmer_id|category|image_url/i.test(result.error.message || '')) {
-      delete newCrop.farmer_id
-      delete newCrop.category
-      delete newCrop.image_url
+    // Insert, retrying without any column the database does not have.
+    let result: { data: any; error: any } = { data: null, error: null }
+    const currentCrop: Record<string, unknown> = { ...newCrop }
+    for (let attempt = 0; attempt < 10; attempt++) {
       result = await supabase
         .from('crops')
-        .insert([newCrop])
+        .insert([currentCrop])
         .select(CROP_COLUMNS)
         .single()
+      if (!result.error) break
+      const msg = result.error.message || ''
+      const match =
+        msg.match(/Could not find the '([^']+)' column/) ||
+        msg.match(/column [^.]*\.(\w+) does not exist/)
+      const missingCol = match?.[1]
+      if (missingCol && Object.prototype.hasOwnProperty.call(currentCrop, missingCol)) {
+        delete currentCrop[missingCol]
+        // keep newCrop in sync
+        delete newCrop[missingCol]
+        continue
+      }
+      break
     }
 
     const { data, error } = result
