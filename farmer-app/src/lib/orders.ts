@@ -426,7 +426,7 @@ async function enrichRows(rows: SupabaseOrderRow[]): Promise<RemoteOrder[]> {
     try {
       const { data: lotsData } = await supabase
         .from('harvest_lots')
-        .select('id, crop_name, village, location')
+        .select('id, crop_name, village')
         .in('id', cropIds)
       for (const lot of lotsData ?? []) {
       const raw = lot as Record<string, unknown>

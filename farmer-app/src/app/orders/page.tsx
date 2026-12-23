@@ -252,14 +252,14 @@ export default function OrdersPage() {
         const cropMap = new Map<string, string>()
         const locationMap = new Map<string, string>()
         if (uuidCropIds.length > 0) {
-          const { data: cropsData } = await supabase.from('crops').select('id, crop_name, name, location, village').in('id', uuidCropIds)
+          const { data: cropsData } = await supabase.from('crops').select('id, crop_name, location').in('id', uuidCropIds)
           for (const c of cropsData ?? []) {
             const raw = c as Record<string, unknown>
             cropMap.set(String(raw.id), String(raw.crop_name ?? raw.name ?? 'Fresh Produce'))
             const loc = (typeof raw.village === 'string' && raw.village) || (typeof raw.location === 'string' && raw.location) || ''
             if (loc) locationMap.set(String(raw.id), loc)
           }
-          const { data: lotsData } = await supabase.from('harvest_lots').select('id, crop_name, village, location').in('id', cropIds)
+          const { data: lotsData } = await supabase.from('harvest_lots').select('id, crop_name, village').in('id', cropIds)
           for (const l of lotsData ?? []) {
             const raw = l as Record<string, unknown>
             if (!cropMap.has(String(raw.id)) && typeof raw.crop_name === 'string') {
