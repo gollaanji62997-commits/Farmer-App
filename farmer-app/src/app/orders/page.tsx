@@ -223,7 +223,16 @@ export default function OrdersPage() {
           }
         }
         let query = supabase.from('orders').select('*').order('created_at', { ascending: false })
-        if (uid && isValidUuid(uid)) {
+        if (!uid || !isValidUuid(uid)) {
+          if (active) setOrders([])
+          return
+        }
+        const role = String(authUser?.role || user?.role || '').toLowerCase()
+        if (role === 'buyer') {
+          query = query.eq('buyer_id', uid)
+        } else if (role === 'farmer') {
+          query = query.eq('farmer_id', uid)
+        } else {
           query = query.or(`buyer_id.eq.${uid},farmer_id.eq.${uid}`)
         }
         const { data, error } = await query

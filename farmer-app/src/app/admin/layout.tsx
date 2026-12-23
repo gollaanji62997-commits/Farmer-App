@@ -30,7 +30,20 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     try {
-      setSessionOk(localStorage.getItem('ff_admin_session') === 'true')
+      const session = localStorage.getItem('ff_admin_session') === 'true'
+      const email = (localStorage.getItem('ff_admin_email') || '').toLowerCase()
+      const allowed = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || 'admin@freshfarm.ai').trim().toLowerCase()
+      if (session && email && email === allowed) {
+        setSessionOk(true)
+      } else {
+        try {
+          localStorage.removeItem('ff_admin_session')
+          localStorage.removeItem('ff_admin_email')
+        } catch {
+          // ignore
+        }
+        setSessionOk(false)
+      }
     } catch {
       setSessionOk(false)
     }

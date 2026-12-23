@@ -283,6 +283,7 @@ export default function FarmerCropsPage() {
   }
 
   const openEdit = (crop: Crop) => {
+    if (crop.farmer_id && crop.farmer_id !== user?.id) return
     setEditingCrop(crop)
     setEditForm({
       name: crop.crop_name,
@@ -296,6 +297,7 @@ export default function FarmerCropsPage() {
 
   const handleEditSubmit = async () => {
     if (!editingCrop) return
+    if (editingCrop.farmer_id && editingCrop.farmer_id !== user?.id) return
     const name = editForm.name.trim()
     const price = parseFloat(editForm.price)
     const quantity = parseFloat(editForm.quantity)
@@ -345,6 +347,7 @@ export default function FarmerCropsPage() {
 
   const handleDelete = async () => {
     if (!deleteTarget) return
+    if (deleteTarget.farmer_id && deleteTarget.farmer_id !== user?.id) return
     setDeleting(true)
     try {
       await deleteCrop(deleteTarget.id)
@@ -591,19 +594,23 @@ export default function FarmerCropsPage() {
                   {crop.created_at && <span>{formatDate(new Date(crop.created_at))}</span>}
                 </div>
                 <div className="flex gap-2 pt-2 border-t">
-                  <Button variant="outline" size="sm" className="flex-1" onClick={() => openEdit(crop)}>
-                    <Edit className="h-3.5 w-3.5 mr-1" />
-                    {lang === 'te' ? 'సవరించండి' : 'Edit'}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="flex-1 text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700"
-                    onClick={() => setDeleteTarget(crop)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5 mr-1" />
-                    {lang === 'te' ? 'తొలగించండి' : 'Delete'}
-                  </Button>
+                  {(!crop.farmer_id || crop.farmer_id === user?.id) && (
+                    <>
+                      <Button variant="outline" size="sm" className="flex-1" onClick={() => openEdit(crop)}>
+                        <Edit className="h-3.5 w-3.5 mr-1" />
+                        {lang === 'te' ? 'సవరించండి' : 'Edit'}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="flex-1 text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700"
+                        onClick={() => setDeleteTarget(crop)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5 mr-1" />
+                        {lang === 'te' ? 'తొలగించండి' : 'Delete'}
+                      </Button>
+                    </>
+                  )}
                 </div>
               </CardContent>
             </Card>
