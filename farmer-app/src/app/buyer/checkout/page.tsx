@@ -157,8 +157,9 @@ export default function CheckoutPage() {
         farmer_id: rawFarmerId,
         quantity: item.quantity,
         total_price: item.product.price * item.quantity,
-        status: 'pending' as const,
+        status: 'pending',
         delivery_address: deliveryAddress,
+        payment_mode: paymentMethod === 'ONLINE' ? 'ONLINE' : 'COD',
       }
     })
 
@@ -171,8 +172,13 @@ export default function CheckoutPage() {
     }
   }
 
-  const finishOrder = async (prepared: PreparedOrder, successTitle?: string) => {
-    await createOrders(prepared.rows)
+  const finishOrder = async (prepared: PreparedOrder, successTitle?: string, paymentStatus?: string) => {
+    const rows = prepared.rows.map((r) => ({
+      ...r,
+      payment_status: paymentStatus ?? r.payment_status,
+      status: paymentStatus === 'paid' ? 'confirmed' : r.status,
+    }))
+    await createOrders(rows)
     clearCart()
     notifyNewOrder({
       buyerId: prepared.buyerId,
@@ -196,7 +202,7 @@ export default function CheckoutPage() {
     try {
       const prepared = await prepareOrder()
       if (!prepared) return
-      await finishOrder(prepared)
+      await finishOrder(prepared, undefined, 'pending')
     } catch (err) {
       logger.error('Order placement error', err)
       notify(
@@ -236,7 +242,7 @@ export default function CheckoutPage() {
               : 'Razorpay keys are not set. Placing the order without online payment.',
             'warning',
           )
-          await finishOrder(prepared)
+          await finishOrder(prepared, undefined, 'pending')
           return
         }
         throw new Error(orderData?.message || 'Could not start Razorpay payment')
@@ -272,7 +278,7 @@ export default function CheckoutPage() {
             if (!verifyRes.ok || !verifyData?.success) {
               throw new Error(verifyData?.message || 'Payment verification failed')
             }
-            await finishOrder(prepared, lang === 'te' ? 'చెల్లింపు విజయవంతం' : 'Payment successful')
+            await finishOrder(prepared, lang === 'te' ? 'చెల్లింపు విజయవంతం' : 'Payment successful', 'paid')
           } catch (err) {
             logger.error('Razorpay verification error', err)
             notify(
@@ -404,7 +410,7 @@ export default function CheckoutPage() {
                   <div className="flex items-center space-x-2 p-4 border rounded-lg cursor-pointer hover:bg-gray-50">
                     <RadioGroupItem value="ONLINE" id="online" />
                     <Label htmlFor="online" className="flex-1 cursor-pointer">
-                      <div className="font-medium">Online Payment</div>
+                      <div className="font-medium">Pay Online (Razorpay UPI/Card)</div>
                       <div className="text-sm text-muted-foreground">UPI / Credit / Debit Card via Razorpay</div>
                     </Label>
                     <CreditCard className="h-6 w-6 text-gray-400" />
@@ -412,7 +418,7 @@ export default function CheckoutPage() {
                   <div className="flex items-center space-x-2 p-4 border rounded-lg cursor-pointer hover:bg-gray-50">
                     <RadioGroupItem value="COD" id="cod" />
                     <Label htmlFor="cod" className="flex-1 cursor-pointer">
-                      <div className="font-medium">Cash on Delivery</div>
+                      <div className="font-medium">Direct Cash on Delivery</div>
                       <div className="text-sm text-muted-foreground">Pay when you receive</div>
                     </Label>
                     <Truck className="h-6 w-6 text-gray-400" />

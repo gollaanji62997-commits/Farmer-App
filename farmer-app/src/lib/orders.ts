@@ -23,9 +23,17 @@ export interface NewOrderRow {
   farmer_id: string
   quantity: number
   total_price: number
-  status: 'pending'
+  status?: string
   delivery_address: string
   delivery_otp?: string
+  payment_mode?: string
+  payment_status?: string
+  quantity_kg?: number
+  price_per_kg?: number
+  total_amount?: number
+  crop_name?: string
+  buyer_name?: string
+  farmer_name?: string
 }
 
 export interface RemoteOrder extends Order {
@@ -106,21 +114,47 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
       throw new Error('This product has no valid farmer ID.')
     }
     const otp = row.delivery_otp || String(Math.floor(1000 + Math.random() * 9000))
-    return {
+    const status = row.status || 'pending'
+    const base: Record<string, unknown> = {
       crop_id: row.crop_id,
       buyer_id: buyerId,
       farmer_id: row.farmer_id,
       quantity: row.quantity,
-      quantity_kg: row.quantity,
+      quantity_kg: row.quantity_kg ?? row.quantity,
       total_price: row.total_price,
-      total_amount: row.total_price,
-      status: row.status,
+      total_amount: row.total_amount ?? row.total_price,
+      status,
       delivery_address: row.delivery_address,
       delivery_otp: otp,
     }
+    if (row.payment_mode) base.payment_mode = row.payment_mode
+    if (row.payment_status) base.payment_status = row.payment_status
+    if (row.price_per_kg !== undefined) base.price_per_kg = row.price_per_kg
+    if (row.crop_name) base.crop_name = row.crop_name
+    if (row.buyer_name) base.buyer_name = row.buyer_name
+    if (row.farmer_name) base.farmer_name = row.farmer_name
+    return base
   })
 
-  const { data, error } = await supabase.from('orders').insert(payload).select()
+  // Insert, retrying without any column the database does not have.
+  let result: { data: any; error: any } = { data: null, error: null }
+  const currentPayload = payload.map((p) => ({ ...p }))
+  for (let attempt = 0; attempt < 12; attempt++) {
+    result = await supabase.from('orders').insert(currentPayload).select()
+    if (!result.error) break
+    const msg = result.error.message || ''
+    const match =
+      msg.match(/Could not find the '([^']+)' column/) ||
+      msg.match(/column [^.]*\.(\w+) does not exist/)
+    const missingCol = match?.[1]
+    if (missingCol && currentPayload.some((p) => Object.prototype.hasOwnProperty.call(p, missingCol))) {
+      for (const p of currentPayload) delete p[missingCol]
+      continue
+    }
+    break
+  }
+
+  const { data, error } = result
   if (error) {
     console.error('orders insert error:', error)
     throw new Error(error.message || 'Could not place order')
