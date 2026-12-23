@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useCartStore } from '@/stores/cart-store'
 import { useI18nStore } from '@/stores/i18n-store'
+import { useAuthStore } from '@/stores/auth-store'
 import { supabase } from '@/lib/supabase'
 import { createOrders, type NewOrderRow } from '@/lib/orders'
 import { notify } from '@/lib/notify'
@@ -85,6 +86,7 @@ export default function CheckoutPage() {
   const router = useRouter()
   const { items, getTotalAmount, clearCart } = useCartStore()
   const lang = useI18nStore((s) => s.lang)
+  const authUser = useAuthStore((s) => s.user)
 
   const [step, setStep] = useState(1)
   const [paymentMethod, setPaymentMethod] = useState<'ONLINE' | 'COD'>('ONLINE')
@@ -111,8 +113,20 @@ export default function CheckoutPage() {
     if (authError) {
       console.error('Auth getUser error:', authError)
     }
-    const buyerId = authData.user?.id
-    if (!buyerId || !isValidUuid(buyerId)) {
+    let buyerId = authData.user?.id
+    if (!buyerId) buyerId = authUser?.id
+    if (!buyerId) {
+      try {
+        const raw = localStorage.getItem('ff_user')
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          buyerId = parsed?.id || parsed?.phone || parsed?.email || parsed?.name
+        }
+      } catch {
+        buyerId = undefined
+      }
+    }
+    if (!buyerId) {
       notify(
         lang === 'te' ? 'లాగిన్ అవసరం' : 'Login required',
         lang === 'te' ? 'ఆర్డర్ చేయడానికి దయచేసి లాగిన్ అవ్వండి.' : 'Please log in to place an order.',
@@ -153,6 +167,9 @@ export default function CheckoutPage() {
         throw new Error('This product is missing a valid Supabase ID. Refresh the marketplace and add it to the cart again.')
       }
       const userMeta = (authData.user?.user_metadata || {}) as { full_name?: string; name?: string; phone?: string }
+      const buyerName = userMeta.full_name || userMeta.name || authUser?.name || (typeof window !== 'undefined' ? (JSON.parse(localStorage.getItem('ff_user') || '{}')?.name as string | undefined) : undefined) || 'Buyer'
+      const buyerEmail = authData.user?.email || authUser?.email || undefined
+      const buyerPhone = userMeta.phone || authUser?.phone || undefined
       return {
         crop_id: rawCropId,
         buyer_id: buyerId,
@@ -163,20 +180,25 @@ export default function CheckoutPage() {
         delivery_address: deliveryAddress,
         crop_name: item.product.name,
         farmer_name: item.product.farmer?.name || 'Farmer',
-        buyer_name: userMeta.full_name || userMeta.name || authData.user?.email || 'Buyer',
-        buyer_phone: userMeta.phone || authData.user?.phone || undefined,
+        buyer_name: buyerName,
+        buyer_phone: buyerPhone || undefined,
         farmer_phone: item.product.farmer?.phone || undefined,
         village: address.city || undefined,
         payment_mode: paymentMethod === 'ONLINE' ? 'ONLINE' : 'COD',
       }
     })
 
-    const userMeta = (authData.user?.user_metadata || {}) as { full_name?: string; name?: string }
+    let fallbackName: string | undefined
+    try {
+      fallbackName = JSON.parse(localStorage.getItem('ff_user') || '{}')?.name
+    } catch {
+      fallbackName = undefined
+    }
     return {
       rows,
       buyerId,
-      email: authData.user?.email || undefined,
-      name: userMeta.full_name || userMeta.name || undefined,
+      email: authData.user?.email || authUser?.email || undefined,
+      name: authData.user?.user_metadata?.full_name || authData.user?.user_metadata?.name || authUser?.name || fallbackName || undefined,
     }
   }
 

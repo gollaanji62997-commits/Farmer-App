@@ -103,11 +103,12 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
   const { data: authData, error: authError } = await supabase.auth.getUser()
   if (authError) {
     console.error('Auth getUser error:', authError)
-    throw new Error('Could not verify your login session. Please log in again.')
   }
-  const buyerId = authData.user?.id
-  if (!buyerId || !isValidUuid(buyerId)) {
-    throw new Error('Please log in with a valid Supabase account to place an order.')
+  const authBuyerId = authData.user?.id
+  const rowBuyerId = Array.isArray(rows) && rows.length > 0 ? rows[0]?.buyer_id : undefined
+  const buyerId = authBuyerId || rowBuyerId
+  if (!buyerId) {
+    throw new Error('Please log in to place an order.')
   }
 
   const safeRows = Array.isArray(rows) ? rows : []
