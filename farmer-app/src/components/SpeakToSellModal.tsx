@@ -13,6 +13,7 @@ type Listing = {
   price_per_kg: number
   village: string
   createdAt: string
+  image_url?: string
 }
 
 const CROPS: Array<{ keys: string[]; value: string }> = [
@@ -137,6 +138,8 @@ export default function SpeakToSellModal({ open, onClose, onSaved }: { open: boo
   const [quantityKg, setQuantityKg] = useState(0)
   const [pricePerKg, setPricePerKg] = useState(0)
   const [village, setVillage] = useState('')
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [imagePreview, setImagePreview] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const speechRef = useRef<any>(null)
   const finalRef = useRef('')
@@ -199,8 +202,21 @@ export default function SpeakToSellModal({ open, onClose, onSaved }: { open: boo
     setListening(false)
   }
 
-  const saveListing = () => {
+  const saveListing = async () => {
     if (listening) stopVoice()
+    let imageUrl: string | undefined
+    if (imageFile) {
+      try {
+        imageUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(String(reader.result))
+          reader.onerror = () => reject(reader.error)
+          reader.readAsDataURL(imageFile)
+        })
+      } catch {
+        imageUrl = undefined
+      }
+    }
     const listing: Listing = {
       id: `lst-${Date.now()}`,
       crop,
@@ -211,6 +227,7 @@ export default function SpeakToSellModal({ open, onClose, onSaved }: { open: boo
       price_per_kg: pricePerKg || 0,
       village: village || location,
       createdAt: new Date().toISOString(),
+      image_url: imageUrl,
     }
     try {
       const raw = localStorage.getItem('freshfarm-listings')
@@ -272,6 +289,23 @@ export default function SpeakToSellModal({ open, onClose, onSaved }: { open: boo
           <div>
             <label className="text-[10px] font-bold text-white/60">Location / ఊరు</label>
             <input value={location} onChange={(e) => setLocation(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label className="text-[10px] font-bold text-white/60">Image / చిత్రం (optional)</label>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null
+                setImageFile(file)
+                if (file) setImagePreview(URL.createObjectURL(file))
+                else setImagePreview(null)
+              }}
+              className="mt-1 w-full text-xs text-white/80"
+            />
+            {imagePreview && (
+              <img src={imagePreview} alt="preview" className="mt-2 h-24 w-full rounded-xl object-cover border border-white/10" />
+            )}
           </div>
         </div>
 

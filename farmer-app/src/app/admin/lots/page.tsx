@@ -7,7 +7,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 
-type Lot = { id: string; crop_name: string; farmer_name: string; price_per_kg: number; quantity_kg: number; status?: string }
+type Lot = { id: string; crop_name: string; farmer_name: string; price_per_kg: number; quantity_kg: number; status?: string; image_url?: string | null }
 
 export default function AdminLotsPage() {
   const [lots, setLots] = useState<Lot[]>([])
@@ -56,9 +56,18 @@ export default function AdminLotsPage() {
         {lots.map((lot) => (
           <Card key={lot.id}>
             <CardContent className="p-4 flex items-center justify-between gap-4">
-              <div>
-                <p className="font-semibold">{lot.crop_name}</p>
-                <p className="text-sm text-muted-foreground">by {lot.farmer_name} · ₹{lot.price_per_kg}/kg · {lot.quantity_kg} kg</p>
+              <div className="flex items-center gap-3">
+                {lot.image_url ? (
+                  <img src={lot.image_url} alt={lot.crop_name} className="h-12 w-12 rounded-lg object-cover border border-gray-200" />
+                ) : (
+                  <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-gray-100 text-gray-400">
+                    <Package className="h-5 w-5" />
+                  </div>
+                )}
+                <div>
+                  <p className="font-semibold">{lot.crop_name}</p>
+                  <p className="text-sm text-muted-foreground">by {lot.farmer_name} · ₹{lot.price_per_kg}/kg · {lot.quantity_kg} kg</p>
+                </div>
               </div>
               <div className="flex gap-2">
                 <Button size="sm" variant="outline"><Star className="h-4 w-4" /></Button>

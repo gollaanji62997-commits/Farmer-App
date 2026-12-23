@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { addListing, type CropListing } from '@/lib/freshfarm-store'
 import { useAuthStore } from '@/stores/auth-store'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
-import { Mic, Pause, RotateCcw, Check, Volume2, X } from 'lucide-react'
+import { uploadCropImage } from '@/lib/crops'
+import { Mic, Pause, RotateCcw, Check, Volume2, X, Image as ImageIcon } from 'lucide-react'
 
 type Lang = 'te' | 'en'
 
@@ -163,6 +164,8 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
   const [quantityKg, setQuantityKg] = useState<string>('')
   const [pricePerKg, setPricePerKg] = useState<string>('')
   const [village, setVillage] = useState('')
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [imagePreview, setImagePreview] = useState<string | null>(null)
 
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -288,6 +291,8 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
     setQuantityKg('')
     setPricePerKg('')
     setVillage('')
+    setImageFile(null)
+    setImagePreview(null)
     setReviewMode(false)
     setSaved(false)
     setError('')
@@ -354,6 +359,16 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
     }
     setSaving(true)
     try {
+      let imageUrl: string | undefined
+      if (imageFile) {
+        try {
+          imageUrl = await uploadCropImage(imageFile)
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Could not upload image')
+          setSaving(false)
+          return
+        }
+      }
       let farmerName = authUser?.name || 'Farmer'
       let farmerId: string | null = authUser?.id ?? null
       let userVillage = village
@@ -382,6 +397,7 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
           location: villageValue,
           village: villageValue,
         }
+        if (imageUrl) cropPayload.image_url = imageUrl
         if (farmerId) cropPayload.farmer_id = farmerId
 
         // Insert, retrying without any column the database does not have.
@@ -421,6 +437,7 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
           village: villageValue,
           district: villageValue,
         }
+        if (imageUrl) lotPayload.image_url = imageUrl
         if (farmerId) lotPayload.farmer_id = farmerId
 
         let lotError: any = null
@@ -637,6 +654,32 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
                   className="mt-1 w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900"
                 />
               </label>
+              <label className="text-xs font-bold text-gray-700">
+                {lang === 'te' ? 'చిత్రం (ఐచ్ఛికం)' : 'Image (optional)'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] ?? null
+                    setImageFile(file)
+                    if (file) setImagePreview(URL.createObjectURL(file))
+                    else setImagePreview(null)
+                  }}
+                  className="mt-1 w-full text-sm text-gray-700"
+                />
+              </label>
+              {imagePreview && (
+                <div className="relative">
+                  <img src={imagePreview} alt="preview" className="h-32 w-full rounded-xl object-cover border border-gray-200" />
+                  <button
+                    type="button"
+                    onClick={() => { setImageFile(null); setImagePreview(null) }}
+                    className="absolute top-2 right-2 rounded-full bg-white/80 p-1 text-gray-700"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
               <div className="rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-800">
                 {lang === 'te' ? 'అంచనా మొత్తం' : 'Estimated Total'}: ₹{total.toFixed(0)}
               </div>

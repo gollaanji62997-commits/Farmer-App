@@ -46,6 +46,7 @@ type Lot = {
   grade: string
   rating: number
   emoji: string
+  image?: string
   isPool?: boolean
   farmers?: number
 }
@@ -126,6 +127,7 @@ export default function BuyerView() {
       grade: 'Verified Grade A',
       rating: Number(crop.average_rating || 0),
       emoji: '🌾',
+      image: crop.image_url || undefined,
     }))
   }, [liveCrops])
 
@@ -348,9 +350,13 @@ export default function BuyerView() {
               {lots.map((lot) => (
                 <Card key={lot.id} className="p-3.5">
                   <div className="flex items-start gap-3">
-                    <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#F7FAF7] text-2xl">
-                      {lot.emoji}
-                    </span>
+                    {lot.image ? (
+                      <img src={lot.image} alt={lot.title} className="h-14 w-14 shrink-0 rounded-2xl object-cover border border-gray-100" />
+                    ) : (
+                      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#F7FAF7] text-2xl">
+                        {lot.emoji}
+                      </span>
+                    )}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
