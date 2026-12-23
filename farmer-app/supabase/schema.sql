@@ -116,6 +116,7 @@ create table if not exists orders (
   delivery_partner text,
   tracking_id text,
   delivery_address text,
+  delivery_otp text,
   created_at timestamptz default now(),
   updated_at timestamptz default now()
 );

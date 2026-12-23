@@ -24,6 +24,8 @@ type TimelineEntry = { status: string; timestamp: string; note: string }
 
 type Order = {
   id: string
+  buyerId: string
+  farmerId: string
   escrowRefId: string
   crop: string
   quantityKg: number
@@ -131,6 +133,8 @@ function mapRow(
   const timeline: TimelineEntry[] = [{ status: 'Placed', timestamp: createdAt, note: 'Order loaded from database.' }]
   return {
     id,
+    buyerId,
+    farmerId,
     escrowRefId,
     crop: cropName,
     quantityKg,
@@ -466,6 +470,7 @@ export default function OrdersPage() {
 
         {filtered.map((o) => {
           const rv = reviewFor(o.id)
+          const isBuyerView = user?.role === 'buyer' || authUser?.id === o.buyerId
           return (
             <div key={o.id} className="rounded-2xl bg-white p-4 shadow-sm border border-gray-100 space-y-3">
               <div className="flex items-center justify-between">
@@ -505,9 +510,14 @@ export default function OrdersPage() {
                 <span className="font-bold text-[#16A34A]">Escrow Ref: {o.escrowRefId}</span>
               </div>
 
-              {o.status === 'In Transit' && (
+              {o.status === 'In Transit' && isBuyerView && (
                 <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-sm font-extrabold text-[#16A34A]">
                   {t('డెలివరీ OTP', 'Delivery OTP')}: {o.deliveryOtp}
+                </div>
+              )}
+              {o.status === 'In Transit' && !isBuyerView && (
+                <div className="rounded-xl bg-gray-50 border border-gray-200 px-3 py-2 text-sm font-bold text-gray-700">
+                  {t('కొనుగోలుదారు ఇచ్చిన 4-అంకెల OTP నమోదు చేయండి', 'Enter the 4-digit OTP shared by the buyer')}
                 </div>
               )}
 
@@ -634,21 +644,23 @@ export default function OrdersPage() {
               <p className="text-xs font-bold text-gray-900">Order ID: {otpModal.id}</p>
               <p className="text-xs text-gray-600">Crop: {otpModal.crop}</p>
             </div>
-            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2">
-              <p className="text-xs text-amber-800">
-                Test / Buyer OTP for this order: <span className="font-extrabold">{otpModal.deliveryOtp}</span>
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setOtpInput(otpModal.deliveryOtp)
-                  verifyOtp(otpModal.deliveryOtp)
-                }}
-                className="w-full h-9 rounded-full bg-amber-600 text-white text-xs font-bold"
-              >
-                Use This OTP
-              </button>
-            </div>
+            {(user?.role === 'buyer' || authUser?.id === otpModal.buyerId) && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2">
+                <p className="text-xs text-amber-800">
+                  Test / Buyer OTP for this order: <span className="font-extrabold">{otpModal.deliveryOtp}</span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOtpInput(otpModal.deliveryOtp)
+                    verifyOtp(otpModal.deliveryOtp)
+                  }}
+                  className="w-full h-9 rounded-full bg-amber-600 text-white text-xs font-bold"
+                >
+                  Use This OTP
+                </button>
+              </div>
+            )}
             <p className="text-xs text-gray-500">{t('4-అంకెల OTP వేయండి', 'Enter 4-digit OTP')}</p>
             <input
               value={otpInput}
