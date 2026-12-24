@@ -146,7 +146,7 @@ export default function ProfileSetupPage() {
 
     // Save to Supabase (best effort)
     try {
-      if (isSupabaseConfigured && user?.id) {
+      if (isSupabaseConfigured && user?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.id)) {
         await supabase.auth.updateUser({ data: { full_name: cleanName, village: district, role: role.toLowerCase(), state, district, mainCrops: selectedCrops } })
         await supabase
           .from('profiles')

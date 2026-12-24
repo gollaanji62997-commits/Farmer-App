@@ -25,7 +25,6 @@ type MandiRecord = {
   min_price: number
   max_price: number
   modal_price: number
-  isEstimated?: boolean
 }
 
 type CropItem = {
@@ -96,82 +95,10 @@ const STATES = [
   'Haryana', 'Bihar', 'West Bengal', 'Odisha', 'Kerala', 'Assam',
 ]
 
-const MARKETS: { market: string; district: string; state: string }[] = [
-  { market: 'Kurnool', district: 'Kurnool', state: 'Andhra Pradesh' },
-  { market: 'Nellore', district: 'SPSR Nellore', state: 'Andhra Pradesh' },
-  { market: 'Madanapalle', district: 'Chittoor', state: 'Andhra Pradesh' },
-  { market: 'Guntur', district: 'Guntur', state: 'Andhra Pradesh' },
-  { market: 'Vijayawada', district: 'Krishna', state: 'Andhra Pradesh' },
-  { market: 'Anantapur', district: 'Anantapur', state: 'Andhra Pradesh' },
-  { market: 'Kadapa', district: 'Kadapa', state: 'Andhra Pradesh' },
-  { market: 'Visakhapatnam', district: 'Visakhapatnam', state: 'Andhra Pradesh' },
-  { market: 'Hyderabad', district: 'Hyderabad', state: 'Telangana' },
-  { market: 'Warangal', district: 'Warangal', state: 'Telangana' },
-  { market: 'Karimnagar', district: 'Karimnagar', state: 'Telangana' },
-  { market: 'Nizamabad', district: 'Nizamabad', state: 'Telangana' },
-  { market: 'Khammam', district: 'Khammam', state: 'Telangana' },
-  { market: 'Nalgonda', district: 'Nalgonda', state: 'Telangana' },
-]
-
-const MARKET_FACTOR: Record<string, number> = {
-  Kurnool: 0.95, Nellore: 1.0, Madanapalle: 1.05, Guntur: 1.02,
-  Vijayawada: 1.03, Anantapur: 0.94, Kadapa: 0.97, Visakhapatnam: 1.01,
-  Hyderabad: 1.08, Warangal: 0.99, Karimnagar: 0.98, Nizamabad: 1.0,
-  Khammam: 0.97, Nalgonda: 0.96,
-}
-
-const BASE_PRICE: Record<string, number> = {
-  Tomato: 1800, Onion: 2200, Potato: 1600, Brinjal: 2000, Cabbage: 1200,
-  Cauliflower: 1800, Bhindi: 2500, 'Chilli (Green)': 3000, Carrot: 2400,
-  Drumstick: 4000, 'Bottle Gourd': 1200, Banana: 2000, Mango: 4500,
-  Papaya: 1800, Pomegranate: 8000, 'Sweet Lime': 2500, Watermelon: 1200,
-  Guava: 3000, Paddy: 2100, Jowar: 2800, Maize: 2000, Wheat: 2200,
-  Bajra: 2400, Ragi: 3200, 'Red Gram': 7500, 'Dry Red Chilli': 12000,
-  Turmeric: 7000, Coriander: 8000, Garlic: 6000, Ginger: 5000,
-  Tamarind: 6000, Groundnut: 5500, Cotton: 6500, Sunflower: 4500,
-  Sesame: 9000,
-}
-
 function districtsForSelectedState(state: string): string[] {
   if (state === 'Andhra Pradesh') return AP_DISTRICTS
   if (state === 'Telangana') return TS_DISTRICTS
   return districtsForState(state)
-}
-
-function getReferenceRecords(crop: CropItem, state: string, district: string): MandiRecord[] {
-  let markets = MARKETS.filter((m) => state === 'All' || m.state === state)
-  if (district && district !== 'All') {
-    const dMatch = markets.filter((m) => m.district.toLowerCase() === district.toLowerCase())
-    if (dMatch.length) markets = dMatch
-  }
-  if (markets.length === 0) {
-    const districts = districtsForSelectedState(state)
-    markets = districts.slice(0, 8).map((d) => ({ market: d, district: d, state }))
-  }
-  if (markets.length === 0) {
-    markets = MARKETS.slice(0, 5)
-  }
-  const base = BASE_PRICE[crop.commodity] ?? 2000
-  const today = new Date().toLocaleDateString('en-IN')
-  return markets.map((m) => {
-    const factor = MARKET_FACTOR[m.market] ?? (0.95 + (m.market.charCodeAt(0) % 10) / 100)
-    const modal = Math.round(base * factor)
-    const min = Math.round(modal * 0.9)
-    const max = Math.round(modal * 1.1)
-    return {
-      state: m.state,
-      district: m.district,
-      market: m.market,
-      commodity: crop.commodity,
-      variety: 'Local',
-      grade: 'FAQ',
-      arrival_date: today,
-      min_price: min,
-      max_price: max,
-      modal_price: modal,
-      isEstimated: true,
-    }
-  })
 }
 
 export default function MandiPage() {
@@ -184,7 +111,6 @@ export default function MandiPage() {
   const [marketFilter, setMarketFilter] = useState<string>('All')
 
   const [records, setRecords] = useState<MandiRecord[]>([])
-  const [usedReference, setUsedReference] = useState<boolean>(false)
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
   const [missingKey, setMissingKey] = useState<boolean>(false)
@@ -201,7 +127,6 @@ export default function MandiPage() {
     setLoading(true)
     setError(null)
     setMissingKey(false)
-    setUsedReference(false)
     try {
       const params = new URLSearchParams()
       params.set('state', stateFilter)
@@ -222,17 +147,13 @@ export default function MandiPage() {
         return
       }
       const live = Array.isArray(data?.records) ? data.records : []
-      if (live.length > 0) {
-        setRecords(live)
-        setUsedReference(false)
-      } else {
-        setRecords(getReferenceRecords(selectedCrop, stateFilter, districtFilter))
-        setUsedReference(true)
+      setRecords(live)
+      if (data?.unavailable) {
+        setError(data?.message || t('లైవ్ APMC డేటా తాత్కాలికంగా అందుబాటులో లేదు. కొద్దిసేపటి తర్వాత మళ్లీ ప్రయత్నించండి.', 'Live APMC data is temporarily unavailable. Please try again shortly.'))
       }
     } catch {
       setError(t('నెట్‌వర్క్ లోపం.', 'Network error.'))
-      setRecords(getReferenceRecords(selectedCrop, stateFilter, districtFilter))
-      setUsedReference(true)
+      setRecords([])
     } finally {
       setLoading(false)
     }
@@ -253,7 +174,7 @@ export default function MandiPage() {
   })
 
   const selectedRate = exactRecord || records[0] || null
-  const hasExact = usedReference ? true : (Boolean(exactRecord) || (districtFilter === 'All' && marketFilter === 'All'))
+  const hasExact = Boolean(exactRecord) || (districtFilter === 'All' && marketFilter === 'All')
 
   const sortedRecords = [...records].sort((a, b) =>
     sortHigh ? b.modal_price - a.modal_price : a.modal_price - b.modal_price,
@@ -425,14 +346,6 @@ export default function MandiPage() {
 
         {!loading && !error && !missingKey && (
           <>
-            {usedReference && (
-              <div className="flex justify-center">
-                <span className="inline-flex items-center rounded-full bg-amber-100 border border-amber-300 px-3 py-1 text-xs font-bold text-amber-800">
-                  Estimated Market Reference (Live APMC offline)
-                </span>
-              </div>
-            )}
-
             {!hasExact && selectedRate && (
               <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-800">
                 {t(
@@ -512,9 +425,6 @@ export default function MandiPage() {
                       <div className="text-right">
                         <p className="text-sm font-extrabold text-[#16A34A]">₹{(r.modal_price / 100).toFixed(2)}/kg</p>
                         <p className="text-[10px] text-gray-500">₹{r.modal_price}/q</p>
-                        {r.isEstimated && (
-                          <span className="text-[9px] text-amber-700">est.</span>
-                        )}
                       </div>
                     </div>
                   ))}

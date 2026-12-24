@@ -69,19 +69,6 @@ const AP_MARKETS: Array<{ market: string; district: string; marketTe: string; di
   { market: 'RAJAHMUNDRY APMC', district: 'East Godavari', marketTe: 'రాజమండ్రి మండి', districtTe: 'తూర్పు గోదావరి' },
 ]
 
-const CROP_BASE: Record<string, number> = {
-  Tomato: 2500,
-  Chilli: 8000,
-  Onion: 2200,
-  Paddy: 2100,
-  Cotton: 7000,
-  Jowar: 3000,
-  'Ridge Gourd': 3000,
-  Banana: 1800,
-  Groundnut: 6000,
-  Turmeric: 9000,
-}
-
 function hash(value: string): number {
   let h = 0
   for (let i = 0; i < value.length; i += 1) h = (h * 31 + value.charCodeAt(i)) >>> 0
@@ -94,15 +81,6 @@ function distanceFor(market: string): number {
 
 function tonnesFor(market: string): number {
   return 120 + (hash(market + 't') % 900)
-}
-
-function fallbackPrice(crop: string, market: string): { min: number; max: number; modal: number } {
-  const base = CROP_BASE[crop] ?? 2500
-  const h = hash(crop + market)
-  const modal = base + (h % 500) - 250
-  const min = Math.round(modal * 0.9)
-  const max = Math.round(modal * 1.1)
-  return { min, max, modal }
 }
 
 function formatArrival(value: string): string {

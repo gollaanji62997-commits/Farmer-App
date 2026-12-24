@@ -268,8 +268,9 @@ export default function BuyerView() {
         const total = currentPrice * qty
         const orderId = `ord-${Date.now()}`
         const otp = String(Math.floor(1000 + Math.random() * 9000))
+        // Let Supabase generate the UUID primary key; store the local code in order_code.
         await supabase.from('orders').insert({
-          id: orderId,
+          order_code: orderId,
           buyer_name: 'Buyer',
           farmer_name: selectedLot.farmer,
           crop_name: selectedLot.title,
@@ -277,7 +278,7 @@ export default function BuyerView() {
           price_per_kg: currentPrice,
           total_amount: total,
           payment_mode: paymentMode,
-          status: 'PENDING',
+          status: 'pending',
           delivery_otp: otp,
           created_at: record.createdAt,
         })

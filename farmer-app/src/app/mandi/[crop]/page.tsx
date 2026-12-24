@@ -463,7 +463,7 @@ export default function MandiCropPage({ params }: { params: { crop: string } }) 
                 Official Agmarknet APMC • {formatArrivalDate(mainMarket?.arrival_date ?? '')}
               </span>
             ) : (
-              'sample mandi data'
+              'Live APMC data unavailable'
             )}
           </p>
         </section>
@@ -575,7 +575,7 @@ export default function MandiCropPage({ params }: { params: { crop: string } }) 
 
           {failed && (
             <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] text-amber-800">
-              Live prices did not load. The table shows estimated prices.
+              Live APMC data is temporarily unavailable. Please try again shortly.
             </p>
           )}
           {hint && (
