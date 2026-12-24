@@ -42,7 +42,12 @@ type Lot = {
   village: string
   qty: string
   price: string
+  priceNumber: number
   farmer: string
+  farmerPhone?: string
+  farmerVerified?: boolean
+  lat?: number
+  lng?: number
   grade: string
   rating: number
   emoji: string
@@ -58,6 +63,7 @@ const LOTS: Lot[] = [
     village: 'Madanapalle, Annamayya',
     qty: '500 kg',
     price: '₹26/kg',
+    priceNumber: 26,
     farmer: 'Ramaiah',
     grade: 'Verified Grade A',
     rating: 4.8,
@@ -69,6 +75,7 @@ const LOTS: Lot[] = [
     village: 'Kurnool',
     qty: '300 kg',
     price: '₹22/kg',
+    priceNumber: 22,
     farmer: 'Narayana',
     grade: 'Verified Grade A',
     rating: 4.6,
@@ -80,6 +87,7 @@ const LOTS: Lot[] = [
     village: 'Madanapalle, Annamayya',
     qty: '150 kg',
     price: '₹88/kg',
+    priceNumber: 88,
     farmer: 'Lakshmi Devi',
     grade: 'Verified Grade A',
     rating: 4.9,
@@ -93,17 +101,60 @@ const NOTIFICATIONS = [
   { title: 'Truck on the way', detail: 'Order #FF-2041 leaves Madanapalle at 4:00 PM.' },
 ]
 
+function mandiPerKg(record: any): number {
+  if (typeof record?.modal_price_per_kg === 'number') return record.modal_price_per_kg
+  if (typeof record?.price_per_kg === 'number') return record.price_per_kg
+  if (typeof record?.modal_price === 'number') return Math.round((record.modal_price / 100) * 100) / 100
+  return 0
+}
+
+function findMandiPrice(cropName: string, records: any[]): number | null {
+  const needle = cropName.trim().toLowerCase()
+  if (!needle) return null
+  for (const r of records) {
+    const commodity = String(r?.commodity || '').trim().toLowerCase()
+    if (!commodity) continue
+    if (commodity === needle) return mandiPerKg(r)
+    if (commodity.includes(needle) || needle.includes(commodity)) return mandiPerKg(r)
+  }
+  return null
+}
+
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371
+  const toRad = (v: number) => (v * Math.PI) / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLon = toRad(lon2 - lon1)
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2)
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+  return R * c
+}
+
 export default function BuyerView() {
   const router = useRouter()
   const user = useAuthStore((s) => s.user)
   const [query, setQuery] = useState('')
   const [pooledLots, setPooledLots] = useState<ReturnType<typeof loadPoolLots>>([])
   const [liveCrops, setLiveCrops] = useState<MarketplaceCrop[]>([])
+  const [mandiRecords, setMandiRecords] = useState<any[]>([])
+  const [buyerCoords, setBuyerCoords] = useState<{ lat: number; lng: number } | null>(null)
   useEffect(() => {
     setPooledLots(loadPoolLots())
     fetchMarketplaceCrops()
       .then((data) => setLiveCrops(data))
       .catch((err) => console.error('buyer live crops load error:', err))
+    fetch('/api/mandi?state=Andhra%20Pradesh', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => { if (d && Array.isArray(d.records)) setMandiRecords(d.records) })
+      .catch(() => {})
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => setBuyerCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        () => {},
+      )
+    }
   }, [])
   const [profileOpen, setProfileOpen] = useState(false)
   const [notifyOpen, setNotifyOpen] = useState(false)
@@ -123,7 +174,12 @@ export default function BuyerView() {
       village: crop.village || crop.location || '',
       qty: `${Number(crop.quantity_kg)} kg`,
       price: `₹${Number(crop.price_per_kg)}/kg`,
+      priceNumber: Number(crop.price_per_kg) || 0,
       farmer: crop.farmer_display_name,
+      farmerPhone: crop.farmer_phone,
+      farmerVerified: crop.farmer_verified === true,
+      lat: crop.lat ?? crop.latitude,
+      lng: crop.lng ?? crop.longitude,
       grade: 'Verified Grade A',
       rating: Number(crop.average_rating || 0),
       emoji: '🌾',
@@ -138,6 +194,7 @@ export default function BuyerView() {
       village: lot.village,
       qty: `${totalPooled(lot)} / ${lot.targetQuantity} ${lot.unit}`,
       price: 'Pooled',
+      priceNumber: 0,
       farmer: `${lot.contributions.length} farmers`,
       grade: 'Village Pool Lot',
       rating: 0,
@@ -145,7 +202,7 @@ export default function BuyerView() {
       isPool: true,
       farmers: lot.contributions.length,
     }))
-    const base = liveLots.length > 0 ? liveLots : LOTS
+    const base = liveLots
     return [...mappedPools, ...base]
   }, [pooledLots, liveLots])
 
@@ -363,7 +420,7 @@ export default function BuyerView() {
                           <p className="truncate text-sm font-bold text-gray-900">{lot.title}</p>
                           <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-gray-500">
                             <MapPin className="h-3 w-3 shrink-0 text-gray-400" />
-                            {lot.village}
+                            రైతు: {lot.farmer} | ఊరు: {lot.village || '—'}
                           </p>
                         </div>
                         <div className="shrink-0 text-right">
@@ -375,6 +432,17 @@ export default function BuyerView() {
                       </div>
 
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        {lot.lat != null && lot.lng != null && buyerCoords && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                            <MapPin className="h-3 w-3" />
+                            {haversineKm(buyerCoords.lat, buyerCoords.lng, lot.lat, lot.lng).toFixed(1)} km
+                          </span>
+                        )}
+                        {lot.farmerVerified && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                            Verified Farmer ✓
+                          </span>
+                        )}
                         <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-[#15803D]">
                           <BadgeCheck className="h-3 w-3" />
                           {lot.grade}
@@ -393,6 +461,37 @@ export default function BuyerView() {
                     </div>
                   </div>
 
+                  {!lot.isPool && (
+                    <div className="mt-2">
+                      {(() => {
+                        const mandiPrice = findMandiPrice(lot.title, mandiRecords)
+                        if (mandiPrice !== null && mandiPrice > 0) {
+                          const diff = mandiPrice - lot.priceNumber
+                          return (
+                            <div className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-[10px] space-y-0.5">
+                              <p className="font-semibold text-amber-800">
+                                మండి హోల్‌సేల్ ధర (Wholesale Price): ₹{mandiPrice.toFixed(2)}/kg
+                              </p>
+                              <p className="font-semibold text-emerald-700">
+                                రైతు డైరెక్ట్ ధర (Farmer Direct): ₹{lot.priceNumber.toFixed(2)}/kg
+                              </p>
+                              {diff > 0 && (
+                                <p className="font-bold text-emerald-700">
+                                  {`మండి కంటే ₹${diff.toFixed(2)}/kg తక్కువ — దళారులు లేరు`}
+                                </p>
+                              )}
+                            </div>
+                          )
+                        }
+                        return (
+                          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[10px] font-bold text-emerald-700">
+                            దళారులు లేరు — 100% నేరుగా రైతుకే (No Middlemen — Direct from Farmer)
+                          </div>
+                        )
+                      })()}
+                    </div>
+                  )}
+
                   <div className="mt-3 grid grid-cols-3 gap-2">
                     <button
                       type="button"
@@ -408,24 +507,46 @@ export default function BuyerView() {
                       className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2 py-2.5 text-[11px] font-bold text-[#15803D] transition-colors hover:bg-emerald-100"
                     >
                       <ShoppingCart className="h-3.5 w-3.5" />
-                      Buy Now
+                      Direct Order (నేరుగా ఆర్డర్ చేయండి)
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const phone = '9876543210'
-                        if (phone) {
-                          window.location.href = `tel:+91${phone}`
-                        } else {
-                          navigator.clipboard?.writeText(phone).catch(() => {})
-                          setNote(`Farmer ${lot.farmer}'s number copied to clipboard.`)
-                        }
-                      }}
-                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-gray-200 bg-white px-2 py-2.5 text-[11px] font-bold text-gray-700 transition-colors hover:bg-gray-50"
-                    >
-                      <Phone className="h-3.5 w-3.5" />
-                      Call Farmer
-                    </button>
+                    {(() => {
+                      const phoneDigits = String(lot.farmerPhone || '').replace(/\D/g, '')
+                      const wa = phoneDigits
+                        ? `https://wa.me/91${phoneDigits.length === 12 && phoneDigits.startsWith('91') ? phoneDigits.slice(2) : phoneDigits.length > 10 ? phoneDigits.slice(-10) : phoneDigits}?text=${encodeURIComponent(`Hello, I want to buy ${lot.title} (${lot.qty}) at ${lot.price}.`)}`
+                        : ''
+                      const maps = lot.lat != null && lot.lng != null
+                        ? `https://www.google.com/maps/search/?api=1&query=${lot.lat},${lot.lng}`
+                        : lot.village
+                        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(lot.village)}`
+                        : ''
+                      if (!wa && !maps) return null
+                      return (
+                        <div className="col-span-3 grid grid-cols-2 gap-2">
+                          {wa && (
+                            <a
+                              href={wa}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center justify-center gap-1 rounded-xl border border-green-200 bg-green-50 px-2 py-2.5 text-[11px] font-bold text-green-700 transition-colors hover:bg-green-100"
+                            >
+                              <Phone className="h-3.5 w-3.5" />
+                              WhatsApp
+                            </a>
+                          )}
+                          {maps && (
+                            <a
+                              href={maps}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center justify-center gap-1 rounded-xl border border-gray-200 bg-white px-2 py-2.5 text-[11px] font-bold text-gray-700 transition-colors hover:bg-gray-50"
+                            >
+                              <MapPin className="h-3.5 w-3.5" />
+                              Map
+                            </a>
+                          )}
+                        </div>
+                      )
+                    })()}
                   </div>
                 </Card>
               ))}
@@ -468,9 +589,7 @@ export default function BuyerView() {
           </div>
         </section>
 
-        <p className="px-1 text-center text-[10px] text-gray-400">
-          FreshFarm AI · Harvest lot data is a sample for this demo
-        </p>
+
       </main>
 
       <Dialog open={bidModalOpen} onOpenChange={setBidModalOpen}>

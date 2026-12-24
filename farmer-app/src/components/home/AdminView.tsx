@@ -107,6 +107,7 @@ export default function AdminView() {
         } catch (err) {
           console.error('admin orders load error:', err)
         }
+        if (active) loadTrustData()
       } catch (err) {
         console.error('admin kpi load error:', err)
       }
@@ -126,6 +127,79 @@ export default function AdminView() {
   const [, setVerifiedTick] = useState(0)
   const [notifyOpen, setNotifyOpen] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+
+  const [farmers, setFarmers] = useState<any[]>([])
+  const [disputes, setDisputes] = useState<any[]>([])
+  const [disputeFilter, setDisputeFilter] = useState<'all' | 'open' | 'resolved'>('all')
+  const [inputItems, setInputItems] = useState<any[]>([])
+
+  const filteredDisputes = disputes.filter((d) => {
+    if (disputeFilter === 'all') return true
+    if (disputeFilter === 'open') return d.status === 'open' || d.status === 'in_review'
+    return d.status === 'resolved'
+  })
+
+  const loadTrustData = async () => {
+    if (!isSupabaseConfigured) return
+    try {
+      const { data: fData } = await supabase
+        .from('profiles')
+        .select('id, full_name, phone, is_verified, created_at')
+        .eq('role', 'farmer')
+        .order('created_at', { ascending: false })
+      setFarmers(fData || [])
+    } catch (err) {
+      console.error('farmers load error:', err)
+    }
+    try {
+      const { data: dData } = await supabase
+        .from('disputes')
+        .select('*')
+        .order('created_at', { ascending: false })
+      setDisputes(dData || [])
+    } catch (err) {
+      console.error('disputes load error:', err)
+    }
+    try {
+      const { data: iData } = await supabase
+        .from('inputs_catalog')
+        .select('*')
+        .order('created_at', { ascending: false })
+      setInputItems(iData || [])
+    } catch (err) {
+      console.error('inputs load error:', err)
+    }
+  }
+
+  const setFarmerVerified = async (id: string, value: boolean) => {
+    try {
+      await supabase.from('profiles').update({ is_verified: value }).eq('id', id)
+      setFarmers((prev) => prev.map((f) => (f.id === id ? { ...f, is_verified: value } : f)))
+      setNote(value ? 'Farmer verified.' : 'Farmer verification revoked.')
+    } catch (err) {
+      console.error('farmer verify error:', err)
+    }
+  }
+
+  const updateDisputeStatus = async (id: string, status: string) => {
+    try {
+      await supabase.from('disputes').update({ status }).eq('id', id)
+      setDisputes((prev) => prev.map((d) => (d.id === id ? { ...d, status } : d)))
+      setNote(`Dispute marked ${status}.`)
+    } catch (err) {
+      console.error('dispute update error:', err)
+    }
+  }
+
+  const setInputStatus = async (id: string, status: string) => {
+    try {
+      await supabase.from('inputs_catalog').update({ approval_status: status }).eq('id', id)
+      setInputItems((prev) => prev.map((i) => (i.id === id ? { ...i, approval_status: status } : i)))
+      setNote(`Input item ${status}.`)
+    } catch (err) {
+      console.error('input status error:', err)
+    }
+  }
 
   const decide = (row: QueueRow, ok: boolean) => {
     setQueue((prev) => prev.filter((item) => item.id !== row.id))
@@ -363,6 +437,140 @@ export default function AdminView() {
                 </Card>
               )
             })}
+          </div>
+        </section>
+
+        {/* Farmer verification */}
+        <section>
+          <SectionHeading title="Farmer Verification (వెరిఫై చేయి)" />
+          <div className="space-y-2.5">
+            {farmers.length === 0 ? (
+              <Card className="p-4 text-center text-sm text-gray-500">No farmers found.</Card>
+            ) : (
+              farmers.map((f) => (
+                <Card key={f.id} className="flex items-center gap-3 p-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-bold text-gray-900">{f.full_name || 'Farmer'}</p>
+                    <p className="truncate text-[10px] text-gray-500">
+                      {f.phone || '—'} · {f.is_verified ? 'Verified Farmer ✓' : 'Pending'}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setFarmerVerified(f.id, true)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#7C3AED] px-2.5 py-1.5 text-[10px] font-bold text-white transition-colors hover:bg-[#166534]"
+                    >
+                      Approve (వెరిఫై చేయి)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFarmerVerified(f.id, false)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-[10px] font-bold text-gray-600 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      Revoke / Reject
+                    </button>
+                  </div>
+                </Card>
+              ))
+            )}
+          </div>
+        </section>
+
+        {/* Disputes */}
+        <section>
+          <SectionHeading title="Disputes / Complaints (Mosam Nivarana)" />
+          <div className="mb-2 flex gap-2">
+            {(['all', 'open', 'resolved'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setDisputeFilter(f)}
+                className={`rounded-full px-3 py-1 text-[10px] font-bold border ${
+                  disputeFilter === f
+                    ? 'bg-[#7C3AED] text-white border-[#7C3AED]'
+                    : 'bg-white text-gray-600 border-gray-200'
+                }`}
+              >
+                {f === 'all' ? 'All' : f === 'open' ? 'Open' : 'Resolved'}
+              </button>
+            ))}
+          </div>
+          <div className="space-y-2.5">
+            {filteredDisputes.length === 0 ? (
+              <Card className="p-4 text-center text-sm text-gray-500">No disputes.</Card>
+            ) : (
+              filteredDisputes.map((d) => (
+                <Card key={d.id} className="p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] font-bold text-gray-900">
+                        {d.issue_type || 'Other'} · Order #{d.order_id || '—'}
+                      </p>
+                      <p className="truncate text-[10px] text-gray-500">
+                        {d.raised_by_name || 'User'} ({d.role || '—'}) · {d.status}
+                      </p>
+                    </div>
+                  </div>
+                  {d.description && (
+                    <p className="text-xs text-gray-600">{d.description}</p>
+                  )}
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => updateDisputeStatus(d.id, 'in_review')}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[10px] font-bold text-amber-700 transition-colors hover:bg-amber-100"
+                    >
+                      In Review
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateDisputeStatus(d.id, 'resolved')}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#7C3AED] px-2.5 py-1.5 text-[10px] font-bold text-white transition-colors hover:bg-[#166534]"
+                    >
+                      Resolved
+                    </button>
+                  </div>
+                </Card>
+              ))
+            )}
+          </div>
+        </section>
+
+        {/* Input store approval */}
+        <section>
+          <SectionHeading title="Input Store Approval" />
+          <div className="space-y-2.5">
+            {inputItems.length === 0 ? (
+              <Card className="p-4 text-center text-sm text-gray-500">No input items.</Card>
+            ) : (
+              inputItems.map((item) => (
+                <Card key={item.id} className="flex items-center gap-3 p-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-bold text-gray-900">{item.name}</p>
+                    <p className="truncate text-[10px] text-gray-500">
+                      {item.category} · {item.approval_status || 'pending'}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setInputStatus(item.id, 'approved')}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#7C3AED] px-2.5 py-1.5 text-[10px] font-bold text-white transition-colors hover:bg-[#166534]"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInputStatus(item.id, 'rejected')}
+                      className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-[10px] font-bold text-gray-600 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </Card>
+              ))
+            )}
           </div>
         </section>
 

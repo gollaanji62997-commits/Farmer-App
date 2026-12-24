@@ -7,13 +7,17 @@ import {
   Leaf,
   Bell,
   Sprout,
-  CloudSun,
   Mic,
   Home as HomeIcon,
   Package,
   User,
 } from 'lucide-react'
 import VoiceSellModal from '@/components/VoiceSellModal'
+import VoiceWeatherGuard from '@/components/VoiceWeatherGuard'
+import GovernmentSchemes from '@/components/GovernmentSchemes'
+import InputStore from '@/components/InputStore'
+import LearnFarmingVideos from '@/components/LearnFarmingVideos'
+import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 
 type FfUser = { name?: string; email?: string; role?: string; village?: string }
 
@@ -29,9 +33,37 @@ export default function FarmerView() {
     } catch {
       setUser(null)
     }
+    if (!isSupabaseConfigured) return
+    let active = true
+    const load = async () => {
+      try {
+        const { data: authData } = await supabase.auth.getUser()
+        const authUser = authData?.user
+        if (!authUser || !active) return
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('full_name')
+          .eq('id', authUser.id)
+          .maybeSingle()
+        const name =
+          (profile as { full_name?: string } | null)?.full_name ||
+          (authUser.user_metadata as { full_name?: string } | undefined)?.full_name ||
+          authUser.email?.split('@')[0] ||
+          ''
+        if (name && active) {
+          setUser((prev) => ({ ...(prev || {}), name }))
+        }
+      } catch {
+        // keep fallback
+      }
+    }
+    load()
+    return () => {
+      active = false
+    }
   }, [])
 
-  const userName = user?.name?.trim() || 'రైతు గారు'
+  const userName = user?.name?.trim() || 'రైతు'
 
   const tiles = [
     {
@@ -42,18 +74,18 @@ export default function FarmerView() {
       action: () => setVoiceOpen(true),
     },
     {
+      labelTe: 'రవాణా పూలింగ్',
+      labelEn: 'Transport Pooling',
+      bg: 'bg-sky-50 border-sky-200',
+      icon: '🚚',
+      href: '/trucks',
+    },
+    {
       labelTe: 'మండి ధరలు',
       labelEn: 'Mandi Prices',
       bg: 'bg-blue-50 border-blue-200',
       icon: '📊',
       href: '/mandi',
-    },
-    {
-      labelTe: 'లైవ్ వాతావరణం',
-      labelEn: 'Live Weather',
-      bg: 'bg-sky-50 border-sky-200',
-      icon: '🌦️',
-      href: '/weather',
     },
     {
       labelTe: 'వీడియోలు & సలహాలు',
@@ -79,9 +111,9 @@ export default function FarmerView() {
   ]
 
   return (
-    <div className="min-h-screen w-full max-w-md mx-auto bg-[#F4F7F5] text-gray-900 antialiased pb-32">
+    <div className="min-h-screen w-full max-w-md mx-auto bg-[#F4F7F5] text-gray-900 antialiased pb-28">
       {/* Top Green Header */}
-      <header className="sticky top-0 z-30 bg-[#16A34A] text-white">
+      <header className="sticky top-0 z-30 bg-[#16A34A] text-white pt-6">
         <div className="flex items-center justify-between gap-2 px-4 py-3">
           <div className="flex items-center gap-2">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20">
@@ -106,22 +138,8 @@ export default function FarmerView() {
       </header>
 
       <main className="space-y-4 px-4 pt-4">
-        {/* Live Weather Strip */}
-        <Link
-          href="/weather"
-          className="block rounded-2xl bg-white shadow-sm border border-gray-100 p-4"
-        >
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50 text-sky-600 text-xl">
-              🌦️
-            </span>
-            <div className="flex-1">
-              <p className="text-sm font-bold text-gray-900">Live Weather</p>
-              <p className="text-xs text-gray-500">లైవ్ వాతావరణం • Tap for Live Satellite Weather</p>
-            </div>
-            <CloudSun className="h-5 w-5 text-sky-500" />
-          </div>
-        </Link>
+        {/* Live Weather */}
+        <VoiceWeatherGuard defaultLat={13.8421} defaultLon={77.7985} defaultVillageTe="హరేసముద్రం" defaultVillageEn="Haresamudram" />
 
         {/* Hero AI Crop Doctor Banner */}
         <Link
@@ -164,6 +182,13 @@ export default function FarmerView() {
               </button>
             )
           })}
+        </div>
+
+        {/* Lower section: schemes, input store, videos */}
+        <div className="space-y-4 pt-2">
+          <GovernmentSchemes />
+          <InputStore />
+          <LearnFarmingVideos />
         </div>
       </main>
 

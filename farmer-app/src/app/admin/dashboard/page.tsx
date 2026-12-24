@@ -220,12 +220,12 @@ export default function AdminDashboard() {
             </div>
           </CardContent>
         </Card>
-        <Card className="cursor-pointer hover:shadow-md transition-shadow">
+        <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => (window.location.href = '/admin/escrow')}>
           <CardContent className="p-6">
             <div className="flex items-center gap-4">
-              <ShoppingBag className="h-10 w-10 text-purple-500" />
+              <ShoppingBag className="h-10 w-10 text-indigo-500" />
               <div>
-                <p className="text-sm text-muted-foreground">{t('manageAllOrders')}</p>
+                <p className="text-sm text-muted-foreground">Escrow Transactions</p>
                 <p className="font-semibold">{orders.length} orders</p>
               </div>
             </div>

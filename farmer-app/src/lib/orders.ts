@@ -15,6 +15,10 @@ export interface SupabaseOrderRow {
   delivery_address: string | Record<string, unknown> | null
   delivery_otp?: string | null
   otp?: string | null
+  payment_status?: string | null
+  upi_ref_id?: string | null
+  escrow_amount?: number | null
+  escrow_released_at?: string | null
   crop_name?: string | null
   village?: string | null
   buyer_name?: string | null
@@ -49,6 +53,10 @@ export interface NewOrderRow {
 export interface RemoteOrder extends Order {
   otp?: string
   deliveryOtp?: string
+  paymentStatus?: string
+  upiRefId?: string
+  escrowAmount?: number
+  escrowReleasedAt?: string
   isRemote: true
   cropName?: string
   village?: string
@@ -219,21 +227,6 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
       for (const p of currentPayload) delete p[missingCol]
       continue
     }
-    // Handle live columns typed as uuid when a non-UUID (e.g. Firebase) id is sent.
-    if (msg.toLowerCase().includes('invalid input syntax for type uuid')) {
-      const uuidCols = ['crop_id', 'buyer_id', 'farmer_id']
-      let removed = false
-      for (const col of uuidCols) {
-        if (currentPayload.some((p) => Object.prototype.hasOwnProperty.call(p, col))) {
-          const val = currentPayload[0]?.[col]
-          if (!isValidUuid(val)) {
-            for (const p of currentPayload) delete p[col]
-            removed = true
-          }
-        }
-      }
-      if (removed) continue
-    }
     break
   }
 
@@ -250,6 +243,7 @@ function mapOrderRows(
   crops: Map<string, { name: string; image: string }>,
   profiles: Map<string, { full_name?: string; phone?: string }>,
   lots: Map<string, { name: string; village?: string }> = new Map(),
+  includeOtp: boolean = true,
 ): RemoteOrder[] {
   return rows.map((row) => {
     const created = row.created_at ? new Date(row.created_at) : new Date()
@@ -271,7 +265,7 @@ function mapOrderRows(
     const totalPrice = Number(row.total_price) || 0
     const pricePerUnit = quantity > 0 ? totalPrice / quantity : totalPrice
     const deliveryText = addressToText(row.delivery_address)
-    const orderOtp = String(row.otp ?? row.delivery_otp ?? '')
+    const orderOtp = includeOtp ? String(row.otp ?? row.delivery_otp ?? '') : ''
     const buyerProfile = row.buyer_id ? profiles.get(String(row.buyer_id)) : undefined
     const farmerProfile = row.farmer_id ? profiles.get(String(row.farmer_id)) : undefined
     const buyerName = buyerProfile?.full_name || 'Buyer'
@@ -360,13 +354,17 @@ function mapOrderRows(
       farmerPhone: farmerProfile?.phone,
       deliveryAddressText: deliveryText,
       village: village || deliveryText,
-      otp: orderOtp,
-      deliveryOtp: orderOtp,
+      otp: includeOtp ? orderOtp : '',
+      deliveryOtp: includeOtp ? orderOtp : '',
+      paymentStatus: typeof row.payment_status === 'string' ? row.payment_status : undefined,
+      upiRefId: typeof row.upi_ref_id === 'string' ? row.upi_ref_id : undefined,
+      escrowAmount: row.escrow_amount === null || row.escrow_amount === undefined ? undefined : Number(row.escrow_amount),
+      escrowReleasedAt: typeof row.escrow_released_at === 'string' ? row.escrow_released_at : undefined,
     }
   })
 }
 
-async function enrichRows(rows: SupabaseOrderRow[]): Promise<RemoteOrder[]> {
+async function enrichRows(rows: SupabaseOrderRow[], includeOtp: boolean = true): Promise<RemoteOrder[]> {
   if (rows.length === 0) return []
 
   const cropIds = Array.from(
@@ -451,12 +449,11 @@ async function enrichRows(rows: SupabaseOrderRow[]): Promise<RemoteOrder[]> {
     }
   }
 
-  return mapOrderRows(rows, crops, profiles, lots)
+  return mapOrderRows(rows, crops, profiles, lots, includeOtp)
 }
 
 export async function fetchOrdersForFarmer(farmerId: string): Promise<RemoteOrder[]> {
-  if (!isValidUuid(farmerId)) {
-    console.warn('fetchOrdersForFarmer skipped: invalid UUID', farmerId)
+  if (!farmerId || !String(farmerId).trim()) {
     return []
   }
 
@@ -471,7 +468,7 @@ export async function fetchOrdersForFarmer(farmerId: string): Promise<RemoteOrde
     throw new Error(error.message || 'Could not load orders')
   }
 
-  return enrichRows((data ?? []) as SupabaseOrderRow[])
+  return enrichRows((data ?? []) as SupabaseOrderRow[], false)
 }
 
 export async function fetchOrdersForBuyer(buyerId: string): Promise<RemoteOrder[]> {
@@ -491,7 +488,7 @@ export async function fetchOrdersForBuyer(buyerId: string): Promise<RemoteOrder[
       return []
     }
 
-    return enrichRows((data ?? []) as SupabaseOrderRow[])
+    return enrichRows((data ?? []) as SupabaseOrderRow[], true)
   } catch (err) {
     console.warn('buyer orders fetch exception:', err)
     return []
@@ -528,4 +525,10 @@ export async function updateOrderStatusInSupabase(orderId: string, status: Order
     throw new Error(error.message || 'Could not update order status')
   }
   return data
+}
+
+export async function fetchBuyerOrderOtpMap(): Promise<Record<string, string>> {
+  // Plain OTPs are no longer stored server-side (only a SHA-256 hash is).
+  // Buyers keep the plain OTP returned at payment time in local storage.
+  return {}
 }

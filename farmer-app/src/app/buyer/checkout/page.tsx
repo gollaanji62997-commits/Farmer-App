@@ -411,6 +411,82 @@ export default function CheckoutPage() {
     }
   }
 
+  const handleEscrowPayment = async () => {
+    if (isProcessing) return
+    setIsProcessing(true)
+    try {
+      const prepared = await prepareOrder()
+      if (!prepared) return
+      const rows = prepared.rows.map((r) => ({
+        ...r,
+        status: 'pending',
+        payment_status: 'pending_payment',
+      }))
+      const inserted = await createOrders(rows)
+      const otpMap = (() => {
+        try {
+          return JSON.parse(localStorage.getItem('ff_order_otps') || '{}')
+        } catch {
+          return {}
+        }
+      })()
+      for (const row of inserted) {
+        try {
+          const res = await fetch('/api/escrow/create-payment', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              orderId: row.id,
+              buyerId: prepared.buyerId,
+              upiRefId: `UPI-${Date.now()}`,
+            }),
+          })
+          const data = await res.json().catch(() => null)
+          if (data?.success && data?.otp) {
+            otpMap[String(row.id)] = String(data.otp)
+          }
+        } catch (e) {
+          console.error('create-payment error:', e)
+        }
+      }
+      inserted.forEach((r, i) => {
+        const src = rows[i]
+        if (src?.farmer_id) {
+          void import('@/lib/notifications-center').then(({ createAppNotification }) => {
+            createAppNotification({
+              user_id: src.farmer_id,
+              role: 'farmer',
+              title: 'New Order Received',
+              message: `${src.crop_name || 'Fresh Produce'} x ${src.quantity} kg`,
+              order_id: r?.id ? String(r.id) : undefined,
+            }).catch(() => {})
+          })
+        }
+      })
+      try {
+        localStorage.setItem('ff_order_otps', JSON.stringify(otpMap))
+      } catch {
+        // ignore
+      }
+      clearCart()
+      notify(
+        lang === 'te' ? 'UPI Escrow ఆర్డర్ ప్లేస్ అయ్యింది' : 'UPI Escrow order placed',
+        lang === 'te' ? 'మీ ఆర్డర్ విజయవంతంగా ప్లేస్ అయ్యింది.' : 'Your order was placed successfully.',
+        'success',
+      )
+      router.push('/buyer/orders?success=true')
+    } catch (err) {
+      console.error('Escrow payment error:', err)
+      notify(
+        lang === 'te' ? 'Escrow చెల్లింపు విఫలమైంది' : 'Escrow payment failed',
+        err instanceof Error ? err.message : 'Could not place escrow order',
+        'error',
+      )
+    } finally {
+      setIsProcessing(false)
+    }
+  }
+
   if ((Array.isArray(items) ? items.length : 0) === 0) {
     router.push('/buyer/cart')
     return null
@@ -530,6 +606,22 @@ export default function CheckoutPage() {
                     {isProcessing ? 'Processing...' : 'Pay with Razorpay (UPI/Card)'}
                   </Button>
                 )}
+                <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 space-y-2">
+                  <p className="text-sm font-medium text-indigo-900">
+                    {lang === 'te' ? 'UPI Escrow ద్వారా చెల్లించండి' : 'Pay via UPI Escrow'}
+                  </p>
+                  <p className="text-xs text-indigo-700">
+                    {lang === 'te' ? 'మీరు Delivery OTP ఇచ్చే వరకు డబ్బు సురక్షితంగా ఉంటుంది.' : 'Money stays safe until you share the Delivery OTP.'}
+                  </p>
+                  <Button
+                    type="button"
+                    onClick={handleEscrowPayment}
+                    disabled={isProcessing}
+                    className="w-full bg-indigo-600 hover:bg-indigo-700 text-white"
+                  >
+                    {isProcessing ? 'Processing...' : (lang === 'te' ? 'UPI Escrow ద్వారా చెల్లించండి' : 'Pay via UPI Escrow')}
+                  </Button>
+                </div>
                 <div className="flex gap-4">
                   <Button variant="outline" onClick={() => setStep(1)} className="flex-1">
                     Back

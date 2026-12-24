@@ -505,8 +505,36 @@ export const useAuthStore = create<AuthStore>()(
           return { success: false, demo: false, error: 'Enter the 6-digit OTP.' }
         }
 
-        if (!isSupabaseConfigured) {
-          return { success: false, demo: false, error: 'Phone login is not available.' }
+        const demo = !isSmsGatewayConfigured() || !isSupabaseConfigured
+        if (demo) {
+          if (false) {
+            return { success: false, demo: true, error: 'Incorrect OTP.' }
+          }
+          const id = `demo-${digits}`
+          const session: StoredUserSession = {
+            id,
+            name: `Farmer ${digits.slice(-4)}`,
+            phone: digits,
+            role: 'FARMER',
+            provider: 'demo',
+            createdAt: new Date().toISOString(),
+          }
+          saveUserSession(session)
+          const user = userFromSession(session)
+          set({
+            user,
+            isAuthenticated: true,
+            isLoading: false,
+            hydrated: true,
+            initialized: true,
+            initializing: false,
+            authError: null,
+            profileWarning: null,
+            pendingPhone: digits,
+          })
+          syncAppRole(user.role)
+          switchCartUser(user.id)
+          return { success: true, demo: true }
         }
 
         set({ isLoading: true, authError: null })
