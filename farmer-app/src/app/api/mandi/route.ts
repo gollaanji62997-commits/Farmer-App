@@ -157,10 +157,19 @@ export async function GET(req: NextRequest) {
     if (existing) {
       fetched = { cached: existing, stale: true }
     } else {
-      const message = err instanceof Error ? err.message : 'Could not reach data.gov.in.'
+      // No real cached data yet: never return estimated/dummy data.
       return NextResponse.json(
-        { error: 'FETCH_FAILED', message },
-        { status: 502 },
+        {
+          success: true,
+          source: 'official_agmarknet',
+          records: [],
+          total: 0,
+          upstreamTotal: 0,
+          updatedAt: null,
+          unavailable: true,
+          message: 'Live APMC data is temporarily unavailable. Please try again shortly.',
+        },
+        { status: 200 },
       )
     }
   }
