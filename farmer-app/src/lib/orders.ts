@@ -186,9 +186,6 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
     const otp = row.delivery_otp || String(Math.floor(1000 + Math.random() * 9000))
     const status = row.status || 'pending'
     const base: Record<string, unknown> = {
-      crop_id: row.crop_id,
-      buyer_id: buyerId,
-      farmer_id: row.farmer_id,
       quantity: row.quantity,
       quantity_kg: row.quantity_kg ?? row.quantity,
       total_price: row.total_price,
@@ -198,6 +195,10 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
       delivery_otp: otp,
       otp,
     }
+    // Only send UUID-shaped values to UUID columns; never a human-readable code.
+    if (isValidUuid(row.crop_id)) base.crop_id = row.crop_id
+    if (isValidUuid(String(buyerId ?? ''))) base.buyer_id = buyerId
+    if (isValidUuid(row.farmer_id)) base.farmer_id = row.farmer_id
     if (row.payment_mode) base.payment_mode = row.payment_mode
     if (row.payment_status) base.payment_status = row.payment_status
     if (row.price_per_kg !== undefined) base.price_per_kg = row.price_per_kg
@@ -226,6 +227,22 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
     if (missingCol && currentPayload.some((p) => Object.prototype.hasOwnProperty.call(p, missingCol))) {
       for (const p of currentPayload) delete p[missingCol]
       continue
+    }
+    if (msg.toLowerCase().includes('invalid input syntax for type uuid')) {
+      const uuidCols = ['id', 'order_id', 'listing_id', 'crop_id', 'buyer_id', 'farmer_id', 'product_id', 'lot_id']
+      let removed = false
+      for (const col of uuidCols) {
+        if (currentPayload.some((p) => Object.prototype.hasOwnProperty.call(p, col))) {
+          const allValid = currentPayload.every(
+            (p) => !Object.prototype.hasOwnProperty.call(p, col) || isValidUuid(p[col]),
+          )
+          if (!allValid) {
+            for (const p of currentPayload) delete p[col]
+            removed = true
+          }
+        }
+      }
+      if (removed) continue
     }
     break
   }

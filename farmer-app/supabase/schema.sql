@@ -99,7 +99,8 @@ create table if not exists bids (
 
 -- Orders (direct, no middleman)
 create table if not exists orders (
-  id text primary key,
+  id uuid primary key default uuid_generate_v4(),
+  order_code text,
   crop_id text,
   buyer_id text,
   buyer_name text,

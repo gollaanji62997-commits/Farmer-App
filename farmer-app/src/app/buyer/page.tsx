@@ -14,6 +14,7 @@ import {
 import OrderChatDrawer from '@/components/OrderChatDrawer'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth-store'
+import { isValidUuid } from '@/lib/utils'
 
 type Lang = 'te' | 'en'
 
@@ -165,10 +166,10 @@ export default function BuyerPage() {
       ],
     }
     // Build payload and insert, dropping columns missing from the live DB.
+    // Never send the human-readable code (FF-...) or any non-UUID string to a UUID column.
+    // Let Supabase auto-generate the UUID primary key and store the code in order_code.
     const basePayload: Record<string, unknown> = {
-      id,
-      buyer_id: buyerId,
-      farmer_id: orderModal.farmerId || orderModal.farmerName,
+      order_code: id,
       crop_name: orderModal.crop,
       quantity: qty,
       quantity_kg: qty,
@@ -185,6 +186,8 @@ export default function BuyerPage() {
       farmer_name: orderModal.farmerName,
       created_at: createdAt,
     }
+    if (isValidUuid(String(buyerId))) basePayload.buyer_id = buyerId
+    if (isValidUuid(String(orderModal.farmerId || ''))) basePayload.farmer_id = orderModal.farmerId
     try {
       const currentPayload = { ...basePayload }
       let lastError: any = null
@@ -202,7 +205,7 @@ export default function BuyerPage() {
           continue
         }
         if (msg.toLowerCase().includes('invalid input syntax for type uuid')) {
-          const uuidCols = ['crop_id', 'buyer_id', 'farmer_id']
+          const uuidCols = ['id', 'order_id', 'listing_id', 'crop_id', 'buyer_id', 'farmer_id', 'product_id', 'lot_id']
           let removed = false
           for (const col of uuidCols) {
             if (Object.prototype.hasOwnProperty.call(currentPayload, col)) {
