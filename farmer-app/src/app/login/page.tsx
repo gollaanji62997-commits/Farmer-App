@@ -51,7 +51,6 @@ export default function LoginPage() {
 
   // Signup OTP flow state.
   const [signupStep, setSignupStep] = useState<'form' | 'otp'>('form')
-  const [generatedOtp, setGeneratedOtp] = useState('')
   const [otpInput, setOtpInput] = useState('')
   const [sendingOtp, setSendingOtp] = useState(false)
   const [verifying, setVerifying] = useState(false)
@@ -107,7 +106,6 @@ export default function LoginPage() {
 
   const resetOtpState = () => {
     setSignupStep('form')
-    setGeneratedOtp('')
     setOtpInput('')
     setSendingOtp(false)
     setVerifying(false)
@@ -172,22 +170,20 @@ export default function LoginPage() {
       return
     }
 
-    const trimmedEmail = email.trim().toLowerCase()
-    const newOtp = String(Math.floor(100000 + Math.random() * 900000))
+          const trimmedEmail = email.trim().toLowerCase()
 
     setSendingOtp(true)
     try {
       const res = await fetch('/api/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: trimmedEmail, otp: newOtp, purpose: 'login' }),
+        body: JSON.stringify({ email: trimmedEmail, purpose: 'signup' }),
       })
       const data = await res.json().catch(() => ({} as any))
       if (!res.ok || !data?.success) {
         setError(data?.error || 'Failed to send OTP. Please try again.')
         return
       }
-      setGeneratedOtp(newOtp)
       setOtpInput('')
       setSignupStep('otp')
       setOtpInfo('OTP sent to your email. / ఓటీపీ మీ ఇమెయిల్‌కు పంపబడింది.')
@@ -207,13 +203,19 @@ export default function LoginPage() {
       setOtpError('Enter the 6-digit OTP. / 6-అంకెల OTP వేయండి.')
       return
     }
-    if (trimmed !== generatedOtp) {
-      setOtpError(`OTP does not match. Please enter ${generatedOtp}`)
-      return
-    }
-
     setVerifying(true)
     try {
+      const verifyRes = await fetch('/api/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim().toLowerCase(), otp: trimmed, purpose: 'signup' }),
+      })
+      const verifyData = await verifyRes.json().catch(() => ({} as any))
+      if (!verifyRes.ok || !verifyData?.success) {
+        setOtpError(verifyData?.error || 'Invalid or expired OTP. / OTP తప్పు లేదా గడువు ముగిసింది.')
+        setVerifying(false)
+        return
+      }
       const trimmedName = name.trim()
       const trimmedEmail = email.trim().toLowerCase()
       const trimmedVillage = village.trim()

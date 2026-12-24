@@ -1,14 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server'
 import * as nodemailer from 'nodemailer'
+import {
+  readOtpRecord,
+  writeOtpRecord,
+  generateOtp,
+  hashOtp,
+  OTP_TTL_MS,
+  RESEND_COOLDOWN_MS,
+  SEND_WINDOW_MS,
+  MAX_SENDS,
+} from '../_lib/otp'
 
 type SendOtpRequest = {
   email?: string
-  otp?: string
   purpose?: string
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const OTP_REGEX = /^\d{4,6}$/
+const ALLOWED_PURPOSES = new Set(['signup', 'login', 'admin_login', 'verification', 'password_reset'])
 
 function escapeHtml(value: string): string {
   return value
@@ -24,41 +33,58 @@ export async function POST(req: NextRequest) {
   try {
     body = (await req.json()) as SendOtpRequest
   } catch {
-    return NextResponse.json(
-      { success: false, error: 'Invalid request body.' },
-      { status: 400 }
-    )
+    return NextResponse.json({ success: false, error: 'Invalid request body.' }, { status: 400 })
   }
 
-  const email = (body?.email || '').trim()
-  const otp = (body?.otp || '').trim()
+  const email = (body?.email || '').trim().toLowerCase()
   const purpose = (body?.purpose || 'verification').trim() || 'verification'
 
   if (!email || !EMAIL_REGEX.test(email)) {
-    return NextResponse.json(
-      { success: false, error: 'Invalid email format.' },
-      { status: 400 }
-    )
+    return NextResponse.json({ success: false, error: 'Invalid email format.' }, { status: 400 })
+  }
+  if (!ALLOWED_PURPOSES.has(purpose)) {
+    return NextResponse.json({ success: false, error: 'Invalid purpose.' }, { status: 400 })
   }
 
-  if (!otp || !OTP_REGEX.test(otp)) {
-    return NextResponse.json(
-      { success: false, error: 'OTP must be 4 to 6 digits.' },
-      { status: 400 }
-    )
-  }
+  const now = Date.now()
+  const existing = await readOtpRecord()
 
-  try {
-    const gmailUser = process.env.GMAIL_USER
-    const gmailPass = process.env.GMAIL_APP_PASSWORD
-
-    if (!gmailUser || !gmailPass) {
+  let sendCount = 1
+  let windowStart = now
+  if (existing && existing.email === email && existing.purpose === purpose) {
+    if (now - existing.lastSentAt < RESEND_COOLDOWN_MS) {
       return NextResponse.json(
-        { success: false, error: 'Email service is not configured. Missing Gmail credentials.' },
-        { status: 500 }
+        { success: false, error: 'Please wait before requesting another OTP.' },
+        { status: 429 },
       )
     }
+    if (now - existing.windowStart <= SEND_WINDOW_MS) {
+      windowStart = existing.windowStart
+      sendCount = existing.sendCount + 1
+      if (sendCount > MAX_SENDS) {
+        return NextResponse.json(
+          { success: false, error: 'Too many OTP requests. Please try again later.' },
+          { status: 429 },
+        )
+      }
+    } else {
+      sendCount = 1
+      windowStart = now
+    }
+  }
 
+  const gmailUser = process.env.GMAIL_USER
+  const gmailPass = process.env.GMAIL_APP_PASSWORD
+  if (!gmailUser || !gmailPass) {
+    return NextResponse.json(
+      { success: false, error: 'Email service is not configured. Missing Gmail credentials.' },
+      { status: 500 },
+    )
+  }
+
+  const otp = generateOtp()
+
+  try {
     const transporter = nodemailer.createTransport({
       service: 'gmail',
       auth: { user: gmailUser, pass: gmailPass },
@@ -77,7 +103,7 @@ export async function POST(req: NextRequest) {
           ${safeOtp}
         </p>
         <p style="color: #6B7280; font-size: 13px; margin: 0 0 8px;">
-          This OTP is valid for a short time. Do not share it with anyone.
+          This OTP is valid for 10 minutes. Do not share it with anyone.
         </p>
         <hr style="border: none; border-top: 1px solid #E5E7EB; margin: 16px 0;" />
         <p style="color: #374151; font-size: 13px; margin: 0 0 4px;">
@@ -96,10 +122,23 @@ export async function POST(req: NextRequest) {
       subject: 'FreshFarm AI Verification OTP',
       html,
     })
-
-    return NextResponse.json({ success: true })
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to send OTP email.'
     return NextResponse.json({ success: false, error: message }, { status: 500 })
   }
+
+  const record = {
+    email,
+    purpose,
+    hash: hashOtp(otp),
+    expiresAt: now + OTP_TTL_MS,
+    attempts: 0,
+    sendCount,
+    windowStart,
+    lastSentAt: now,
+  }
+
+  const res = NextResponse.json({ success: true })
+  writeOtpRecord(res, record)
+  return res
 }
