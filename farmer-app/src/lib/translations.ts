@@ -82,7 +82,6 @@ export type TranslationKey =
   | 'verifyOtp'
   | 'resendOtp'
   | 'changeNumber'
-  | 'demoOtpHint'
   | 'invalidMobile'
   | 'invalidOtp'
   | 'chooseRoleTitle'
@@ -182,7 +181,6 @@ export const translations: Record<LanguageCode, TranslationDict> = {
     verifyOtp: 'Verify & Continue',
     resendOtp: 'Resend OTP',
     changeNumber: 'Change number',
-    demoOtpHint: 'Demo mode: SMS gateway is not configured. Use OTP 123456.',
     invalidMobile: 'Enter a valid 10-digit Indian mobile number.',
     invalidOtp: 'Incorrect OTP. Enter the 6-digit code.',
     chooseRoleTitle: 'How do you want to use FreshFarm AI?',
@@ -279,7 +277,6 @@ export const translations: Record<LanguageCode, TranslationDict> = {
     verifyOtp: 'सत्यापित करें और आगे बढ़ें',
     resendOtp: 'OTP दोबारा भेजें',
     changeNumber: 'नंबर बदलें',
-    demoOtpHint: 'डेमो मोड: SMS गेटवे सेट नहीं है। OTP 123456 इस्तेमाल करें।',
     invalidMobile: 'सही 10 अंकों का भारतीय मोबाइल नंबर डालें।',
     invalidOtp: 'गलत OTP। 6 अंकों का कोड डालें।',
     chooseRoleTitle: 'आप FreshFarm AI का उपयोग कैसे करना चाहते हैं?',
@@ -376,7 +373,6 @@ export const translations: Record<LanguageCode, TranslationDict> = {
     verifyOtp: 'ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಮುಂದುವರಿಸಿ',
     resendOtp: 'OTP ಮತ್ತೆ ಕಳುಹಿಸಿ',
     changeNumber: 'ಸಂಖ್ಯೆ ಬದಲಿಸಿ',
-    demoOtpHint: 'ಡೆಮೊ ಮೋಡ್: SMS ಗೇಟ್‌ವೇ ಸೆಟ್ ಆಗಿಲ್ಲ. OTP 123456 ಬಳಸಿ.',
     invalidMobile: 'ಸರಿಯಾದ 10 ಅಂಕಿಯ ಭಾರತೀಯ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ ನಮೂದಿಸಿ.',
     invalidOtp: 'ತಪ್ಪು OTP. 6 ಅಂಕಿಯ ಕೋಡ್ ನಮೂದಿಸಿ.',
     chooseRoleTitle: 'FreshFarm AI ಅನ್ನು ಹೇಗೆ ಬಳಸಬೇಕು?',
@@ -473,7 +469,6 @@ export const translations: Record<LanguageCode, TranslationDict> = {
     verifyOtp: 'पडताळा आणि पुढे जा',
     resendOtp: 'OTP पुन्हा पाठवा',
     changeNumber: 'नंबर बदला',
-    demoOtpHint: 'डेमो मोड: SMS गेटवे सेट केलेला नाही. OTP 123456 वापरा.',
     invalidMobile: 'योग्य 10 अंकी भारतीय मोबाइल नंबर टाका.',
     invalidOtp: 'चुकीचा OTP. 6 अंकी कोड टाका.',
     chooseRoleTitle: 'तुम्हाला FreshFarm AI कसे वापरायचे आहे?',
@@ -570,7 +565,6 @@ export const translations: Record<LanguageCode, TranslationDict> = {
     verifyOtp: 'ధృవీకరించి కొనసాగండి',
     resendOtp: 'OTP మళ్లీ పంపండి',
     changeNumber: 'నంబర్ మార్చండి',
-    demoOtpHint: 'డెమో మోడ్: SMS గేట్‌వే సెట్ చేయలేదు. OTP 123456 వాడండి.',
     invalidMobile: 'సరైన 10 అంకెల భారతీయ మొబైల్ నంబర్ నమోదు చేయండి.',
     invalidOtp: 'తప్పు OTP. 6 అంకెల కోడ్ నమోదు చేయండి.',
     chooseRoleTitle: 'FreshFarm AI ను ఎలా వాడాలనుకుంటున్నారు?',
@@ -667,7 +661,6 @@ export const translations: Record<LanguageCode, TranslationDict> = {
     verifyOtp: 'ચકાસો અને આગળ વધો',
     resendOtp: 'OTP ફરી મોકલો',
     changeNumber: 'નંબર બદલો',
-    demoOtpHint: 'ડેમો મોડ: SMS ગેટવે સેટ નથી. OTP 123456 વાપરો.',
     invalidMobile: 'સાચો 10 અંકનો ભારતીય મોબાઇલ નંબર દાખલ કરો.',
     invalidOtp: 'ખોટો OTP. 6 અંકનો કોડ દાખલ કરો.',
     chooseRoleTitle: 'તમે FreshFarm AI કેવી રીતે વાપરવા માંગો છો?',
@@ -764,7 +757,6 @@ export const translations: Record<LanguageCode, TranslationDict> = {
     verifyOtp: 'ଯାଞ୍ଚ କରି ଆଗକୁ ବଢ଼ନ୍ତୁ',
     resendOtp: 'OTP ପୁଣି ପଠାନ୍ତୁ',
     changeNumber: 'ନମ୍ବର ବଦଳାନ୍ତୁ',
-    demoOtpHint: 'ଡେମୋ ମୋଡ୍: SMS ଗେଟୱେ ସେଟ୍ ନାହିଁ। OTP 123456 ବ୍ୟବହାର କରନ୍ତୁ।',
     invalidMobile: 'ସଠିକ୍ 10 ଅଙ୍କର ଭାରତୀୟ ମୋବାଇଲ୍ ନମ୍ବର ଦିଅନ୍ତୁ।',
     invalidOtp: 'ଭୁଲ୍ OTP। 6 ଅଙ୍କର କୋଡ୍ ଦିଅନ୍ତୁ।',
     chooseRoleTitle: 'ଆପଣ FreshFarm AI କିପରି ବ୍ୟବହାର କରିବେ?',
@@ -861,7 +853,6 @@ export const translations: Record<LanguageCode, TranslationDict> = {
     verifyOtp: 'ਤਸਦੀਕ ਕਰੋ ਤੇ ਅੱਗੇ ਵਧੋ',
     resendOtp: 'OTP ਦੁਬਾਰਾ ਭੇਜੋ',
     changeNumber: 'ਨੰਬਰ ਬਦਲੋ',
-    demoOtpHint: 'ਡੈਮੋ ਮੋਡ: SMS ਗੇਟਵੇ ਸੈੱਟ ਨਹੀਂ ਹੈ। OTP 123456 ਵਰਤੋ।',
     invalidMobile: 'ਸਹੀ 10 ਅੰਕਾਂ ਦਾ ਭਾਰਤੀ ਮੋਬਾਈਲ ਨੰਬਰ ਦਰਜ ਕਰੋ।',
     invalidOtp: 'ਗਲਤ OTP। 6 ਅੰਕਾਂ ਦਾ ਕੋਡ ਦਰਜ ਕਰੋ।',
     chooseRoleTitle: 'ਤੁਸੀਂ FreshFarm AI ਕਿਵੇਂ ਵਰਤਣਾ ਚਾਹੁੰਦੇ ਹੋ?',
@@ -958,7 +949,6 @@ export const translations: Record<LanguageCode, TranslationDict> = {
     verifyOtp: 'যাচাই করে এগিয়ে যান',
     resendOtp: 'OTP আবার পাঠান',
     changeNumber: 'নম্বর বদলান',
-    demoOtpHint: 'ডেমো মোড: SMS গেটওয়ে সেট নেই। OTP 123456 ব্যবহার করুন।',
     invalidMobile: 'সঠিক ১০ সংখ্যার ভারতীয় মোবাইল নম্বর দিন।',
     invalidOtp: 'ভুল OTP। ৬ সংখ্যার কোড দিন।',
     chooseRoleTitle: 'আপনি FreshFarm AI কীভাবে ব্যবহার করবেন?',
@@ -1055,7 +1045,6 @@ export const translations: Record<LanguageCode, TranslationDict> = {
     verifyOtp: 'சரிபார்த்து தொடரவும்',
     resendOtp: 'OTP மீண்டும் அனுப்பு',
     changeNumber: 'எண்ணை மாற்று',
-    demoOtpHint: 'டெமோ பயன்முறை: SMS கேட்வே அமைக்கப்படவில்லை. OTP 123456 பயன்படுத்தவும்.',
     invalidMobile: 'சரியான 10 இலக்க இந்திய மொபைல் எண்ணை உள்ளிடவும்.',
     invalidOtp: 'தவறான OTP. 6 இலக்க குறியீட்டை உள்ளிடவும்.',
     chooseRoleTitle: 'FreshFarm AI-ஐ எப்படி பயன்படுத்த விரும்புகிறீர்கள்?',
