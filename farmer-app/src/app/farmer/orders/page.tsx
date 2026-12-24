@@ -67,6 +67,9 @@ export default function FarmerOrdersPage() {
   const [remoteLoading, setRemoteLoading] = useState(true)
   const [remoteError, setRemoteError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  const [otpOrderId, setOtpOrderId] = useState<string | null>(null)
+  const [otpValue, setOtpValue] = useState('')
+  const [verifyingOtp, setVerifyingOtp] = useState(false)
   const prevOrderCountRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -133,6 +136,54 @@ export default function FarmerOrdersPage() {
     () => myOrders.find((o: any) => o?.id === mapOrderId) ?? null,
     [myOrders, mapOrderId],
   )
+
+  const handleVerifyOtp = useCallback(async () => {
+    if (!otpOrderId) return
+    if (!/^\d{6}$/.test(otpValue)) {
+      notify(
+        lang === 'te' ? 'OTP అవసరం' : 'OTP required',
+        lang === 'te' ? '6 అంకెల OTP నమోదు చేయండి.' : 'Enter the 6-digit OTP.',
+        'warning',
+      )
+      return
+    }
+    setVerifyingOtp(true)
+    try {
+      const farmerId = user?.id
+      const res = await fetch('/api/escrow/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: otpOrderId, otp: otpValue, farmerId }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'Verification failed')
+      }
+      setRemoteOrders((prev) =>
+        prev.map((o: any) =>
+          o.id === otpOrderId
+            ? { ...o, status: 'DELIVERED', paymentStatus: 'released_to_farmer' }
+            : o,
+        ),
+      )
+      notify(
+        lang === 'te' ? 'ధృవీకరించబడింది' : 'Verified',
+        lang === 'te' ? 'డెలివరీ ధృవీకరించబడింది. చెల్లింపు విడుదల అయ్యింది.' : 'Delivery verified. Payment released.',
+        'success',
+      )
+      setOtpOrderId(null)
+      setOtpValue('')
+    } catch (err) {
+      console.error('Verify OTP error:', err)
+      notify(
+        lang === 'te' ? 'ధృవీకరణ విఫలమైంది' : 'Verification failed',
+        err instanceof Error ? err.message : 'Could not verify OTP',
+        'error',
+      )
+    } finally {
+      setVerifyingOtp(false)
+    }
+  }, [otpOrderId, otpValue, user?.id, lang])
 
   // Detect newly arrived orders and play a chime + toast.
   useEffect(() => {
@@ -419,6 +470,17 @@ export default function FarmerOrdersPage() {
                           <span className="font-medium">{order?.id ?? ''}</span>
                           <span className="text-sm font-bold">{formatCurrency(order?.totalAmount ?? 0)}</span>
                         </div>
+                        {(order as any)?.paymentStatus && (
+                          <div className="mb-2">
+                            <Badge variant="outline" className="text-[11px]">
+                              {(order as any).paymentStatus === 'escrow_held'
+                                ? 'Escrow Held 🔒'
+                                : (order as any).paymentStatus === 'released_to_farmer'
+                                  ? 'Released ✅'
+                                  : String((order as any).paymentStatus)}
+                            </Badge>
+                          </div>
+                        )}
                         <p className="text-sm text-muted-foreground">{order?.buyer?.name ?? t('customer')}</p>
                         {order?.cropName && (
                           <p className="text-sm font-medium mt-1">{order.cropName}</p>
@@ -436,6 +498,19 @@ export default function FarmerOrdersPage() {
                             }}
                           >
                             {action.label}
+                          </Button>
+                        )}
+                        {(order as any)?.paymentStatus === 'escrow_held' && (
+                          <Button
+                            size="sm"
+                            className="mt-2 w-full bg-indigo-600 hover:bg-indigo-700 text-white"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setOtpOrderId(order?.id ?? null)
+                              setOtpValue('')
+                            }}
+                          >
+                            {lang === 'te' ? 'డెలివరీ OTP ధృవీకరించండి' : 'Verify Delivery OTP'}
                           </Button>
                         )}
                         {canCancel && (
@@ -717,6 +792,35 @@ export default function FarmerOrdersPage() {
               }}
             >
               {lang === 'te' ? 'సేవ్ చేయండి' : 'Save Rating'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!otpOrderId} onOpenChange={(open) => !open && setOtpOrderId(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{lang === 'te' ? 'డెలివరీ OTP ధృవీకరించండి' : 'Verify Delivery OTP'}</DialogTitle>
+            <DialogDescription>
+              {lang === 'te' ? 'కొనుగోలుదారు నుండి 6 అంకెల OTP నమోదు చేయండి.' : 'Enter the 6-digit OTP from the buyer.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <Input
+              value={otpValue}
+              onChange={(e) => setOtpValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="123456"
+              inputMode="numeric"
+              maxLength={6}
+            />
+            <Button className="w-full" onClick={handleVerifyOtp} disabled={verifyingOtp}>
+              {verifyingOtp
+                ? lang === 'te'
+                  ? 'ధృవీకరిస్తున్నాం...'
+                  : 'Verifying...'
+                : lang === 'te'
+                ? 'ధృవీకరించండి'
+                : 'Verify'}
             </Button>
           </div>
         </DialogContent>

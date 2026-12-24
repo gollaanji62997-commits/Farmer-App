@@ -82,9 +82,14 @@ export default function BuyerOrdersPage() {
           return
         }
         const list = await fetchOrdersForBuyer(buyerId)
-        const otpMap = await fetchBuyerOrderOtpMap()
+        let localMap: Record<string, string> = {}
+        try {
+          localMap = JSON.parse(localStorage.getItem('ff_order_otps') || '{}')
+        } catch {
+          localMap = {}
+        }
         const withOtp = list.map((o) => {
-          const otp = otpMap[o.id]
+          const otp = localMap[o.id]
           return otp ? { ...o, otp, deliveryOtp: otp } : o
         })
         if (active) setBuyerOrders(withOtp)
@@ -386,9 +391,37 @@ export default function BuyerOrdersPage() {
                         {(order.otp || order.deliveryOtp) &&
                           order.status !== 'DELIVERED' &&
                           order.status !== 'CANCELLED' && (
-                            <p className="text-sm font-bold text-emerald-700 mt-1">
-                              {lang === 'te' ? 'డెలివరీ OTP' : 'Delivery OTP'}: {order.otp || order.deliveryOtp}
-                            </p>
+                            <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 p-2">
+                              <p className="text-sm font-bold text-emerald-700">
+                                {lang === 'te' ? 'డెలివరీ OTP' : 'Delivery OTP'}: {order.otp || order.deliveryOtp}
+                              </p>
+                              <div className="mt-1 flex items-center gap-2">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 text-xs"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    const otp = order.otp || order.deliveryOtp || ''
+                                    if (navigator?.clipboard) {
+                                      navigator.clipboard.writeText(otp).catch(() => {})
+                                    }
+                                    notify(
+                                      lang === 'te' ? 'కాపీ అయ్యింది' : 'Copied',
+                                      lang === 'te' ? 'OTP కాపీ అయ్యింది.' : 'OTP copied.',
+                                      'success',
+                                    )
+                                  }}
+                                >
+                                  {lang === 'te' ? 'కాపీ' : 'Copy'}
+                                </Button>
+                                <span className="text-[11px] text-amber-700">
+                                  {lang === 'te'
+                                    ? 'పంట వచ్చి నాణ్యత తనిఖీ అయ్యాక మాత్రమే రైతుకు ఇవ్వండి.'
+                                    : 'Share with the farmer only after the crop arrives and quality is checked.'}
+                                </span>
+                              </div>
+                            </div>
                           )}
                       </div>
                     </div>

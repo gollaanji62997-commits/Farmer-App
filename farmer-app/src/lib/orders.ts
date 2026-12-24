@@ -15,6 +15,10 @@ export interface SupabaseOrderRow {
   delivery_address: string | Record<string, unknown> | null
   delivery_otp?: string | null
   otp?: string | null
+  payment_status?: string | null
+  upi_ref_id?: string | null
+  escrow_amount?: number | null
+  escrow_released_at?: string | null
   crop_name?: string | null
   village?: string | null
   buyer_name?: string | null
@@ -49,6 +53,10 @@ export interface NewOrderRow {
 export interface RemoteOrder extends Order {
   otp?: string
   deliveryOtp?: string
+  paymentStatus?: string
+  upiRefId?: string
+  escrowAmount?: number
+  escrowReleasedAt?: string
   isRemote: true
   cropName?: string
   village?: string
@@ -348,6 +356,10 @@ function mapOrderRows(
       village: village || deliveryText,
       otp: includeOtp ? orderOtp : '',
       deliveryOtp: includeOtp ? orderOtp : '',
+      paymentStatus: typeof row.payment_status === 'string' ? row.payment_status : undefined,
+      upiRefId: typeof row.upi_ref_id === 'string' ? row.upi_ref_id : undefined,
+      escrowAmount: row.escrow_amount === null || row.escrow_amount === undefined ? undefined : Number(row.escrow_amount),
+      escrowReleasedAt: typeof row.escrow_released_at === 'string' ? row.escrow_released_at : undefined,
     }
   })
 }
@@ -516,17 +528,7 @@ export async function updateOrderStatusInSupabase(orderId: string, status: Order
 }
 
 export async function fetchBuyerOrderOtpMap(): Promise<Record<string, string>> {
-  const map: Record<string, string> = {}
-  try {
-    const { data, error } = await supabase.from('order_otps').select('order_id, otp')
-    if (error || !data) return map
-    for (const row of data as Array<{ order_id: string | number; otp: string | null }>) {
-      if (row?.order_id !== undefined && row?.order_id !== null && row?.otp) {
-        map[String(row.order_id)] = String(row.otp)
-      }
-    }
-  } catch {
-    // ignore; RLS or missing table
-  }
-  return map
+  // Plain OTPs are no longer stored server-side (only a SHA-256 hash is).
+  // Buyers keep the plain OTP returned at payment time in local storage.
+  return {}
 }
