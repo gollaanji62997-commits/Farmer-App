@@ -83,7 +83,7 @@ function ensureOrderOtp(order: Order): Order {
     map[order.id] = otp
     saveOtpMap(map)
   }
-  if (isSupabaseConfigured) {
+  if (isSupabaseConfigured && isValidUuid(order.id)) {
     void supabase
       .from('orders')
       .update({ otp, delivery_otp: otp })
@@ -327,6 +327,7 @@ export default function OrdersPage() {
 
   const persistStatus = async (orderId: string, newStatus: Order['status']) => {
     if (!isSupabaseConfigured) return
+    if (!isValidUuid(orderId)) return
     try {
       await supabase.from('orders').update({ status: newStatus }).eq('id', orderId)
     } catch (err) {
@@ -374,13 +375,15 @@ export default function OrdersPage() {
     // Update Supabase directly and check for errors.
     // DB check constraint orders_status_check only allows lowercase, so 'Delivered' is stored as 'delivered'.
     try {
-      const { error: statusError } = await supabase
-        .from('orders')
-        .update({ status: 'delivered' })
-        .eq('id', otpModal.id)
-      if (statusError) {
-        setOtpError(t('స్థితి అప్‌డేట్ విఫలమైంది.', `Could not update order status: ${statusError.message}`))
-        return
+      if (isValidUuid(otpModal.id)) {
+        const { error: statusError } = await supabase
+          .from('orders')
+          .update({ status: 'delivered' })
+          .eq('id', otpModal.id)
+        if (statusError) {
+          setOtpError(t('స్థితి అప్‌డేట్ విఫలమైంది.', `Could not update order status: ${statusError.message}`))
+          return
+        }
       }
     } catch (err) {
       setOtpError(t('స్థితి అప్‌డేట్ విఫలమైంది.', err instanceof Error ? err.message : 'Could not update order status.'))

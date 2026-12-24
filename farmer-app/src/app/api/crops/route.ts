@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
+import { isValidUuid } from '@/lib/utils'
 
 const CROP_COLUMNS = '*'
 
@@ -53,7 +54,7 @@ export async function POST(request: NextRequest) {
       quantity_kg: quantityKg,
       location,
     }
-    if (body?.farmer_id) newCrop.farmer_id = String(body.farmer_id)
+    if (body?.farmer_id && isValidUuid(String(body.farmer_id))) newCrop.farmer_id = String(body.farmer_id)
     if (body?.category) newCrop.category = String(body.category)
     if (body?.image_url) newCrop.image_url = String(body.image_url)
 

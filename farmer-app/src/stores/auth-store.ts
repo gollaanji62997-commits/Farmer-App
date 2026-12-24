@@ -130,6 +130,9 @@ async function saveProfile(payload: {
 }
 
 async function fetchProfile(userId: string): Promise<{ profile: ProfileRow | null; error: string | null }> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(userId || ''))) {
+    return { profile: null, error: null }
+  }
   try {
     const { data, error } = await supabase
       .from('profiles')

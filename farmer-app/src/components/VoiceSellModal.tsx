@@ -5,6 +5,7 @@ import { addListing, type CropListing } from '@/lib/freshfarm-store'
 import { useAuthStore } from '@/stores/auth-store'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { uploadCropImage } from '@/lib/crops'
+import { isValidUuid } from '@/lib/utils'
 import { Mic, Pause, RotateCcw, Check, Volume2, X, Image as ImageIcon } from 'lucide-react'
 
 type Lang = 'te' | 'en'
@@ -409,7 +410,7 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
       if (!userVillage && authUser?.address) userVillage = authUser.address
       const villageValue = userVillage || village || 'Village'
 
-      let newId = `lst-${Date.now()}`
+      let newId = crypto.randomUUID()
       if (isSupabaseConfigured) {
         const cropPayload: Record<string, unknown> = {
           farmer_name: farmerName,
@@ -420,7 +421,7 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
           village: villageValue,
         }
         if (imageUrl) cropPayload.image_url = imageUrl
-        if (farmerId) cropPayload.farmer_id = farmerId
+        if (farmerId && isValidUuid(farmerId)) cropPayload.farmer_id = farmerId
 
         // Insert, retrying without any column the database does not have.
         let cropData: any = null
@@ -450,7 +451,7 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
         if (cropData?.id) newId = String(cropData.id)
 
         const lotPayload: Record<string, unknown> = {
-          id: newId,
+          id: crypto.randomUUID(),
           farmer_name: farmerName,
           crop_name: crop,
           price_per_kg: p,
@@ -460,7 +461,7 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
           district: villageValue,
         }
         if (imageUrl) lotPayload.image_url = imageUrl
-        if (farmerId) lotPayload.farmer_id = farmerId
+        if (farmerId && isValidUuid(farmerId)) lotPayload.farmer_id = farmerId
 
         let lotError: any = null
         let currentLotPayload: Record<string, unknown> = { ...lotPayload }

@@ -21,7 +21,7 @@ export default function AdminMandiPage() {
     setSaving(true)
     try {
       if (isSupabaseConfigured) {
-        await supabase.from('mandi_rates').insert({ id: `mr-${Date.now()}`, state, district, commodity, modal_price: Number(price), arrival_date: new Date().toISOString().slice(0, 10) })
+        await supabase.from('mandi_rates').insert({ id: crypto.randomUUID(), state, district, commodity, modal_price: Number(price), arrival_date: new Date().toISOString().slice(0, 10) })
       }
     } catch {}
     setSaving(false)
@@ -31,7 +31,7 @@ export default function AdminMandiPage() {
   const broadcast = async () => {
     try {
       if (isSupabaseConfigured) {
-        await supabase.from('announcements').insert({ id: `ann-${Date.now()}`, title_en: 'Alert', title_te: 'హెచ్చరిక', body_en: msgEn, body_te: msgTe })
+        await supabase.from('announcements').insert({ id: crypto.randomUUID(), title_en: 'Alert', title_te: 'హెచ్చరిక', body_en: msgEn, body_te: msgTe })
       }
     } catch {}
     alert('Announcement broadcast.')
