@@ -11,6 +11,7 @@ export interface MarketplaceCrop extends Crop {
   village: string
   farmer_display_name: string
   farmer_phone?: string
+  farmer_verified?: boolean
   category_key: CropCategoryKey
   average_rating: number
   review_count: number
@@ -181,12 +182,12 @@ export async function fetchMarketplaceCrops(): Promise<MarketplaceCrop[]> {
   // (e.g. Firebase) farmer ids stored in the crops table.
   const uuidFarmerIds = farmerIds.filter((id) => isValidUuid(id))
 
-  const profiles = new Map<string, { full_name?: string; phone?: string }>()
+  const profiles = new Map<string, { full_name?: string; phone?: string; is_verified?: boolean }>()
   if (uuidFarmerIds.length > 0) {
     try {
       const { data: profilesData, error: profilesError } = await supabase
         .from('profiles')
-        .select('id, full_name, phone')
+        .select('id, full_name, phone, is_verified')
         .in('id', uuidFarmerIds)
       if (profilesError) {
         console.warn('marketplace profiles lookup skipped:', profilesError)
@@ -195,6 +196,7 @@ export async function fetchMarketplaceCrops(): Promise<MarketplaceCrop[]> {
           profiles.set(String(profile.id), {
             full_name: profile.full_name ?? undefined,
             phone: profile.phone ?? undefined,
+            is_verified: (profile as any).is_verified === true,
           })
         }
       }
@@ -216,6 +218,7 @@ export async function fetchMarketplaceCrops(): Promise<MarketplaceCrop[]> {
         farmer_display_name: profile?.full_name || crop.farmer_name || 'Farmer',
         village: crop.location || '',
         farmer_phone: profile?.phone || undefined,
+        farmer_verified: profile?.is_verified === true,
         category_key: inferCropCategory(crop.crop_name, crop.category),
         lat: typeof latRaw === 'number' ? latRaw : (latRaw !== undefined && latRaw !== null ? Number(latRaw) : undefined),
         lng: typeof lngRaw === 'number' ? lngRaw : (lngRaw !== undefined && lngRaw !== null ? Number(lngRaw) : undefined),

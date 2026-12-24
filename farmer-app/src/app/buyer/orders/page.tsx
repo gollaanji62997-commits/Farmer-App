@@ -44,6 +44,11 @@ export default function BuyerOrdersPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
+  const [reportOpen, setReportOpen] = useState(false)
+  const [reportOrder, setReportOrder] = useState<RemoteOrder | null>(null)
+  const [issueType, setIssueType] = useState('Quality')
+  const [issueDesc, setIssueDesc] = useState('')
+  const [reporting, setReporting] = useState(false)
   const [reviewDialog, setReviewDialog] = useState(false)
   const [reviewOrder, setReviewOrder] = useState<RemoteOrder | null>(null)
   const [reviewRating, setReviewRating] = useState(0)
@@ -281,6 +286,39 @@ export default function BuyerOrdersPage() {
       setSubmittingReview(false)
     }
   }, [reviewOrder, reviewRating, reviewComment, user?.id, lang])
+
+  const submitReport = async () => {
+    if (!reportOrder) return
+    setReporting(true)
+    try {
+      const buyerName = reportOrder.buyerName || user?.name || 'Buyer'
+      await supabase.from('disputes').insert({
+        order_id: reportOrder.id,
+        raised_by_name: buyerName,
+        role: 'buyer',
+        issue_type: issueType,
+        description: issueDesc.trim(),
+        status: 'open',
+      })
+      notify(
+        lang === 'te' ? 'ఫిర్యాదు సమర్పించబడింది' : 'Report submitted',
+        lang === 'te' ? 'మీ ఫిర్యాదు అందింది.' : 'Your complaint has been submitted.',
+        'success',
+      )
+      setReportOpen(false)
+      setReportOrder(null)
+      setIssueDesc('')
+    } catch (err) {
+      console.error('report submit error:', err)
+      notify(
+        lang === 'te' ? 'ఫిర్యాదు విఫలమైంది' : 'Could not submit report',
+        err instanceof Error ? err.message : 'Could not submit report',
+        'error',
+      )
+    } finally {
+      setReporting(false)
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -600,6 +638,19 @@ export default function BuyerOrdersPage() {
                   )
                 })()}
 
+                <Button
+                  variant="outline"
+                  className="w-full border-amber-200 text-amber-700 hover:bg-amber-50"
+                  onClick={() => {
+                    setReportOrder(selectedOrder)
+                    setIssueType('Quality')
+                    setIssueDesc('')
+                    setReportOpen(true)
+                  }}
+                >
+                  {lang === 'te' ? 'ఫిర్యాదు చేయండి (Report Issue)' : 'Report Issue (ఫిర్యాదు చేయండి)'}
+                </Button>
+
                 {selectedOrder.status === 'PENDING' && (
                   <Button
                     variant="outline"
@@ -636,6 +687,55 @@ export default function BuyerOrdersPage() {
               </div>
             )
           })()}
+        </DialogContent>
+      </Dialog>
+
+      {/* Report Issue Dialog */}
+      <Dialog open={reportOpen} onOpenChange={setReportOpen}>
+        <DialogContent className="max-w-md rounded-2xl border-gray-100 bg-white">
+          <DialogHeader>
+            <DialogTitle>
+              {lang === 'te' ? 'ఫిర్యాదు చేయండి (Report Issue)' : 'Report Issue (ఫిర్యాదు చేయండి)'}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <label className="text-xs text-gray-600">
+                {lang === 'te' ? 'సమస్య రకం' : 'Issue type'}
+              </label>
+              <select
+                value={issueType}
+                onChange={(e) => setIssueType(e.target.value)}
+                className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+              >
+                <option value="Weight">Weight</option>
+                <option value="Quality">Quality</option>
+                <option value="Payment">Payment</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-gray-600">
+                {lang === 'te' ? 'వివరణ' : 'Description'}
+              </label>
+              <textarea
+                value={issueDesc}
+                onChange={(e) => setIssueDesc(e.target.value)}
+                className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+                rows={4}
+                placeholder={lang === 'te' ? 'మీ సమస్య వివరించండి' : 'Describe your issue'}
+              />
+            </div>
+            <Button type="button" className="w-full" onClick={submitReport} disabled={reporting}>
+              {reporting
+                ? lang === 'te'
+                  ? 'సమర్పిస్తున్నాం...'
+                  : 'Submitting...'
+                : lang === 'te'
+                ? 'సమర్పించండి'
+                : 'Submit'}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 

@@ -45,6 +45,7 @@ type Lot = {
   priceNumber: number
   farmer: string
   farmerPhone?: string
+  farmerVerified?: boolean
   lat?: number
   lng?: number
   grade: string
@@ -176,6 +177,7 @@ export default function BuyerView() {
       priceNumber: Number(crop.price_per_kg) || 0,
       farmer: crop.farmer_display_name,
       farmerPhone: crop.farmer_phone,
+      farmerVerified: crop.farmer_verified === true,
       lat: crop.lat ?? crop.latitude,
       lng: crop.lng ?? crop.longitude,
       grade: 'Verified Grade A',
@@ -434,6 +436,11 @@ export default function BuyerView() {
                           <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
                             <MapPin className="h-3 w-3" />
                             {haversineKm(buyerCoords.lat, buyerCoords.lng, lot.lat, lot.lng).toFixed(1)} km
+                          </span>
+                        )}
+                        {lot.farmerVerified && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                            Verified Farmer ✓
                           </span>
                         )}
                         <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-[#15803D]">

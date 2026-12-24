@@ -518,6 +518,11 @@ export default function MarketplacePage() {
                   <p className="text-sm text-muted-foreground mb-2 line-clamp-2">
                     రైతు: {crop.farmer_display_name} | ఊరు: {crop.village || '—'}
                   </p>
+                  {crop.farmer_verified && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 mb-2">
+                      Verified Farmer ✓
+                    </span>
+                  )}
                   <div className="flex flex-wrap items-center gap-1.5 mb-2">
                     {renderDistanceBadge(crop)}
                   </div>
@@ -668,6 +673,11 @@ export default function MarketplacePage() {
                   <p className="text-sm text-muted-foreground">
                     రైతు: {crop.farmer_display_name} | ఊరు: {crop.village || '—'}
                   </p>
+                  {crop.farmer_verified && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                      Verified Farmer ✓
+                    </span>
+                  )}
                   {crop.village && (
                     <p className="text-xs text-muted-foreground flex items-center gap-1">
                       <MapPin className="h-3.5 w-3.5" />

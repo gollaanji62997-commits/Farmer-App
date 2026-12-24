@@ -19,6 +19,7 @@ type InputItem = {
   unit: string
   seller_contact: string | null
   created_at: string
+  approval_status?: string
 }
 
 const CATEGORIES = ['Seeds', 'Fertilizer', 'Pesticide', 'Equipment'] as const
@@ -66,7 +67,8 @@ export default function InputStore() {
       setError(err.message)
       setItems([])
     } else {
-      setItems((data as InputItem[]) || [])
+      const rows = (data as InputItem[]) || []
+      setItems(rows.filter((r) => r.approval_status === 'approved' || r.approval_status == null))
     }
     setLoading(false)
   }
