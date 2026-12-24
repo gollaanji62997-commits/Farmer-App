@@ -235,6 +235,7 @@ function mapOrderRows(
   crops: Map<string, { name: string; image: string }>,
   profiles: Map<string, { full_name?: string; phone?: string }>,
   lots: Map<string, { name: string; village?: string }> = new Map(),
+  includeOtp: boolean = true,
 ): RemoteOrder[] {
   return rows.map((row) => {
     const created = row.created_at ? new Date(row.created_at) : new Date()
@@ -256,7 +257,7 @@ function mapOrderRows(
     const totalPrice = Number(row.total_price) || 0
     const pricePerUnit = quantity > 0 ? totalPrice / quantity : totalPrice
     const deliveryText = addressToText(row.delivery_address)
-    const orderOtp = String(row.otp ?? row.delivery_otp ?? '')
+    const orderOtp = includeOtp ? String(row.otp ?? row.delivery_otp ?? '') : ''
     const buyerProfile = row.buyer_id ? profiles.get(String(row.buyer_id)) : undefined
     const farmerProfile = row.farmer_id ? profiles.get(String(row.farmer_id)) : undefined
     const buyerName = buyerProfile?.full_name || 'Buyer'
@@ -345,13 +346,13 @@ function mapOrderRows(
       farmerPhone: farmerProfile?.phone,
       deliveryAddressText: deliveryText,
       village: village || deliveryText,
-      otp: orderOtp,
-      deliveryOtp: orderOtp,
+      otp: includeOtp ? orderOtp : '',
+      deliveryOtp: includeOtp ? orderOtp : '',
     }
   })
 }
 
-async function enrichRows(rows: SupabaseOrderRow[]): Promise<RemoteOrder[]> {
+async function enrichRows(rows: SupabaseOrderRow[], includeOtp: boolean = true): Promise<RemoteOrder[]> {
   if (rows.length === 0) return []
 
   const cropIds = Array.from(
@@ -436,7 +437,7 @@ async function enrichRows(rows: SupabaseOrderRow[]): Promise<RemoteOrder[]> {
     }
   }
 
-  return mapOrderRows(rows, crops, profiles, lots)
+  return mapOrderRows(rows, crops, profiles, lots, includeOtp)
 }
 
 export async function fetchOrdersForFarmer(farmerId: string): Promise<RemoteOrder[]> {
@@ -455,7 +456,7 @@ export async function fetchOrdersForFarmer(farmerId: string): Promise<RemoteOrde
     throw new Error(error.message || 'Could not load orders')
   }
 
-  return enrichRows((data ?? []) as SupabaseOrderRow[])
+  return enrichRows((data ?? []) as SupabaseOrderRow[], false)
 }
 
 export async function fetchOrdersForBuyer(buyerId: string): Promise<RemoteOrder[]> {
@@ -475,7 +476,7 @@ export async function fetchOrdersForBuyer(buyerId: string): Promise<RemoteOrder[
       return []
     }
 
-    return enrichRows((data ?? []) as SupabaseOrderRow[])
+    return enrichRows((data ?? []) as SupabaseOrderRow[], true)
   } catch (err) {
     console.warn('buyer orders fetch exception:', err)
     return []
@@ -512,4 +513,20 @@ export async function updateOrderStatusInSupabase(orderId: string, status: Order
     throw new Error(error.message || 'Could not update order status')
   }
   return data
+}
+
+export async function fetchBuyerOrderOtpMap(): Promise<Record<string, string>> {
+  const map: Record<string, string> = {}
+  try {
+    const { data, error } = await supabase.from('order_otps').select('order_id, otp')
+    if (error || !data) return map
+    for (const row of data as Array<{ order_id: string | number; otp: string | null }>) {
+      if (row?.order_id !== undefined && row?.order_id !== null && row?.otp) {
+        map[String(row.order_id)] = String(row.otp)
+      }
+    }
+  } catch {
+    // ignore; RLS or missing table
+  }
+  return map
 }
