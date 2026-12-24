@@ -19,7 +19,6 @@ export default function AdminLoginPage() {
   const router = useRouter()
   const [step, setStep] = useState<'email' | 'otp'>('email')
   const [email, setEmail] = useState('')
-  const [generatedOtp, setGeneratedOtp] = useState('')
   const [otpInput, setOtpInput] = useState('')
   const [sending, setSending] = useState(false)
   const [verifying, setVerifying] = useState(false)
@@ -57,20 +56,18 @@ export default function AdminLoginPage() {
       return
     }
 
-    const newOtp = String(Math.floor(100000 + Math.random() * 900000))
     setSending(true)
     try {
       const res = await fetch('/api/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: trimmedEmail, otp: newOtp, purpose: 'admin_login' }),
+        body: JSON.stringify({ email: trimmedEmail, purpose: 'admin_login' }),
       })
       const data = await res.json().catch(() => ({} as any))
       if (!res.ok || !data?.success) {
         setError(data?.error || 'Failed to send OTP. Please try again.')
         return
       }
-      setGeneratedOtp(newOtp)
       setOtpInput('')
       setStep('otp')
       setInfo('OTP sent to admin email. / OTP admin email కి పంపబడింది.')
@@ -90,8 +87,22 @@ export default function AdminLoginPage() {
       setError('Enter the 6-digit OTP. / 6-అంకెల OTP వేయండి.')
       return
     }
-    if (trimmed !== generatedOtp) {
-      setError(`OTP does not match. Please enter ${generatedOtp}`)
+    setVerifying(true)
+    try {
+      const verifyRes = await fetch('/api/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim().toLowerCase(), otp: trimmed, purpose: 'admin_login' }),
+      })
+      const verifyData = await verifyRes.json().catch(() => ({} as any))
+      if (!verifyRes.ok || !verifyData?.success) {
+        setError(verifyData?.error || 'Invalid or expired OTP. / OTP తప్పు లేదా గడువు ముగిసింది.')
+        setVerifying(false)
+        return
+      }
+    } catch {
+      setError('Network error. / నెట్‌వర్క్ లోపం.')
+      setVerifying(false)
       return
     }
 
@@ -196,7 +207,6 @@ export default function AdminLoginPage() {
                 type="button"
                 onClick={() => {
                   setStep('email')
-                  setGeneratedOtp('')
                   setOtpInput('')
                   setError('')
                   setInfo('')
