@@ -14,6 +14,9 @@ import {
 } from 'lucide-react'
 import VoiceSellModal from '@/components/VoiceSellModal'
 import VoiceWeatherGuard from '@/components/VoiceWeatherGuard'
+import GovernmentSchemes from '@/components/GovernmentSchemes'
+import InputStore from '@/components/InputStore'
+import LearnFarmingVideos from '@/components/LearnFarmingVideos'
 
 type FfUser = { name?: string; email?: string; role?: string; village?: string }
 
@@ -150,6 +153,13 @@ export default function FarmerView() {
               </button>
             )
           })}
+        </div>
+
+        {/* Lower section: schemes, input store, videos */}
+        <div className="space-y-4 pt-2">
+          <GovernmentSchemes />
+          <InputStore />
+          <LearnFarmingVideos />
         </div>
       </main>
 
