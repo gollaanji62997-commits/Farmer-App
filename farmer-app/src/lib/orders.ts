@@ -196,9 +196,11 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
       otp,
     }
     // Only send UUID-shaped values to UUID columns; never a human-readable code.
-    if (isValidUuid(row.crop_id)) base.crop_id = row.crop_id
-    if (isValidUuid(String(buyerId ?? ''))) base.buyer_id = buyerId
-    if (isValidUuid(row.farmer_id)) base.farmer_id = row.farmer_id
+    // orders.crop_id / buyer_id / farmer_id are TEXT columns, so store the
+    // identifiers verbatim (UUID or local id) to keep buyer filtering working.
+    if (row.crop_id) base.crop_id = row.crop_id
+    if (buyerId) base.buyer_id = String(buyerId)
+    if (row.farmer_id) base.farmer_id = row.farmer_id
     if (row.payment_mode) base.payment_mode = row.payment_mode
     if (row.payment_status) base.payment_status = row.payment_status
     if (row.price_per_kg !== undefined) base.price_per_kg = row.price_per_kg
@@ -229,7 +231,9 @@ export async function createOrders(rows: NewOrderRow[]): Promise<SupabaseOrderRo
       continue
     }
     if (msg.toLowerCase().includes('invalid input syntax for type uuid')) {
-      const uuidCols = ['id', 'order_id', 'listing_id', 'crop_id', 'buyer_id', 'farmer_id', 'product_id', 'lot_id']
+      // orders has no client-supplied UUID columns (id is auto-generated);
+      // crop_id/buyer_id/farmer_id are TEXT, so do not drop them here.
+      const uuidCols: string[] = []
       let removed = false
       for (const col of uuidCols) {
         if (currentPayload.some((p) => Object.prototype.hasOwnProperty.call(p, col))) {

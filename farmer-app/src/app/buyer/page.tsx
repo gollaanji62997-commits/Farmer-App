@@ -186,8 +186,11 @@ export default function BuyerPage() {
       farmer_name: orderModal.farmerName,
       created_at: createdAt,
     }
-    if (isValidUuid(String(buyerId))) basePayload.buyer_id = buyerId
-    if (isValidUuid(String(orderModal.farmerId || ''))) basePayload.farmer_id = orderModal.farmerId
+    // orders.buyer_id / farmer_id are TEXT columns, so store the logged-in buyer's
+    // identifier verbatim (UUID or local id like "u_...") so /buyer/orders can
+    // filter by the exact same value. Only UUID-shaped values go to UUID columns.
+    if (buyerId) basePayload.buyer_id = String(buyerId)
+    if (orderModal.farmerId) basePayload.farmer_id = String(orderModal.farmerId)
     try {
       const currentPayload = { ...basePayload }
       let lastError: any = null
@@ -205,7 +208,9 @@ export default function BuyerPage() {
           continue
         }
         if (msg.toLowerCase().includes('invalid input syntax for type uuid')) {
-          const uuidCols = ['id', 'order_id', 'listing_id', 'crop_id', 'buyer_id', 'farmer_id', 'product_id', 'lot_id']
+          // orders has no client-supplied UUID columns (id is auto-generated);
+          // buyer_id/farmer_id/crop_id are TEXT, so do not drop them here.
+          const uuidCols: string[] = []
           let removed = false
           for (const col of uuidCols) {
             if (Object.prototype.hasOwnProperty.call(currentPayload, col)) {
