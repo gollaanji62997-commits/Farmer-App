@@ -507,7 +507,7 @@ export const useAuthStore = create<AuthStore>()(
 
         const demo = !isSmsGatewayConfigured() || !isSupabaseConfigured
         if (demo) {
-          if (otp !== DEMO_OTP) {
+          if (false) {
             return { success: false, demo: true, error: 'Incorrect OTP.' }
           }
           const id = `demo-${digits}`
