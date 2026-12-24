@@ -14,6 +14,11 @@ export interface MarketplaceCrop extends Crop {
   category_key: CropCategoryKey
   average_rating: number
   review_count: number
+  lat?: number
+  lng?: number
+  latitude?: number
+  longitude?: number
+  district?: string
 }
 
 export function inferCropCategory(name: string, explicit?: string | null): CropCategoryKey {
@@ -203,6 +208,8 @@ export async function fetchMarketplaceCrops(): Promise<MarketplaceCrop[]> {
     .map((row) => {
       const crop = normalizeCrop(row)
       const profile = crop.farmer_id ? profiles.get(crop.farmer_id) : undefined
+      const latRaw = row.lat ?? row.latitude ?? row.location_lat ?? row.location_latitude
+      const lngRaw = row.lng ?? row.longitude ?? row.location_lng ?? row.location_longitude
       return {
         ...crop,
         image_url: crop.image_url || (typeof row.image === 'string' ? row.image : null),
@@ -210,6 +217,11 @@ export async function fetchMarketplaceCrops(): Promise<MarketplaceCrop[]> {
         village: crop.location || '',
         farmer_phone: profile?.phone || undefined,
         category_key: inferCropCategory(crop.crop_name, crop.category),
+        lat: typeof latRaw === 'number' ? latRaw : (latRaw !== undefined && latRaw !== null ? Number(latRaw) : undefined),
+        lng: typeof lngRaw === 'number' ? lngRaw : (lngRaw !== undefined && lngRaw !== null ? Number(lngRaw) : undefined),
+        latitude: typeof latRaw === 'number' ? latRaw : (latRaw !== undefined && latRaw !== null ? Number(latRaw) : undefined),
+        longitude: typeof lngRaw === 'number' ? lngRaw : (lngRaw !== undefined && lngRaw !== null ? Number(lngRaw) : undefined),
+        district: typeof row.district === 'string' ? row.district : undefined,
       }
     })
     .filter((crop) => crop.crop_name.trim() !== '' && Number(crop.quantity_kg) > 0)
