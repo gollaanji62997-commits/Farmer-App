@@ -11,7 +11,8 @@ export interface AdminUser {
 
 export const ADMIN_DEMO_ID = 'admin@freshfarm.ai'
 export const ADMIN_DEMO_PASSWORD = 'admin123'
-export const ADMIN_DEMO_ENABLED = process.env.NEXT_PUBLIC_ADMIN_DEMO_MODE !== 'false'
+export const ADMIN_DEMO_ENABLED =
+  process.env.NODE_ENV !== 'production' && process.env.NEXT_PUBLIC_ADMIN_DEMO_MODE !== 'false'
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
