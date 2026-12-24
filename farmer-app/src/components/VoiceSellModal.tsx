@@ -159,6 +159,8 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
   const [transcript, setTranscript] = useState('')
   const [interim, setInterim] = useState('')
   const [reviewMode, setReviewMode] = useState(false)
+  const [parsing, setParsing] = useState(false)
+  const [confirmed, setConfirmed] = useState(false)
 
   const [crop, setCrop] = useState('')
   const [quantityKg, setQuantityKg] = useState<string>('')
@@ -184,7 +186,7 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
       return
     }
     const rec = new SR()
-    rec.continuous = false
+    rec.continuous = true
     rec.interimResults = true
     rec.lang = lang === 'te' ? 'te-IN' : 'en-IN'
 
@@ -319,7 +321,7 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
     }, 200)
   }
 
-  const stopAndDone = () => {
+  const stopAndDone = async () => {
     setListening(false)
     setInterim('')
     try {
@@ -327,12 +329,32 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
     } catch {
       // ignore
     }
-    const parsed = parseTranscript(transcriptRef.current)
-    if (parsed.crop) setCrop(parsed.crop)
-    if (parsed.quantityKg !== undefined) setQuantityKg(String(parsed.quantityKg))
-    if (parsed.pricePerKg !== undefined) setPricePerKg(String(parsed.pricePerKg))
-    if (parsed.village) setVillage(parsed.village)
-    setReviewMode(true)
+    const fullTranscript = transcriptRef.current.trim()
+    if (!fullTranscript) {
+      setReviewMode(true)
+      return
+    }
+    setParsing(true)
+    try {
+      const res = await fetch('/api/parse-voice-listing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transcript: fullTranscript }),
+      })
+      const data = await res.json().catch(() => null)
+      if (res.ok && data) {
+        if (data.cropName) setCrop(data.cropName)
+        if (data.quantity !== null && data.quantity !== undefined) setQuantityKg(String(data.quantity))
+        if (data.pricePerUnit !== null && data.pricePerUnit !== undefined) setPricePerKg(String(data.pricePerUnit))
+        if (data.village) setVillage(data.village)
+      }
+    } catch {
+      // ignore parsing errors; user can edit manually
+    } finally {
+      setParsing(false)
+      setConfirmed(false)
+      setReviewMode(true)
+    }
   }
 
   const appendSpeak = () => {
@@ -559,52 +581,26 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
               )}
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
-              {!listening && !paused ? (
-                <button
-                  type="button"
-                  onClick={startListening}
-                  className="col-span-3 h-12 rounded-full bg-[#16A34A] text-white font-bold inline-flex items-center justify-center gap-2"
-                >
-                  <Mic className="h-5 w-5" />
-                  🎙️ {lang === 'te' ? 'మాట్లాడండి' : 'Start Speaking'}
-                </button>
-              ) : (
-                <>
-                  {paused ? (
-                    <button
-                      type="button"
-                      onClick={resumeListening}
-                      className="h-12 rounded-xl bg-[#16A34A] text-white font-bold inline-flex items-center justify-center gap-1 text-xs"
-                    >
-                      <Mic className="h-4 w-4" /> {lang === 'te' ? 'కొనసాగించు' : 'Resume'}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={pauseListening}
-                      className="h-12 rounded-xl bg-amber-500 text-white font-bold inline-flex items-center justify-center gap-1 text-xs"
-                    >
-                      <Pause className="h-4 w-4" /> ⏸️ {lang === 'te' ? 'ఆపు' : 'Pause'}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={retryListening}
-                    className="h-12 rounded-xl bg-gray-200 text-gray-800 font-bold inline-flex items-center justify-center gap-1 text-xs"
-                  >
-                    <RotateCcw className="h-4 w-4" /> 🔄 {lang === 'te' ? 'మళ్లీ' : 'Retry'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={stopAndDone}
-                    className="h-12 rounded-xl bg-[#16A34A] text-white font-bold inline-flex items-center justify-center gap-1 text-xs"
-                  >
-                    <Check className="h-4 w-4" /> ✅ {lang === 'te' ? 'ఆపి సరిచూడు' : 'Stop & Done'}
-                  </button>
-                </>
-              )}
-            </div>
+            {!listening ? (
+              <button
+                type="button"
+                onClick={startListening}
+                className="w-full h-12 rounded-full bg-[#16A34A] text-white font-bold inline-flex items-center justify-center gap-2"
+              >
+                <Mic className="h-5 w-5" />
+                🎙️ {lang === 'te' ? 'మాట్లాడండి' : 'Start Speaking'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={stopAndDone}
+                disabled={parsing}
+                className="w-full h-12 rounded-full bg-amber-500 text-white font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                <Check className="h-5 w-5" />
+                {parsing ? (lang === 'te' ? 'పార్స్ చేస్తున్నాం...' : 'Parsing...') : (lang === 'te' ? 'పూర్తి అయింది - నింపు' : 'Done / Stop')}
+              </button>
+            )}
 
             {listening && (
               <p className="text-xs text-center text-emerald-600 font-bold animate-pulse">
@@ -616,6 +612,51 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
 
         {reviewMode && (
           <div className="space-y-3">
+            <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 space-y-2">
+              <p className="text-sm font-bold text-gray-900">
+                {lang === 'te' ? 'సరిచూడండి (పంట, బరువు, ధర, ఊరు)' : 'Review (Crop, Weight, Price, Village)'}
+              </p>
+              <div className="grid gap-1 text-sm">
+                <div className={`rounded-lg px-3 py-2 ${!crop ? 'bg-amber-100 text-amber-800' : 'bg-white text-gray-800'}`}>
+                  {lang === 'te' ? 'పంట' : 'Crop'}: {crop || (lang === 'te' ? 'లేదు' : 'missing')}
+                </div>
+                <div className={`rounded-lg px-3 py-2 ${!quantityKg ? 'bg-amber-100 text-amber-800' : 'bg-white text-gray-800'}`}>
+                  {lang === 'te' ? 'బరువు' : 'Weight'}: {quantityKg ? `${quantityKg} kg` : (lang === 'te' ? 'లేదు' : 'missing')}
+                </div>
+                <div className={`rounded-lg px-3 py-2 ${!pricePerKg ? 'bg-amber-100 text-amber-800' : 'bg-white text-gray-800'}`}>
+                  {lang === 'te' ? 'ధర' : 'Price'}: {pricePerKg ? `₹${pricePerKg}/kg` : (lang === 'te' ? 'లేదు' : 'missing')}
+                </div>
+                <div className={`rounded-lg px-3 py-2 ${!village ? 'bg-amber-100 text-amber-800' : 'bg-white text-gray-800'}`}>
+                  {lang === 'te' ? 'ఊరు' : 'Village'}: {village || (lang === 'te' ? 'లేదు' : 'missing')}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setConfirmed(true)}
+                  className="rounded-xl bg-[#16A34A] text-white px-3 py-2 text-xs font-bold"
+                >
+                  {lang === 'te' ? 'సరిగ్గా ఉంది (Confirm & Fill Form)' : 'Confirm & Fill Form (సరిగ్గా ఉంది)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmed(true)}
+                  className="rounded-xl bg-gray-200 text-gray-800 px-3 py-2 text-xs font-bold"
+                >
+                  {lang === 'te' ? 'మార్చు (Edit Manually)' : 'Edit Manually (మార్చు)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={retryListening}
+                  className="rounded-xl bg-amber-500 text-white px-3 py-2 text-xs font-bold"
+                >
+                  {lang === 'te' ? 'మళ్లీ చెప్పు (Speak Again)' : 'Speak Again (మళ్లీ చెప్పు)'}
+                </button>
+              </div>
+              {confirmed && (
+                <p className="text-xs text-emerald-700 font-bold">{lang === 'te' ? 'ధృవీకరించబడింది. క్రింద సవరించి సేవ్ చేయండి.' : 'Confirmed. Edit below and save.'}</p>
+              )}
+            </div>
             <p className="text-sm font-bold text-gray-900">
               {lang === 'te' ? 'సరిచూడండి & సవరించండి' : 'Review & Edit'}
             </p>
