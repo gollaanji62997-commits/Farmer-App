@@ -17,6 +17,12 @@ type VerifyOtpRequest = {
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export async function POST(req: NextRequest) {
+  if (process.env.NODE_ENV === 'production' && !process.env.OTP_SECRET) {
+    return NextResponse.json(
+      { success: false, error: 'OTP service is not configured.' },
+      { status: 500 },
+    )
+  }
   let body: VerifyOtpRequest
   try {
     body = (await req.json()) as VerifyOtpRequest

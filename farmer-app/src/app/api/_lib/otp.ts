@@ -22,11 +22,17 @@ export type OtpRecord = {
 }
 
 function secret(): string {
-  return (
-    process.env.OTP_SECRET ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    'dev-otp-secret-change-in-production'
-  )
+  const otpSecret = process.env.OTP_SECRET
+  if (otpSecret) return otpSecret
+  // Never use a hard-coded or guessable secret in production/preview.
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('OTP_SECRET is not configured.')
+  }
+  // Development-only fallback so local dev can still run without OTP_SECRET.
+  if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    return process.env.SUPABASE_SERVICE_ROLE_KEY
+  }
+  throw new Error('OTP_SECRET is not configured.')
 }
 
 function sign(payload: string): string {
