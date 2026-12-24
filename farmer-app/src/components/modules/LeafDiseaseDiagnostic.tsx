@@ -26,29 +26,43 @@ interface Treatment {
   organic: string
 }
 
-interface DiagnosisResult {
-  is_crop_leaf: boolean
+interface CropDoctorResult {
+  isPlantLeaf: boolean
   confidence: number
-  message_te?: string
-  message_en?: string
-  crop_name?: string
-  disease_name?: string
-  symptoms?: string
-  exact_medicine?: string
-  prevention?: string
+  rejectionReasonTe: string
+  rejectionReasonEn: string
+  cropNameTe: string
+  cropNameEn: string
+  diseaseNameTe: string
+  diseaseNameEn: string
+  severity: string
+  causeTe: string
+  causeEn: string
+  chemicalTreatmentTe: string[]
+  chemicalTreatmentEn: string[]
+  organicTreatmentTe: string[]
+  organicTreatmentEn: string[]
+  preventionTe: string[]
+  preventionEn: string[]
 }
 
-function buildSpokenSummary(d: DiagnosisResult): string {
-  if (d.is_crop_leaf) {
+type DiagnosisResult = CropDoctorResult
+
+function buildSpokenSummary(d: DiagnosisResult, lang: 'te' | 'en'): string {
+  if (d.isPlantLeaf) {
     const parts: string[] = []
-    if (d.crop_name) parts.push(`Crop: ${d.crop_name}.`)
-    if (d.disease_name) parts.push(`Disease: ${d.disease_name}.`)
-    if (typeof d.confidence === 'number') parts.push(`Confidence: ${d.confidence} percent.`)
-    if (d.exact_medicine) parts.push(`Medicine: ${d.exact_medicine}.`)
-    if (d.prevention) parts.push(`Prevention: ${d.prevention}.`)
+    const crop = lang === 'te' ? d.cropNameTe : d.cropNameEn
+    const disease = lang === 'te' ? d.diseaseNameTe : d.diseaseNameEn
+    const cause = lang === 'te' ? d.causeTe : d.causeEn
+    const prevention = lang === 'te' ? d.preventionTe : d.preventionEn
+    if (crop) parts.push(lang === 'te' ? `పంట: ${crop}.` : `Crop: ${crop}.`)
+    if (disease) parts.push(lang === 'te' ? `తెగులు: ${disease}.` : `Disease: ${disease}.`)
+    if (typeof d.confidence === 'number') parts.push(lang === 'te' ? `నమ్మకం: ${d.confidence} శాతం.` : `Confidence: ${d.confidence} percent.`)
+    if (cause) parts.push(cause)
+    if (Array.isArray(prevention) && prevention.length) parts.push(prevention.join('. '))
     return parts.join(' ')
   }
-  return d.message_en || d.message_te || ''
+  return lang === 'te' ? d.rejectionReasonTe : d.rejectionReasonEn
 }
 
 const VOICE_LOCALE: Record<LanguageCode, string> = {
@@ -153,7 +167,8 @@ export default function LeafDiseaseDiagnostic() {
   }, [])
 
   const startReadAloud = useCallback(() => {
-    const summary = diagnosis ? buildSpokenSummary(diagnosis) : ''
+    const lang = selectedLanguage === 'te' ? 'te' : 'en'
+    const summary = diagnosis ? buildSpokenSummary(diagnosis, lang) : ''
     if (!summary) {
       setSpeechError('There is no advice to read aloud.')
       return
@@ -278,7 +293,7 @@ export default function LeafDiseaseDiagnostic() {
         const controller = new AbortController()
         const timeoutId = setTimeout(() => controller.abort(), 25000)
         try {
-          const res = await fetch('/api/diagnose', {
+          const res = await fetch('/api/crop-doctor', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -316,7 +331,8 @@ export default function LeafDiseaseDiagnostic() {
         if (first.ok && first.data) {
           const data = first.data as DiagnosisResult
           setDiagnosis(data)
-          const summary = buildSpokenSummary(data)
+          const lang = selectedLanguage === 'te' ? 'te' : 'en'
+          const summary = buildSpokenSummary(data, lang)
           if (summary) {
             // Auto-read after state update.
             setTimeout(() => speakText(summary, selectedLanguage), 100)
@@ -403,8 +419,12 @@ export default function LeafDiseaseDiagnostic() {
     }
   }, [preview])
 
-  const isCropLeaf = diagnosis?.is_crop_leaf === true
-  const isNotLeaf = diagnosis?.is_crop_leaf === false
+  const isCropLeaf = diagnosis?.isPlantLeaf === true
+  const isNotLeaf = diagnosis?.isPlantLeaf === false
+
+  const langIsTe = selectedLanguage === 'te'
+  const t = (te: string, en: string) => (langIsTe ? te : en)
+  const arr = (te: string[], en: string[]) => (langIsTe ? te : en)
 
 
   return (
@@ -644,48 +664,65 @@ export default function LeafDiseaseDiagnostic() {
             {speechError && <p className="text-sm text-red-600">{speechError}</p>}
 
             {isCropLeaf && (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {/* Box 1: Diagnosis */}
-                <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Leaf className="h-4 w-4 text-emerald-700" />
-                      <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-bold text-white">
-                        {diagnosis.crop_name || 'Crop'}
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {/* Box 1: Diagnosis */}
+                  <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Leaf className="h-4 w-4 text-emerald-700" />
+                        <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-bold text-white">
+                          {langIsTe ? diagnosis.cropNameTe : diagnosis.cropNameEn}
+                        </span>
+                      </div>
+                      <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                        {diagnosis.confidence}% {langIsTe ? 'నమ్మకం' : 'confidence'}
                       </span>
                     </div>
-                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
-                      {diagnosis.confidence}% confidence
-                    </span>
+                    <h3 className="text-base font-bold text-gray-900">{langIsTe ? 'నిర్ధారిత తెగులు' : 'Confirmed Diagnosis'}</h3>
+                    <p className="text-lg font-extrabold text-emerald-800">{langIsTe ? diagnosis.diseaseNameTe : diagnosis.diseaseNameEn}</p>
+                    <p className="text-xs text-gray-600">
+                      {langIsTe ? 'తీవ్రత' : 'Severity'}: {diagnosis.severity}
+                    </p>
+                    {(langIsTe ? diagnosis.causeTe : diagnosis.causeEn) && (
+                      <div>
+                        <p className="mb-1 text-xs font-semibold text-gray-600">{langIsTe ? 'కారణం' : 'Cause'}</p>
+                        <p className="text-sm text-gray-700">{langIsTe ? diagnosis.causeTe : diagnosis.causeEn}</p>
+                      </div>
+                    )}
                   </div>
-                  <h3 className="text-base font-bold text-gray-900">Confirmed Diagnosis</h3>
-                  <p className="text-lg font-extrabold text-emerald-800">{diagnosis.disease_name || ''}</p>
-                  {diagnosis.symptoms && (
-                    <div>
-                      <p className="mb-1 text-xs font-semibold text-gray-600">Why this matches</p>
-                      <p className="text-sm text-gray-700">{diagnosis.symptoms}</p>
-                    </div>
-                  )}
-                </div>
 
-                {/* Box 2: Medicine & Prevention */}
-                {(diagnosis.exact_medicine || diagnosis.prevention) && (
+                  {/* Box 2: Treatments */}
                   <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/60 p-4">
-                    <p className="text-sm font-bold text-blue-800">Show at Pesticide Shop</p>
-                    <div className="space-y-1 text-sm text-gray-800">
-                      {diagnosis.exact_medicine && (
-                        <p>
-                          <span className="font-semibold">Exact medicine &amp; dosage:</span> {diagnosis.exact_medicine}
-                        </p>
-                      )}
-                      {diagnosis.prevention && (
-                        <p>
-                          <span className="font-semibold">Prevention:</span> {diagnosis.prevention}
-                        </p>
-                      )}
+                    <p className="text-sm font-bold text-blue-800">{langIsTe ? 'మందు & నివారణ' : 'Treatment & Prevention'}</p>
+                    <div className="space-y-2 text-sm text-gray-800">
+                      <div>
+                        <p className="font-semibold">{langIsTe ? 'రసాయన చికిత్స' : 'Chemical treatment'}</p>
+                        <ul className="list-disc pl-5">
+                          {(langIsTe ? diagnosis.chemicalTreatmentTe : diagnosis.chemicalTreatmentEn).map((item, idx) => (
+                            <li key={idx}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div>
+                        <p className="font-semibold">{langIsTe ? 'సేంద్రియ చికిత్స' : 'Organic treatment'}</p>
+                        <ul className="list-disc pl-5">
+                          {(langIsTe ? diagnosis.organicTreatmentTe : diagnosis.organicTreatmentEn).map((item, idx) => (
+                            <li key={idx}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div>
+                        <p className="font-semibold">{langIsTe ? 'జాగ్రత్తలు' : 'Prevention'}</p>
+                        <ul className="list-disc pl-5">
+                          {(langIsTe ? diagnosis.preventionTe : diagnosis.preventionEn).map((item, idx) => (
+                            <li key={idx}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
                     </div>
                   </div>
-                )}
+                </div>
               </div>
             )}
 
@@ -696,9 +733,9 @@ export default function LeafDiseaseDiagnostic() {
                   Not a crop leaf
                 </div>
                 <p className="mt-2 text-sm text-amber-700">
-                  {selectedLanguage === 'te'
-                    ? (diagnosis.message_te || diagnosis.message_en || 'Not a crop leaf. Please capture a clear photo of a plant leaf.')
-                    : (diagnosis.message_en || diagnosis.message_te || 'Not a crop leaf. Please capture a clear photo of a plant leaf.')}
+                  {langIsTe
+                    ? (diagnosis.rejectionReasonTe || diagnosis.rejectionReasonEn || 'ఇది పంట ఆకు కాదు. దయచేసి స్పష్టమైన ఆకు ఫోటో తీయండి.')
+                    : (diagnosis.rejectionReasonEn || diagnosis.rejectionReasonTe || 'This is not a crop leaf. Please capture a clear photo of a plant leaf.')}
                 </p>
                 <Button
                   type="button"
