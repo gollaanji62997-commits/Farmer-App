@@ -96,6 +96,7 @@ export default function MandiPage() {
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
   const [missingKey, setMissingKey] = useState<boolean>(false)
+  const [stale, setStale] = useState<boolean>(false)
 
   const [sortHigh, setSortHigh] = useState<boolean>(true)
   const reqIdRef = useRef(0)
@@ -111,6 +112,7 @@ export default function MandiPage() {
     setLoading(true)
     setError(null)
     setMissingKey(false)
+    setStale(false)
     try {
       const params = new URLSearchParams()
       params.set('state', stateFilter)
@@ -126,12 +128,13 @@ export default function MandiPage() {
           setMissingKey(true)
           setError(data.details || data.message || 'Missing API key.')
         } else {
-          setError(data?.details || data?.message || 'Failed to load rates.')
+          setError(t('రేట్లు లోడ్ కాలేదు. మళ్లీ ప్రయత్నించండి.', 'Could not load rates. Please retry.'))
         }
         setRecords([])
         return
       }
       const live = Array.isArray(data?.records) ? data.records : []
+      setStale(Boolean(data?.stale))
       // Keep only records of the selected state (except All).
       const stateFiltered =
         stateFilter.toLowerCase() === 'all'
@@ -157,7 +160,7 @@ export default function MandiPage() {
   }, [selectedCrop, stateFilter, districtFilter, marketFilter])
 
     const districtOptions = ['All', ...Array.from(new Set(records.map((r) => r.district).filter(Boolean)))]
-  const marketOptions = ['All', ...Array.from(new Set(records.map((r) => r.market).filter(Boolean)))]
+  const marketOptions = ['All', ...Array.from(new Set(records.map((r) => r.market).filter(Boolean)))]
 
   const selectedRate = records[0] || null
 
@@ -345,6 +348,11 @@ export default function MandiPage() {
 
         {!loading && !error && !missingKey && (
           <>
+            {stale && (
+              <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-800 font-bold">
+                {t('చివరిగా వచ్చిన రేట్లు', 'Last received rates')}
+              </div>
+            )}
 
             {selectedRate && (
               <div className="rounded-2xl bg-white p-5 shadow-sm border border-gray-100 space-y-4">

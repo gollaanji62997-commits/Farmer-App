@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
 
 type MandiRecord = {
   state: string
@@ -11,25 +12,20 @@ type MandiRecord = {
   min_price: number
   max_price: number
   modal_price: number
-  min_price_per_kg: number
-  max_price_per_kg: number
-  modal_price_per_kg: number
-  price_per_kg: number
-}
-
-type CachedState = {
-  records: MandiRecord[]
-  fetchedAt: number
-  upstreamTotal: number
-  rawSampleKeys?: string[]
 }
 
 const RESOURCE_ID = '9ef84268-d588-465a-a308-a864a43d0070'
-const CACHE_TTL_MS = 30 * 60 * 1000
 const PAGE_LIMIT = 1000
 const MAX_PAGES = 30
 const PAGE_DELAY_MS = 150
-const stateCache = new Map<string, CachedState>()
+const REFRESH_MS = 3 * 60 * 60 * 1000
+
+function serviceClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!url || !key) return null
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -38,10 +34,6 @@ function sleep(ms: number): Promise<void> {
 function toNumber(value: unknown): number {
   const n = Number(value)
   return Number.isFinite(n) ? n : NaN
-}
-
-function round2(value: number): number {
-  return Math.round(value * 100) / 100
 }
 
 function normalize(value: string | null): string {
@@ -68,7 +60,6 @@ function parseRecords(rawRecords: any[]): MandiRecord[] {
     if (minPrice <= 0 || maxPrice <= 0 || modalPrice <= 0) continue
     if (!(minPrice <= modalPrice && modalPrice <= maxPrice)) continue
 
-    const perKg = round2(modalPrice / 100)
     records.push({
       state: stateVal,
       district: districtVal,
@@ -80,23 +71,17 @@ function parseRecords(rawRecords: any[]): MandiRecord[] {
       min_price: minPrice,
       max_price: maxPrice,
       modal_price: modalPrice,
-      min_price_per_kg: round2(minPrice / 100),
-      max_price_per_kg: round2(maxPrice / 100),
-      modal_price_per_kg: perKg,
-      price_per_kg: perKg,
     })
   }
   return records
 }
 
-async function fetchAllPages(apiKey: string, state: string): Promise<{ records: MandiRecord[]; total: number; sampleKeys: string[] }> {
+async function fetchAllPages(apiKey: string, state: string): Promise<MandiRecord[]> {
   const allRaw: any[] = []
   let offset = 0
   let total = 0
-  let sampleKeys: string[] = []
   let pages = 0
 
-  // eslint-disable-next-line no-constant-condition
   while (pages < MAX_PAGES) {
     const params = new URLSearchParams()
     params.set('api-key', apiKey.trim())
@@ -108,7 +93,7 @@ async function fetchAllPages(apiKey: string, state: string): Promise<{ records: 
     }
 
     const url = `https://api.data.gov.in/resource/${RESOURCE_ID}?${params.toString()}`
-    const res = await fetch(url, { next: { revalidate: 1800 } })
+    const res = await fetch(url, { cache: 'no-store' })
     console.log('[mandi] upstream status:', res.status, 'state:', state, 'offset:', offset)
 
     if (!res.ok) {
@@ -126,14 +111,11 @@ async function fetchAllPages(apiKey: string, state: string): Promise<{ records: 
     }
 
     const rawRecords = Array.isArray(json?.records) ? json.records : []
-    if (sampleKeys.length === 0 && rawRecords.length > 0) {
-      sampleKeys = Object.keys(rawRecords[0])
-    }
     allRaw.push(...rawRecords)
     total = Number(json?.total)
     if (!Number.isFinite(total) || total <= 0) total = allRaw.length
 
-    console.log('[mandi] page records:', rawRecords.length, 'accumulated:', allRaw.length, 'total:', total, 'sampleKeys:', sampleKeys.join(','))
+    console.log('[mandi] page records:', rawRecords.length, 'accumulated:', allRaw.length, 'total:', total)
 
     pages += 1
     if (rawRecords.length === 0) break
@@ -145,46 +127,81 @@ async function fetchAllPages(apiKey: string, state: string): Promise<{ records: 
     await sleep(PAGE_DELAY_MS)
   }
 
-  return { records: parseRecords(allRaw), total, sampleKeys }
+  return parseRecords(allRaw)
 }
 
-async function fetchState(state: string): Promise<{ cached: CachedState; stale: boolean }> {
-  const now = Date.now()
-  const existing = stateCache.get(state)
-  if (existing && now - existing.fetchedAt < CACHE_TTL_MS) {
-    return { cached: existing, stale: false }
+async function getLatestFetchedAt(supabase: any, state: string): Promise<number> {
+  let q = supabase.from('mandi_rates').select('fetched_at').order('fetched_at', { ascending: false }).limit(1)
+  if (state.toLowerCase() !== 'all') q = q.eq('state', state)
+  const { data, error } = await q
+  if (error) {
+    console.error('[mandi] latest fetched_at error:', error)
+    return 0
   }
+  const val = data?.[0]?.fetched_at
+  return val ? new Date(val).getTime() : 0
+}
 
-  const apiKey = process.env.DATA_GOV_API_KEY || process.env.DATA_GOV_IN_API_KEY
-  if (!apiKey || !apiKey.trim()) {
-    throw new Error('MISSING_API_KEY')
+async function upsertRecords(supabase: any, records: MandiRecord[]): Promise<boolean> {
+  if (records.length === 0) return true
+  const now = new Date().toISOString()
+  const rows = records.map((r) => ({
+    state: r.state,
+    district: r.district,
+    market: r.market,
+    commodity: r.commodity,
+    variety: r.variety,
+    grade: r.grade,
+    min_price: r.min_price,
+    max_price: r.max_price,
+    modal_price: r.modal_price,
+    arrival_date: r.arrival_date,
+    fetched_at: now,
+  }))
+  const { error } = await supabase
+    .from('mandi_rates')
+    .upsert(rows, { onConflict: 'state,district,market,commodity,variety,grade' })
+  if (error) {
+    console.error('[mandi] upsert error:', error)
+    return false
   }
+  return true
+}
 
-  let result: { records: MandiRecord[]; total: number; sampleKeys: string[] }
-  try {
-    result = await fetchAllPages(apiKey, state)
-  } catch (err) {
-    if (existing) return { cached: existing, stale: true }
-    throw err
+async function readRecords(supabase: any, state: string, district: string, market: string, commodity: string): Promise<MandiRecord[]> {
+  let q = supabase.from('mandi_rates').select('*')
+  if (state.toLowerCase() !== 'all') q = q.eq('state', state)
+  if (district && district.toLowerCase() !== 'all') q = q.eq('district', district)
+  if (market && market.toLowerCase() !== 'all') q = q.eq('market', market)
+  if (commodity && commodity.toLowerCase() !== 'all') q = q.ilike('commodity', `%${commodity}%`)
+  const { data, error } = await q
+  if (error) {
+    console.error('[mandi] read error:', error)
+    return []
   }
-
-  const cached: CachedState = {
-    records: result.records,
-    fetchedAt: Date.now(),
-    upstreamTotal: result.total,
-    rawSampleKeys: result.sampleKeys,
-  }
-  stateCache.set(state, cached)
-  return { cached, stale: false }
+  return (data || []).map((r: any) => ({
+    state: String(r.state || '').trim(),
+    district: String(r.district || '').trim(),
+    market: String(r.market || '').trim(),
+    commodity: String(r.commodity || '').trim(),
+    variety: String(r.variety || '').trim(),
+    grade: String(r.grade || '').trim(),
+    arrival_date: String(r.arrival_date || '').trim(),
+    min_price: Number(r.min_price),
+    max_price: Number(r.max_price),
+    modal_price: Number(r.modal_price),
+  }))
 }
 
 export async function GET(req: NextRequest) {
+  const supabase = serviceClient()
+  if (!supabase) {
+    return NextResponse.json({ error: 'MISSING_SUPABASE', status: 500, details: 'Supabase service client not configured.' }, { status: 500 })
+  }
+
   const apiKey = process.env.DATA_GOV_API_KEY || process.env.DATA_GOV_IN_API_KEY
   if (!apiKey || !apiKey.trim()) {
-    return NextResponse.json(
-      { error: 'MISSING_API_KEY', status: 500, details: 'DATA_GOV_API_KEY is not configured in .env.local' },
-      { status: 500 },
-    )
+    return NextResponse.json({ error: 'MISSING_API_KEY', status: 500, details: 'DATA_GOV_API_KEY is not configured.' }, { status: 500 })
   }
 
   const { searchParams } = new URL(req.url)
@@ -193,51 +210,48 @@ export async function GET(req: NextRequest) {
   const market = normalize(searchParams.get('market'))
   const commodity = normalize(searchParams.get('commodity'))
 
-  let fetched: { cached: CachedState; stale: boolean }
-  try {
-    fetched = await fetchState(state)
-  } catch (err) {
-    const existing = stateCache.get(state)
-    if (existing) {
-      fetched = { cached: existing, stale: true }
-    } else {
-      const message = err instanceof Error ? err.message : String(err)
-      const status = message.startsWith('UPSTREAM_') ? Number(message.split('_')[1]) || 502 : 502
-      return NextResponse.json(
-        { error: 'UPSTREAM_ERROR', status, details: message },
-        { status },
-      )
+  let stale = false
+  let refreshError: string | null = null
+
+  const latest = await getLatestFetchedAt(supabase, state)
+  const needsRefresh = !latest || Date.now() - latest > REFRESH_MS
+
+  if (needsRefresh) {
+    try {
+      const fetched = await fetchAllPages(apiKey, state)
+      const ok = await upsertRecords(supabase, fetched)
+      if (!ok) {
+        stale = true
+        refreshError = 'DB_UPSERT_FAILED'
+      }
+    } catch (err) {
+      stale = true
+      refreshError = err instanceof Error ? err.message : String(err)
+      console.error('[mandi] refresh failed:', refreshError)
     }
   }
 
-  const { cached, stale } = fetched
-  let records = cached.records
+  const records = await readRecords(supabase, state, district, market, commodity)
 
-  if (district && district.toLowerCase() !== 'all') {
-    records = records.filter((r) => r.district.toLowerCase() === district.toLowerCase())
-  }
-  if (market && market.toLowerCase() !== 'all') {
-    records = records.filter((r) => r.market.toLowerCase() === market.toLowerCase())
-  }
-  if (commodity && commodity.toLowerCase() !== 'all') {
-    records = records.filter((r) => r.commodity.toLowerCase().includes(commodity.toLowerCase()))
+  if (records.length === 0 && refreshError) {
+    return NextResponse.json(
+      { error: 'UPSTREAM_ERROR', status: 502, details: refreshError, records: [], stale: true },
+      { status: 502 },
+    )
   }
 
+  const latestAfter = await getLatestFetchedAt(supabase, state)
   const body: any = {
     success: true,
-    source: 'official_agmarknet',
+    source: 'supabase_mandi_rates',
     records,
     total: records.length,
-    upstreamTotal: cached.upstreamTotal,
-    updatedAt: new Date(cached.fetchedAt).toISOString(),
-    sampleKeys: cached.rawSampleKeys,
+    updatedAt: latestAfter ? new Date(latestAfter).toISOString() : null,
+    stale,
   }
-
   if (stale) {
-    body.cached = true
-    body.message = 'Showing last cached mandi data because data.gov.in is temporarily unavailable.'
+    body.message = 'చివరిగా వచ్చిన రేట్లు'
   }
-
   if (records.length === 0) {
     body.message = body.message || 'No market data available for this filter today.'
   }
