@@ -121,6 +121,7 @@ export default function MandiPage() {
   const [error, setError] = useState<string | null>(null)
   const [missingKey, setMissingKey] = useState<boolean>(false)
   const [stale, setStale] = useState<boolean>(false)
+  const [fallbackMessage, setFallbackMessage] = useState<string | null>(null)
 
   const [sortHigh, setSortHigh] = useState<boolean>(true)
   const reqIdRef = useRef(0)
@@ -136,10 +137,13 @@ export default function MandiPage() {
     setError(null)
     setMissingKey(false)
     setStale(false)
+    setFallbackMessage(null)
     try {
       const params = new URLSearchParams()
       params.set('state', stateFilter)
       params.set('commodity', selectedCrop.commodity)
+      if (districtFilter !== 'All') params.set('district', districtFilter)
+      if (marketFilter !== 'All') params.set('market', marketFilter)
 
       const res = await fetch(`/api/mandi?${params.toString()}`, { cache: 'no-store' })
       const data = await res.json().catch(() => null)
@@ -156,11 +160,12 @@ export default function MandiPage() {
       }
       const live: MandiRecord[] = Array.isArray(data?.records) ? data.records : []
       setStale(Boolean(data?.stale))
+      if (data?.message && live.length > 0) {
+        setFallbackMessage(String(data.message))
+      }
 
-      const strictState = live.filter(
-        (r) => String(r.state || '').trim().toLowerCase() === stateFilter.trim().toLowerCase(),
-      )
-      setStateRecords(strictState)
+      // API ఇప్పటికే 3-స్టెప్ ఫాల్‌బ్యాక్ చేస్తుంది కాబట్టి నేరుగా సేవ్ చేస్తున్నాము
+      setStateRecords(live)
     } catch {
       if (myReq !== reqIdRef.current) return
       setError(t('నెట్‌వర్క్ లోపం.', 'Network error.'))
@@ -173,7 +178,7 @@ export default function MandiPage() {
   useEffect(() => {
     fetchRates()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCrop, stateFilter])
+  }, [selectedCrop, stateFilter, districtFilter, marketFilter])
 
   const districtOptions = useMemo(() => {
     const fromLive = stateRecords.map((r) => r.district.trim()).filter(Boolean)
@@ -183,33 +188,12 @@ export default function MandiPage() {
   }, [stateRecords, stateFilter])
 
   const marketOptions = useMemo(() => {
-    const base =
-      districtFilter === 'All'
-        ? stateRecords
-        : stateRecords.filter((r) => {
-            const d = r.district.trim().toLowerCase()
-            const f = districtFilter.trim().toLowerCase()
-            if (f === 'bellary' || f === 'ballari') return d === 'bellary' || d === 'ballari'
-            return d === f
-          })
-    const unique = Array.from(new Set(base.map((r) => r.market.trim()).filter(Boolean))).sort()
+    const unique = Array.from(new Set(stateRecords.map((r) => r.market.trim()).filter(Boolean))).sort()
     return ['All', ...unique]
-  }, [stateRecords, districtFilter])
+  }, [stateRecords])
 
-  const records = useMemo(() => {
-    return stateRecords.filter((r) => {
-      const d = r.district.trim().toLowerCase()
-      const f = districtFilter.trim().toLowerCase()
-      const matchDistrict =
-        districtFilter === 'All' ||
-        d === f ||
-        ((f === 'bellary' || f === 'ballari') && (d === 'bellary' || d === 'ballari'))
-      const matchMarket =
-        marketFilter === 'All' || r.market.trim().toLowerCase() === marketFilter.trim().toLowerCase()
-      return matchDistrict && matchMarket
-    })
-  }, [stateRecords, districtFilter, marketFilter])
-
+  // API ఇప్పటికే జిల్లా/మార్కెట్/రాష్ట్రం ఫిల్టర్ & ఫాల్‌బ్యాక్ చేసి ఇస్తుంది
+  const records = stateRecords
   const selectedRate = records[0] || null
 
   const sortedRecords = useMemo(() => {
@@ -385,9 +369,9 @@ export default function MandiPage() {
 
         {!loading && !error && !missingKey && (
           <>
-            {stale && (
+            {(fallbackMessage || stale) && (
               <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-800 font-bold">
-                {t('చివరిగా వచ్చిన రేట్లు', 'Last received rates')}
+                {fallbackMessage || t('చివరిగా వచ్చిన రేట్లు', 'Last received rates')}
               </div>
             )}
 
@@ -395,7 +379,9 @@ export default function MandiPage() {
               <div className="rounded-2xl bg-white p-5 shadow-sm border border-gray-100 space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-xs text-gray-500">{selectedRate.market}, {selectedRate.district}</p>
+                    <p className="text-xs text-gray-500">
+                      {selectedRate.market}, {selectedRate.district} ({selectedRate.state})
+                    </p>
                     <p className="text-lg font-extrabold text-gray-900">{selectedCrop.te} / {selectedCrop.en}</p>
                   </div>
                   <span className="text-xs text-gray-500">{selectedRate.arrival_date}</span>
@@ -437,18 +423,32 @@ export default function MandiPage() {
               <div className="rounded-2xl bg-white p-6 shadow-sm border border-gray-100 text-center space-y-3">
                 <p className="text-sm text-gray-600">
                   {t(
-                    `${stateFilter}${districtFilter !== 'All' ? ` (${districtFilter})` : ''} కు ఈరోజు ${selectedCrop.te} లైవ్ రేట్లు అందుబాటులో లేవు.`,
-                    `No live rates available for ${selectedCrop.en} in ${stateFilter}${districtFilter !== 'All' ? ` (${districtFilter})` : ''} today.`,
+                    `${selectedCrop.te} డేటా అప్‌డేట్ అవుతోంది. దయచేసి కొద్దిసేపట్లో మళ్లీ చెక్ చేయండి.`,
+                    `${selectedCrop.en} data is updating. Please check again shortly.`,
                   )}
                 </p>
-                <button
-                  type="button"
-                  onClick={fetchRates}
-                  className="inline-flex items-center justify-center gap-2 w-full h-11 rounded-full bg-emerald-600 text-white font-bold"
-                >
-                  <RefreshCw className="h-4 w-4" />
-                  {t('మళ్లీ చెక్ చేయండి', 'Check again')}
-                </button>
+                <div className="flex gap-2">
+                  {districtFilter !== 'All' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDistrictFilter('All')
+                        setMarketFilter('All')
+                      }}
+                      className="flex-1 h-11 rounded-full border border-emerald-600 text-emerald-700 font-bold text-sm"
+                    >
+                      {t('అన్ని జిల్లాలు', 'All Districts')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={fetchRates}
+                    className="flex-1 inline-flex items-center justify-center gap-2 h-11 rounded-full bg-emerald-600 text-white font-bold text-sm"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    {t('మళ్లీ చెక్ చేయండి', 'Check again')}
+                  </button>
+                </div>
               </div>
             )}
 
