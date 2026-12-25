@@ -36,76 +36,96 @@ function reply(body: unknown, status = 200) {
   return NextResponse.json(body, { status })
 }
 
+function cleanJsonText(raw: string): string {
+  return raw
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim()
+}
+
+async function callGemini(apiKey: string, model: string, transcript: string) {
+  const url = `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){model}:generateContent?key=${encodeURIComponent(apiKey)}`
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(8500),
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: `${PROMPT}\n\nTranscript: ${transcript}` }] }],
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+        responseSchema: RESPONSE_SCHEMA,
+      },
+    }),
+  })
+  return res
+}
+
 export async function POST(req: NextRequest) {
-  const apiKey = process.env.GEMINI_API_KEY
-  if (!apiKey || !apiKey.trim()) {
-    return reply({ ok: false, success: false, message: 'Voice parsing service is not configured.' }, 503)
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim()
+  if (!apiKey) {
+    return reply(
+      { ok: false, success: false, message: 'GEMINI_API_KEY is missing in Vercel Environment Variables.' },
+      503,
+    )
   }
 
-  let body: any
+  let body: { transcript?: unknown }
   try {
     body = await req.json()
   } catch {
     return reply({ ok: false, success: false, message: 'Invalid request body.' }, 400)
   }
+
   const transcript = typeof body?.transcript === 'string' ? body.transcript.trim() : ''
   if (!transcript) {
     return reply({ ok: false, success: false, message: 'No transcript provided.' }, 400)
   }
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(30000),
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: `${PROMPT}\n\nTranscript: ${transcript}` }] }],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-          responseSchema: RESPONSE_SCHEMA,
-        },
-      }),
-    })
+  const models = ['gemini-2.5-flash', 'gemini-2.0-flash']
+  let lastError = 'Voice parsing failed. Please retry.'
 
-    if (!res.ok) {
-      const text = await res.text().catch(() => '')
-      console.error('parse-voice-listing: gemini error', res.status, text)
-      return reply({ ok: false, success: false, message: 'Voice parsing service unavailable. Please retry.' }, 502)
-    }
-
-    const data = await res.json()
-    const text =
-      data?.candidates?.[0]?.content?.parts
-        ?.filter((p: any) => !p.thought)
-        .map((p: any) => p?.text || '')
-        .join('') ?? ''
-    if (!text) {
-      return reply({ ok: false, success: false, message: 'No parsing result. Please retry.' }, 502)
-    }
-
-    let parsed: any
+  for (const model of models) {
     try {
-      parsed = JSON.parse(text)
+      const res = await callGemini(apiKey, model, transcript)
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '')
+        console.error(`[parse-voice-listing] ${model} HTTP ${res.status}:`, errText.slice(0, 200))
+        lastError = `Gemini ${res.status}: ${errText.slice(0, 120)}`
+        continue
+      }
+
+      const data = await res.json()
+      const rawText =
+        data?.candidates?.[0]?.content?.parts
+          ?.filter((p: { thought?: boolean }) => !p.thought)
+          .map((p: { text?: string }) => p?.text || '')
+          .join('') ?? ''
+
+      if (!rawText) {
+        lastError = 'Empty response from AI.'
+        continue
+      }
+
+      const parsed = JSON.parse(cleanJsonText(rawText))
+
+      return reply({
+        ok: true,
+        success: true,
+        cropName: String(parsed?.cropName || ''),
+        quantity: typeof parsed?.quantity === 'number' ? parsed.quantity : null,
+        unit: String(parsed?.unit || 'kg'),
+        pricePerUnit: typeof parsed?.pricePerUnit === 'number' ? parsed.pricePerUnit : null,
+        village: String(parsed?.village || ''),
+        needsClarification: parsed?.needsClarification === true,
+        clarificationTe: String(parsed?.clarificationTe || ''),
+      })
     } catch (err) {
-      console.error('parse-voice-listing: JSON parse failed', err, text)
-      return reply({ ok: false, success: false, message: 'Invalid parsing response. Please retry.' }, 502)
+      lastError = err instanceof Error ? err.message : String(err)
+      console.error(`[parse-voice-listing] ${model} exception:`, lastError)
     }
-
-    const result = {
-      cropName: String(parsed?.cropName || ''),
-      quantity: typeof parsed?.quantity === 'number' ? parsed.quantity : null,
-      unit: String(parsed?.unit || 'kg'),
-      pricePerUnit: typeof parsed?.pricePerUnit === 'number' ? parsed.pricePerUnit : null,
-      village: String(parsed?.village || ''),
-      needsClarification: parsed?.needsClarification === true,
-      clarificationTe: String(parsed?.clarificationTe || ''),
-    }
-
-    return reply({ ok: true, success: true, ...result })
-  } catch (err) {
-    console.error('parse-voice-listing: exception', err)
-    return reply({ ok: false, success: false, message: 'Voice parsing failed. Please retry.' }, 502)
   }
+
+  return reply({ ok: false, success: false, message: lastError }, 502)
 }
