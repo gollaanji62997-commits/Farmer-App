@@ -15,10 +15,10 @@ type MandiRecord = {
 }
 
 const RESOURCE_ID = '9ef84268-d588-465a-a308-a864a43d0070'
-const PAGE_LIMIT = 500
-const MAX_PAGES = 2
-const REFRESH_MS = 3 * 60 * 60 * 1000
-const FETCH_TIMEOUT_MS = 8000
+const PAGE_LIMIT = 1000
+const MAX_PAGES = 3
+const REFRESH_MS = 2 * 60 * 60 * 1000
+const FETCH_TIMEOUT_MS = 9000
 
 function serviceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -36,20 +36,21 @@ function normalize(value: string | null): string {
   return (value || '').trim()
 }
 
-function parseRecords(rawRecords: any[]): MandiRecord[] {
+function parseRecords(rawRecords: unknown[]): MandiRecord[] {
   const records: MandiRecord[] = []
-  for (const r of rawRecords) {
-    const stateVal = String(r?.state ?? '').trim()
-    const districtVal = String(r?.district ?? '').trim()
-    const marketVal = String(r?.market ?? '').trim()
-    const commodityVal = String(r?.commodity ?? '').trim()
-    const varietyVal = String(r?.variety ?? 'Local').trim()
-    const gradeVal = String(r?.grade ?? 'FAQ').trim()
-    const arrivalDate = String(r?.arrival_date ?? '').trim()
+  for (const item of rawRecords) {
+    const r = (item ?? {}) as Record<string, unknown>
+    const stateVal = String(r.state ?? '').trim()
+    const districtVal = String(r.district ?? '').trim()
+    const marketVal = String(r.market ?? '').trim()
+    const commodityVal = String(r.commodity ?? '').trim()
+    const varietyVal = String(r.variety ?? 'Local').trim()
+    const gradeVal = String(r.grade ?? 'FAQ').trim()
+    const arrivalDate = String(r.arrival_date ?? '').trim()
 
-    const minPrice = toNumber(r?.min_price)
-    const maxPrice = toNumber(r?.max_price)
-    const modalPrice = toNumber(r?.modal_price)
+    const minPrice = toNumber(r.min_price)
+    const maxPrice = toNumber(r.max_price)
+    const modalPrice = toNumber(r.modal_price)
 
     if (!stateVal || !districtVal || !marketVal || !commodityVal) continue
     if (!Number.isFinite(modalPrice) || modalPrice <= 0) continue
@@ -83,8 +84,8 @@ async function fetchWithTimeout(url: string): Promise<Response> {
   }
 }
 
-async function fetchLiveRecords(apiKey: string, state: string, commodity: string): Promise<MandiRecord[]> {
-  const allRaw: any[] = []
+async function fetchLiveStateRecords(apiKey: string, state: string): Promise<MandiRecord[]> {
+  const allRaw: unknown[] = []
   let offset = 0
 
   for (let page = 0; page < MAX_PAGES; page++) {
@@ -96,19 +97,16 @@ async function fetchLiveRecords(apiKey: string, state: string, commodity: string
     if (state && state.toLowerCase() !== 'all') {
       params.set('filters[state]', state)
     }
-    if (commodity && commodity.toLowerCase() !== 'all') {
-      params.set('filters[commodity]', commodity)
-    }
 
     const url = `https://api.data.gov.in/resource/${RESOURCE_ID}?${params.toString()}`
     const res = await fetchWithTimeout(url)
 
     if (!res.ok) {
       const text = await res.text().catch(() => '')
-      throw new Error(`UPSTREAM_${res.status}: ${text.slice(0, 200)}`.trim())
+      throw new Error(`UPSTREAM_${res.status}: ${text.slice(0, 150)}`.trim())
     }
 
-    const json = await res.json()
+    const json = (await res.json()) as { records?: unknown[] }
     const rawRecords = Array.isArray(json?.records) ? json.records : []
     allRaw.push(...rawRecords)
 
@@ -119,20 +117,46 @@ async function fetchLiveRecords(apiKey: string, state: string, commodity: string
   return parseRecords(allRaw)
 }
 
-async function getLatestFetchedAt(supabase: any, state: string): Promise<number> {
+function matchDistrict(recordDistrict: string, filterDistrict: string): boolean {
+  if (!filterDistrict || filterDistrict.toLowerCase() === 'all') return true
+  const d = recordDistrict.trim().toLowerCase()
+  const f = filterDistrict.trim().toLowerCase()
+  if (f === 'bellary' || f === 'ballari') return d === 'bellary' || d === 'ballari'
+  return d === f || d.includes(f)
+}
+
+function matchCommodity(recordCommodity: string, filterCommodity: string): boolean {
+  if (!filterCommodity || filterCommodity.toLowerCase() === 'all') return true
+  const c = recordCommodity.trim().toLowerCase()
+  const f = filterCommodity.trim().toLowerCase()
+  if (f === 'chilli (green)' || f === 'green chilli') {
+    return c.includes('chilli') && (c.includes('green') || !c.includes('dry'))
+  }
+  if (f === 'dry red chilli') {
+    return c.includes('chilli') && (c.includes('dry') || c.includes('red'))
+  }
+  if (f === 'ground nut' || f === 'groundnut') return c.includes('ground')
+  if (f === 'bhindi') return c.includes('bhindi') || c.includes('lady')
+  if (f === 'red gram') return c.includes('red gram') || c.includes('arhar') || c.includes('toor')
+  if (f === 'sweet lime') return c.includes('sweet lime') || c.includes('mosambi')
+  return c.includes(f)
+}
+
+async function getLatestFetchedAt(supabase: ReturnType<typeof serviceClient>, state: string): Promise<number> {
+  if (!supabase) return 0
   try {
     let q = supabase.from('mandi_rates').select('fetched_at').order('fetched_at', { ascending: false }).limit(1)
     if (state && state.toLowerCase() !== 'all') q = q.eq('state', state)
     const { data, error } = await q
     if (error || !data?.[0]?.fetched_at) return 0
-    return new Date(data[0].fetched_at).getTime()
+    return new Date(String(data[0].fetched_at)).getTime()
   } catch {
     return 0
   }
 }
 
-async function upsertRecords(supabase: any, records: MandiRecord[]): Promise<boolean> {
-  if (records.length === 0) return true
+async function upsertRecords(supabase: ReturnType<typeof serviceClient>, records: MandiRecord[]): Promise<boolean> {
+  if (!supabase || records.length === 0) return true
   try {
     const now = new Date().toISOString()
     const rows = records.map((r) => ({
@@ -151,44 +175,48 @@ async function upsertRecords(supabase: any, records: MandiRecord[]): Promise<boo
     const { error } = await supabase
       .from('mandi_rates')
       .upsert(rows, { onConflict: 'state,district,market,commodity,variety,grade' })
-    if (error) {
-      console.error('[mandi] upsert error:', error)
-      return false
-    }
-    return true
-  } catch (err) {
-    console.error('[mandi] upsert exception:', err)
+    return !error
+  } catch {
     return false
   }
 }
 
 async function readRecords(
-  supabase: any,
+  supabase: ReturnType<typeof serviceClient>,
   state: string,
   district: string,
   market: string,
   commodity: string,
 ): Promise<MandiRecord[]> {
+  if (!supabase) return []
   try {
     let q = supabase.from('mandi_rates').select('*')
     if (state && state.toLowerCase() !== 'all') q = q.eq('state', state)
-    if (district && district.toLowerCase() !== 'all') q = q.eq('district', district)
-    if (market && market.toLowerCase() !== 'all') q = q.eq('market', market)
-    if (commodity && commodity.toLowerCase() !== 'all') q = q.ilike('commodity', `%${commodity}%`)
     const { data, error } = await q
-    if (error) return []
-    return (data || []).map((r: any) => ({
-      state: String(r.state || '').trim(),
-      district: String(r.district || '').trim(),
-      market: String(r.market || '').trim(),
-      commodity: String(r.commodity || '').trim(),
-      variety: String(r.variety || '').trim(),
-      grade: String(r.grade || '').trim(),
-      arrival_date: String(r.arrival_date || '').trim(),
-      min_price: Number(r.min_price),
-      max_price: Number(r.max_price),
-      modal_price: Number(r.modal_price),
-    }))
+    if (error || !data) return []
+
+    return data
+      .map((item) => {
+        const r = item as Record<string, unknown>
+        return {
+          state: String(r.state ?? '').trim(),
+          district: String(r.district ?? '').trim(),
+          market: String(r.market ?? '').trim(),
+          commodity: String(r.commodity ?? '').trim(),
+          variety: String(r.variety ?? '').trim(),
+          grade: String(r.grade ?? '').trim(),
+          arrival_date: String(r.arrival_date ?? '').trim(),
+          min_price: Number(r.min_price),
+          max_price: Number(r.max_price),
+          modal_price: Number(r.modal_price),
+        }
+      })
+      .filter((r: MandiRecord) => {
+        if (!matchDistrict(r.district, district)) return false
+        if (market && market.toLowerCase() !== 'all' && r.market.toLowerCase() !== market.toLowerCase()) return false
+        if (!matchCommodity(r.commodity, commodity)) return false
+        return true
+      })
   } catch {
     return []
   }
@@ -213,18 +241,14 @@ export async function GET(req: NextRequest) {
 
   if (needsRefresh && apiKey && apiKey.trim()) {
     try {
-      liveRecords = await fetchLiveRecords(apiKey, state, commodity)
+      liveRecords = await fetchLiveStateRecords(apiKey, state)
       if (supabase && liveRecords.length > 0) {
         const ok = await upsertRecords(supabase, liveRecords)
-        if (!ok) {
-          stale = true
-          refreshError = 'DB_UPSERT_FAILED'
-        }
+        if (!ok) stale = true
       }
     } catch (err) {
       stale = true
       refreshError = err instanceof Error ? err.message : String(err)
-      console.error('[mandi] live fetch failed:', refreshError)
     }
   } else if (!apiKey || !apiKey.trim()) {
     stale = true
@@ -233,12 +257,11 @@ export async function GET(req: NextRequest) {
 
   let records = supabase ? await readRecords(supabase, state, district, market, commodity) : []
 
-  // Supabase క్యాచ్ ఖాళీగా ఉన్నా నేరుగా లైవ్ డేటాను చూపిస్తుంది
   if (records.length === 0 && liveRecords.length > 0) {
     records = liveRecords.filter((r) => {
-      if (district && district.toLowerCase() !== 'all' && r.district.toLowerCase() !== district.toLowerCase()) return false
+      if (!matchDistrict(r.district, district)) return false
       if (market && market.toLowerCase() !== 'all' && r.market.toLowerCase() !== market.toLowerCase()) return false
-      if (commodity && commodity.toLowerCase() !== 'all' && !r.commodity.toLowerCase().includes(commodity.toLowerCase())) return false
+      if (!matchCommodity(r.commodity, commodity)) return false
       return true
     })
   }

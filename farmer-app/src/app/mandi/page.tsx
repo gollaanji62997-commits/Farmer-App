@@ -35,7 +35,6 @@ type CropItem = {
 }
 
 const CROPS: CropItem[] = [
-  // Vegetables
   { te: 'టమోటా', en: 'Tomato', emoji: '🍅', commodity: 'Tomato', category: 'veg' },
   { te: 'ఉల్లి', en: 'Onion', emoji: '🧅', commodity: 'Onion', category: 'veg' },
   { te: 'బంగాళాదుంప', en: 'Potato', emoji: '🥔', commodity: 'Potato', category: 'veg' },
@@ -47,7 +46,6 @@ const CROPS: CropItem[] = [
   { te: 'క్యారెట్', en: 'Carrot', emoji: '🥕', commodity: 'Carrot', category: 'veg' },
   { te: 'మునగకాయ', en: 'Drumstick', emoji: '🥢', commodity: 'Drumstick', category: 'veg' },
   { te: 'సొరకాయ', en: 'Bottle Gourd', emoji: '🥒', commodity: 'Bottle Gourd', category: 'veg' },
-  // Fruits
   { te: 'అరటి', en: 'Banana', emoji: '🍌', commodity: 'Banana', category: 'fruit' },
   { te: 'మామిడి', en: 'Mango', emoji: '🥭', commodity: 'Mango', category: 'fruit' },
   { te: 'బొప్పాయి', en: 'Papaya', emoji: '🍈', commodity: 'Papaya', category: 'fruit' },
@@ -55,7 +53,6 @@ const CROPS: CropItem[] = [
   { te: 'బత్తాయి', en: 'Sweet Lime (Mosambi)', emoji: '🍊', commodity: 'Sweet Lime', category: 'fruit' },
   { te: 'పుచ్చకాయ', en: 'Watermelon', emoji: '🍉', commodity: 'Watermelon', category: 'fruit' },
   { te: 'జామ', en: 'Guava', emoji: '🍐', commodity: 'Guava', category: 'fruit' },
-  // Grains
   { te: 'వరి', en: 'Paddy (Sonamasuri)', emoji: '🌾', commodity: 'Paddy', category: 'grain' },
   { te: 'జొన్న', en: 'Jowar (Sorghum)', emoji: '🌾', commodity: 'Jowar', category: 'grain' },
   { te: 'మొక్కజొన్న', en: 'Maize', emoji: '🌽', commodity: 'Maize', category: 'grain' },
@@ -63,14 +60,12 @@ const CROPS: CropItem[] = [
   { te: 'సజ్జ', en: 'Bajra', emoji: '🌾', commodity: 'Bajra', category: 'grain' },
   { te: 'రాగి', en: 'Ragi', emoji: '🌾', commodity: 'Ragi', category: 'grain' },
   { te: 'కంది', en: 'Red Gram (Toor)', emoji: '🫘', commodity: 'Red Gram', category: 'grain' },
-  // Spices
   { te: 'ఎండు మిర్చి', en: 'Dry Red Chilli (Teja)', emoji: '🌶️', commodity: 'Dry Red Chilli', category: 'spice' },
   { te: 'పసుపు', en: 'Turmeric', emoji: '🟡', commodity: 'Turmeric', category: 'spice' },
   { te: 'ధనియాలు', en: 'Coriander', emoji: '🌿', commodity: 'Coriander', category: 'spice' },
   { te: 'వెల్లుల్లి', en: 'Garlic', emoji: '🧄', commodity: 'Garlic', category: 'spice' },
   { te: 'అల్లం', en: 'Ginger', emoji: '🫚', commodity: 'Ginger', category: 'spice' },
   { te: 'చింతపండు', en: 'Tamarind', emoji: '🟤', commodity: 'Tamarind', category: 'spice' },
-  // Others
   { te: 'వేరుశనగ', en: 'Groundnut', emoji: '🥜', commodity: 'Ground Nut', category: 'other' },
   { te: 'పత్తి', en: 'Cotton', emoji: '☁️', commodity: 'Cotton', category: 'other' },
   { te: 'పొద్దుతిరుగుడు', en: 'Sunflower', emoji: '🌻', commodity: 'Sunflower', category: 'other' },
@@ -82,6 +77,35 @@ const STATES = [
   'Madhya Pradesh', 'Uttar Pradesh', 'Rajasthan', 'Gujarat', 'Punjab',
   'Haryana', 'Bihar', 'West Bengal', 'Odisha', 'Kerala', 'Assam',
 ]
+
+const STATE_DISTRICTS: Record<string, string[]> = {
+  'Andhra Pradesh': [
+    'Anantapur', 'Chittoor', 'East Godavari', 'Eluru', 'Guntur', 'Kadapa',
+    'Kakinada', 'Kurnool', 'Nandyal', 'Nellore', 'NTR', 'Palnadu', 'Prakasam',
+    'Sri Sathya Sai', 'Srikakulam', 'Tirupati', 'Visakhapatnam', 'Vizianagaram', 'West Godavari',
+  ],
+  Karnataka: [
+    'Bagalkot', 'Ballari', 'Bellary', 'Belagavi', 'Bengaluru Rural', 'Bengaluru Urban',
+    'Bidar', 'Chamarajanagar', 'Chikkaballapur', 'Chikkamagaluru', 'Chitradurga',
+    'Dakshina Kannada', 'Davanagere', 'Dharwad', 'Gadag', 'Hassan', 'Haveri',
+    'Kalaburagi', 'Kodagu', 'Kolar', 'Koppal', 'Mandya', 'Mysuru', 'Raichur',
+    'Ramanagara', 'Shivamogga', 'Tumakuru', 'Udupi', 'Uttara Kannada', 'Vijayapura', 'Vijayanagara', 'Yadgir',
+  ],
+  Telangana: [
+    'Adilabad', 'Bhadradri Kothagudem', 'Hyderabad', 'Jagtial', 'Jangaon', 'Kamareddy',
+    'Karimnagar', 'Khammam', 'Mahabubnagar', 'Mancherial', 'Medak', 'Medchal',
+    'Nalgonda', 'Nizamabad', 'Peddapalli', 'Rangareddy', 'Sangareddy', 'Siddipet',
+    'Suryapet', 'Vikarabad', 'Warangal',
+  ],
+  'Tamil Nadu': [
+    'Ariyalur', 'Chengalpattu', 'Chennai', 'Coimbatore', 'Cuddalore', 'Dharmapuri',
+    'Dindigul', 'Erode', 'Kanchipuram', 'Kanyakumari', 'Karur', 'Krishnagiri',
+    'Madurai', 'Nagapattinam', 'Namakkal', 'Nilgiris', 'Perambalur', 'Pudukkottai',
+    'Ramanathapuram', 'Ranipet', 'Salem', 'Sivaganga', 'Tenkasi', 'Thanjavur',
+    'Theni', 'Thoothukudi', 'Tiruchirappalli', 'Tirunelveli', 'Tiruppur', 'Tiruvallur',
+    'Tiruvannamalai', 'Vellore', 'Viluppuram', 'Virudhunagar',
+  ],
+}
 
 export default function MandiPage() {
   const router = useRouter()
@@ -101,7 +125,6 @@ export default function MandiPage() {
   const [sortHigh, setSortHigh] = useState<boolean>(true)
   const reqIdRef = useRef(0)
 
-  // modal selector state
   const [modalType, setModalType] = useState<'state' | 'district' | 'market' | null>(null)
   const [modalQuery, setModalQuery] = useState('')
 
@@ -134,7 +157,6 @@ export default function MandiPage() {
       const live: MandiRecord[] = Array.isArray(data?.records) ? data.records : []
       setStale(Boolean(data?.stale))
 
-      // Strictly keep only records matching the selected state
       const strictState = live.filter(
         (r) => String(r.state || '').trim().toLowerCase() === stateFilter.trim().toLowerCase(),
       )
@@ -153,27 +175,35 @@ export default function MandiPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCrop, stateFilter])
 
-  // Build district options from all records in the selected state
   const districtOptions = useMemo(() => {
-    const unique = Array.from(new Set(stateRecords.map((r) => r.district.trim()).filter(Boolean))).sort()
+    const fromLive = stateRecords.map((r) => r.district.trim()).filter(Boolean)
+    const fromStatic = STATE_DISTRICTS[stateFilter] || []
+    const unique = Array.from(new Set([...fromLive, ...fromStatic])).sort()
     return ['All', ...unique]
-  }, [stateRecords])
+  }, [stateRecords, stateFilter])
 
-  // Build market options filtered by selected district
   const marketOptions = useMemo(() => {
     const base =
       districtFilter === 'All'
         ? stateRecords
-        : stateRecords.filter((r) => r.district.trim().toLowerCase() === districtFilter.trim().toLowerCase())
+        : stateRecords.filter((r) => {
+            const d = r.district.trim().toLowerCase()
+            const f = districtFilter.trim().toLowerCase()
+            if (f === 'bellary' || f === 'ballari') return d === 'bellary' || d === 'ballari'
+            return d === f
+          })
     const unique = Array.from(new Set(base.map((r) => r.market.trim()).filter(Boolean))).sort()
     return ['All', ...unique]
   }, [stateRecords, districtFilter])
 
-  // Apply district & market filters locally so options never disappear
   const records = useMemo(() => {
     return stateRecords.filter((r) => {
+      const d = r.district.trim().toLowerCase()
+      const f = districtFilter.trim().toLowerCase()
       const matchDistrict =
-        districtFilter === 'All' || r.district.trim().toLowerCase() === districtFilter.trim().toLowerCase()
+        districtFilter === 'All' ||
+        d === f ||
+        ((f === 'bellary' || f === 'ballari') && (d === 'bellary' || d === 'ballari'))
       const matchMarket =
         marketFilter === 'All' || r.market.trim().toLowerCase() === marketFilter.trim().toLowerCase()
       return matchDistrict && matchMarket
@@ -275,7 +305,6 @@ export default function MandiPage() {
       </header>
 
       <main className="max-w-3xl mx-auto px-4 py-6 space-y-5">
-        {/* Category pills */}
         <div className="flex gap-2 overflow-x-auto pb-1">
           {categoryPills.map((p) => (
             <button
@@ -293,7 +322,6 @@ export default function MandiPage() {
           ))}
         </div>
 
-        {/* Crop strip */}
         <div className="rounded-2xl bg-white p-3 shadow-sm border border-gray-100">
           <p className="text-xs font-bold text-gray-700 mb-2">{t('పంటను ఎంచుకోండి', 'Select Crop')}</p>
           <div className="flex gap-2 overflow-x-auto pb-1">
@@ -315,7 +343,6 @@ export default function MandiPage() {
           </div>
         </div>
 
-        {/* Filters */}
         <div className="grid grid-cols-3 gap-2">
           <FilterPill label={t('రాష్ట్రం', 'State')} value={stateFilter} onClick={() => openModal('state')} />
           <FilterPill label={t('జిల్లా', 'District')} value={districtFilter} onClick={() => openModal('district')} />
