@@ -10,7 +10,6 @@ import {
   ChevronDown,
   X,
 } from 'lucide-react'
-import { districtsForState } from '../../data/indianDistricts'
 
 type Lang = 'te' | 'en'
 
@@ -78,28 +77,11 @@ const CROPS: CropItem[] = [
   { te: 'నువ్వులు', en: 'Sesame', emoji: '🌾', commodity: 'Sesame', category: 'other' },
 ]
 
-const AP_DISTRICTS = [
-  'Kurnool', 'Anantapur', 'Chittoor', 'Guntur', 'SPSR Nellore', 'Krishna',
-  'Visakhapatnam', 'East Godavari', 'West Godavari', 'Kadapa', 'Prakasam',
-  'Srikakulam', 'Vizianagaram',
-]
-
-const TS_DISTRICTS = [
-  'Hyderabad', 'Rangareddy', 'Warangal', 'Karimnagar', 'Nizamabad', 'Khammam',
-  'Nalgonda', 'Mahabubnagar', 'Adilabad', 'Medak',
-]
-
 const STATES = [
   'Andhra Pradesh', 'Telangana', 'Karnataka', 'Tamil Nadu', 'Maharashtra',
   'Madhya Pradesh', 'Uttar Pradesh', 'Rajasthan', 'Gujarat', 'Punjab',
   'Haryana', 'Bihar', 'West Bengal', 'Odisha', 'Kerala', 'Assam',
 ]
-
-function districtsForSelectedState(state: string): string[] {
-  if (state === 'Andhra Pradesh') return AP_DISTRICTS
-  if (state === 'Telangana') return TS_DISTRICTS
-  return districtsForState(state)
-}
 
 export default function MandiPage() {
   const router = useRouter()
@@ -139,9 +121,9 @@ export default function MandiPage() {
       if (!res.ok) {
         if (data?.error === 'MISSING_API_KEY') {
           setMissingKey(true)
-          setError(data.message || 'Missing API key.')
+          setError(data.details || data.message || 'Missing API key.')
         } else {
-          setError(data?.message || 'Failed to load rates.')
+          setError(data?.details || data?.message || 'Failed to load rates.')
         }
         setRecords([])
         return
@@ -164,8 +146,8 @@ export default function MandiPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCrop, stateFilter, districtFilter, marketFilter])
 
-  const districtOptions = ['All', ...districtsForSelectedState(stateFilter)]
-  const marketOptions = ['All', ...Array.from(new Set(records.map((r) => r.market).filter(Boolean)))]
+    const districtOptions = ['All', ...Array.from(new Set(records.map((r) => r.district).filter(Boolean)))]
+  const marketOptions = ['All', ...Array.from(new Set(records.map((r) => r.market).filter(Boolean)))]
 
   const exactRecord = records.find((r) => {
     const districtOk = districtFilter === 'All' || r.district.toLowerCase() === districtFilter.toLowerCase()

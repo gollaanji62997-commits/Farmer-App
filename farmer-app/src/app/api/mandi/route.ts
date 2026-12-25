@@ -21,6 +21,7 @@ type CachedState = {
   records: MandiRecord[]
   fetchedAt: number
   upstreamTotal: number
+  rawSampleKeys?: string[]
 }
 
 const RESOURCE_ID = '9ef84268-d588-465a-a308-a864a43d0070'
@@ -81,6 +82,59 @@ function parseRecords(rawRecords: any[]): MandiRecord[] {
   return records
 }
 
+async function fetchAllPages(apiKey: string, state: string): Promise<{ records: MandiRecord[]; total: number; sampleKeys: string[] }> {
+  const allRaw: any[] = []
+  let offset = 0
+  const limit = 1000
+  let total = 0
+  let sampleKeys: string[] = []
+
+  // eslint-disable-next-line no-constant-condition
+  while (true) {
+    const params = new URLSearchParams()
+    params.set('api-key', apiKey.trim())
+    params.set('format', 'json')
+    params.set('limit', String(limit))
+    params.set('offset', String(offset))
+    if (state && state.toLowerCase() !== 'all') {
+      params.set('filters[state]', state)
+    }
+
+    const url = `https://api.data.gov.in/resource/${RESOURCE_ID}?${params.toString()}`
+    const res = await fetch(url, { next: { revalidate: 1800 } })
+    console.log('[mandi] upstream status:', res.status, 'state:', state, 'offset:', offset)
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => '')
+      console.error('[mandi] upstream error body:', text)
+      throw new Error(`UPSTREAM_${res.status}: ${text}`.trim())
+    }
+
+    let json: any
+    try {
+      json = await res.json()
+    } catch (err) {
+      console.error('[mandi] JSON parse error:', err)
+      throw err
+    }
+
+    const rawRecords = Array.isArray(json?.records) ? json.records : []
+    if (sampleKeys.length === 0 && rawRecords.length > 0) {
+      sampleKeys = Object.keys(rawRecords[0])
+    }
+    allRaw.push(...rawRecords)
+    total = Number(json?.total) || allRaw.length
+
+    console.log('[mandi] page records:', rawRecords.length, 'accumulated:', allRaw.length, 'total:', total)
+
+    if (rawRecords.length < limit || allRaw.length >= total) break
+    offset += limit
+    if (offset > 100000) break
+  }
+
+  return { records: parseRecords(allRaw), total, sampleKeys }
+}
+
 async function fetchState(state: string): Promise<{ cached: CachedState; stale: boolean }> {
   const now = Date.now()
   const existing = stateCache.get(state)
@@ -88,57 +142,34 @@ async function fetchState(state: string): Promise<{ cached: CachedState; stale: 
     return { cached: existing, stale: false }
   }
 
-  const apiKey = process.env.DATA_GOV_API_KEY
+  const apiKey = process.env.DATA_GOV_API_KEY || process.env.DATA_GOV_IN_API_KEY
   if (!apiKey || !apiKey.trim()) {
     throw new Error('MISSING_API_KEY')
   }
 
-  const params = new URLSearchParams()
-  params.set('api-key', apiKey.trim())
-  params.set('format', 'json')
-  params.set('limit', '5000')
-  params.set('filters[state]', state)
-
-  const url = `https://api.data.gov.in/resource/${RESOURCE_ID}?${params.toString()}`
-
-  let res: Response
+  let result: { records: MandiRecord[]; total: number; sampleKeys: string[] }
   try {
-    res = await fetch(url, { next: { revalidate: 1800 } })
+    result = await fetchAllPages(apiKey, state)
   } catch (err) {
     if (existing) return { cached: existing, stale: true }
     throw err
   }
 
-  if (!res.ok) {
-    if (existing) return { cached: existing, stale: true }
-    const text = await res.text().catch(() => '')
-    throw new Error(`UPSTREAM_${res.status}: ${text}`.trim())
-  }
-
-  let json: any
-  try {
-    json = await res.json()
-  } catch (err) {
-    if (existing) return { cached: existing, stale: true }
-    throw err
-  }
-
-  const rawRecords = Array.isArray(json?.records) ? json.records : []
-  const records = parseRecords(rawRecords)
   const cached: CachedState = {
-    records,
+    records: result.records,
     fetchedAt: Date.now(),
-    upstreamTotal: Number(json?.total) || rawRecords.length,
+    upstreamTotal: result.total,
+    rawSampleKeys: result.sampleKeys,
   }
   stateCache.set(state, cached)
   return { cached, stale: false }
 }
 
 export async function GET(req: NextRequest) {
-  const apiKey = process.env.DATA_GOV_API_KEY
+  const apiKey = process.env.DATA_GOV_API_KEY || process.env.DATA_GOV_IN_API_KEY
   if (!apiKey || !apiKey.trim()) {
     return NextResponse.json(
-      { error: 'MISSING_API_KEY', message: 'DATA_GOV_API_KEY is not configured in .env.local' },
+      { error: 'MISSING_API_KEY', status: 500, details: 'DATA_GOV_API_KEY is not configured in .env.local' },
       { status: 500 },
     )
   }
@@ -157,25 +188,33 @@ export async function GET(req: NextRequest) {
     if (existing) {
       fetched = { cached: existing, stale: true }
     } else {
-      // No real cached data yet: never return estimated/dummy data.
+      const message = err instanceof Error ? err.message : String(err)
+      const status = message.startsWith('UPSTREAM_') ? Number(message.split('_')[1]) || 502 : 502
       return NextResponse.json(
-        {
-          success: true,
-          source: 'official_agmarknet',
-          records: [],
-          total: 0,
-          upstreamTotal: 0,
-          updatedAt: null,
-          unavailable: true,
-          message: 'Live APMC data is temporarily unavailable. Please try again shortly.',
-        },
-        { status: 200 },
+        { error: 'UPSTREAM_ERROR', status, details: message },
+        { status },
       )
     }
   }
 
   const { cached, stale } = fetched
   let records = cached.records
+
+  // Widen: if commodity filter yields 0 records, try All India for that commodity.
+  if (commodity && commodity.toLowerCase() !== 'all') {
+    const filtered = records.filter((r) => r.commodity.toLowerCase().includes(commodity.toLowerCase()))
+    if (filtered.length === 0 && state.toLowerCase() !== 'all') {
+      try {
+        const allIndia = await fetchState('All')
+        const widened = allIndia.cached.records.filter((r) => r.commodity.toLowerCase().includes(commodity.toLowerCase()))
+        if (widened.length > 0) {
+          records = widened
+        }
+      } catch {
+        // ignore widening failure
+      }
+    }
+  }
 
   if (district && district.toLowerCase() !== 'all') {
     records = records.filter((r) => r.district.toLowerCase() === district.toLowerCase())
@@ -184,11 +223,7 @@ export async function GET(req: NextRequest) {
     records = records.filter((r) => r.market.toLowerCase() === market.toLowerCase())
   }
   if (commodity && commodity.toLowerCase() !== 'all') {
-    records = records.filter((r) => r.commodity.toLowerCase() === commodity.toLowerCase())
-  }
-
-  if (records.length === 0 && cached.records.length > 0) {
-    // keep empty result explicit (no dummy data)
+    records = records.filter((r) => r.commodity.toLowerCase().includes(commodity.toLowerCase()))
   }
 
   const body: any = {
@@ -198,6 +233,7 @@ export async function GET(req: NextRequest) {
     total: records.length,
     upstreamTotal: cached.upstreamTotal,
     updatedAt: new Date(cached.fetchedAt).toISOString(),
+    sampleKeys: cached.rawSampleKeys,
   }
 
   if (stale) {

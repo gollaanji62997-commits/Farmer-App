@@ -162,7 +162,7 @@ export default function MandiRates() {
       if (res.ok && data) {
         const incoming = Array.isArray(data.records) ? data.records : []
         const strict = incoming.filter(
-          (r) => r.commodity.trim().toLowerCase() === activeCrop.nameEn.trim().toLowerCase(),
+          (r) => r.commodity.trim().toLowerCase().includes(activeCrop.nameEn.trim().toLowerCase()),
         )
         setRecords(strict.length > 0 ? strict : incoming)
         setForecast(data.forecast ?? null)
