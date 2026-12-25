@@ -81,7 +81,7 @@ async function fetchWithTimeout(url: string): Promise<Response> {
   }
 }
 
-async function fetchLiveStateRecords(apiKey: string, state: string): Promise<MandiRecord[]> {
+async function fetchLiveRecords(apiKey: string, state: string): Promise<MandiRecord[]> {
   const allRaw: unknown[] = []
   let offset = 0
 
@@ -175,7 +175,6 @@ async function upsertRecords(supabase: ReturnType<typeof serviceClient>, records
       fetched_at: now,
     }))
 
-    // 500 రికార్డుల బ్యాచ్‌లుగా సేవ్ చేయడం వల్ల టైమ్‌అవుట్ రాదు
     const chunkSize = 500
     for (let i = 0; i < rows.length; i += chunkSize) {
       const chunk = rows.slice(i, i + chunkSize)
@@ -194,45 +193,68 @@ async function upsertRecords(supabase: ReturnType<typeof serviceClient>, records
   }
 }
 
-async function readRecords(
-  supabase: ReturnType<typeof serviceClient>,
+async function readAllCached(supabase: ReturnType<typeof serviceClient>): Promise<MandiRecord[]> {
+  if (!supabase) return []
+  try {
+    const { data, error } = await supabase
+      .from('mandi_rates')
+      .select('*')
+      .order('fetched_at', { ascending: false })
+      .limit(3000)
+    if (error || !data) return []
+
+    return data.map((item) => {
+      const r = item as Record<string, unknown>
+      return {
+        state: String(r.state ?? '').trim(),
+        district: String(r.district ?? '').trim(),
+        market: String(r.market ?? '').trim(),
+        commodity: String(r.commodity ?? '').trim(),
+        variety: String(r.variety ?? '').trim(),
+        grade: String(r.grade ?? '').trim(),
+        arrival_date: String(r.arrival_date ?? '').trim(),
+        min_price: Number(r.min_price),
+        max_price: Number(r.max_price),
+        modal_price: Number(r.modal_price),
+      }
+    })
+  } catch {
+    return []
+  }
+}
+
+function apply3StepFallback(
+  allRecords: MandiRecord[],
   state: string,
   district: string,
   market: string,
   commodity: string,
-): Promise<MandiRecord[]> {
-  if (!supabase) return []
-  try {
-    let q = supabase.from('mandi_rates').select('*').order('fetched_at', { ascending: false })
-    if (state && state.toLowerCase() !== 'all') q = q.eq('state', state)
-    const { data, error } = await q
-    if (error || !data) return []
+): { records: MandiRecord[]; fallbackNote?: string } {
+  const byCommodity = allRecords.filter((r) => matchCommodity(r.commodity, commodity))
+  if (byCommodity.length === 0) return { records: [] }
 
-    return data
-      .map((item) => {
-        const r = item as Record<string, unknown>
-        return {
-          state: String(r.state ?? '').trim(),
-          district: String(r.district ?? '').trim(),
-          market: String(r.market ?? '').trim(),
-          commodity: String(r.commodity ?? '').trim(),
-          variety: String(r.variety ?? '').trim(),
-          grade: String(r.grade ?? '').trim(),
-          arrival_date: String(r.arrival_date ?? '').trim(),
-          min_price: Number(r.min_price),
-          max_price: Number(r.max_price),
-          modal_price: Number(r.modal_price),
-        }
-      })
-      .filter((r: MandiRecord) => {
-        if (!matchState(r.state, state)) return false
-        if (!matchDistrict(r.district, district)) return false
-        if (market && market.toLowerCase() !== 'all' && r.market.toLowerCase() !== market.toLowerCase()) return false
-        if (!matchCommodity(r.commodity, commodity)) return false
-        return true
-      })
-  } catch {
-    return []
+  // 1. Exact: State + District + Market + Commodity
+  const exact = byCommodity.filter((r) => {
+    if (!matchState(r.state, state)) return false
+    if (!matchDistrict(r.district, district)) return false
+    if (market && market.toLowerCase() !== 'all' && r.market.toLowerCase() !== market.toLowerCase()) return false
+    return true
+  })
+  if (exact.length > 0) return { records: exact }
+
+  // 2. Fallback: Same State (any district)
+  const sameState = byCommodity.filter((r) => matchState(r.state, state))
+  if (sameState.length > 0) {
+    return {
+      records: sameState,
+      fallbackNote: `${district || state} లో ఈరోజు లేవు — ${state} రాష్ట్రపు సమీప మార్కెట్ రేట్లు చూపిస్తున్నాము`,
+    }
+  }
+
+  // 3. Fallback: Nationwide live/cached rates for that crop
+  return {
+    records: byCommodity,
+    fallbackNote: `${state} లో ఈరోజు లేవు — ఇతర రాష్ట్రాల లైవ్ రేట్లు చూపిస్తున్నాము`,
   }
 }
 
@@ -255,7 +277,7 @@ export async function GET(req: NextRequest) {
 
   if (needsRefresh && apiKey && apiKey.trim()) {
     try {
-      liveRecords = await fetchLiveStateRecords(apiKey, state)
+      liveRecords = await fetchLiveRecords(apiKey, state)
       if (supabase && liveRecords.length > 0) {
         const ok = await upsertRecords(supabase, liveRecords)
         if (!ok) stale = true
@@ -269,36 +291,35 @@ export async function GET(req: NextRequest) {
     refreshError = 'DATA_GOV_API_KEY is missing in Vercel Environment Variables'
   }
 
-  // Supabase నుండి చివరిగా సేవ్ అయిన డేటాను చదువుతుంది (ఈరోజుది లేదా పాత తేదీది)
-  let records = supabase ? await readRecords(supabase, state, district, market, commodity) : []
+  const cached = supabase ? await readAllCached(supabase) : []
+  const pool = cached.length > 0 ? cached : liveRecords
 
-  // Supabase లో ఇంకా లేకపోతే నేరుగా లైవ్ డేటాను ఫిల్టర్ చేసి ఇస్తుంది
-  if (records.length === 0 && liveRecords.length > 0) {
-    records = liveRecords.filter((r) => {
-      if (!matchState(r.state, state)) return false
-      if (!matchDistrict(r.district, district)) return false
-      if (market && market.toLowerCase() !== 'all' && r.market.toLowerCase() !== market.toLowerCase()) return false
-      if (!matchCommodity(r.commodity, commodity)) return false
-      return true
-    })
+  let result = apply3StepFallback(pool, state, district, market, commodity)
+
+  // If even state-filtered cache had nothing for this crop, try one quick nationwide live fetch
+  if (result.records.length === 0 && apiKey && apiKey.trim() && state.toLowerCase() !== 'all') {
+    try {
+      const allIndiaLive = await fetchLiveRecords(apiKey, 'all')
+      if (supabase && allIndiaLive.length > 0) {
+        await upsertRecords(supabase, allIndiaLive)
+      }
+      result = apply3StepFallback(allIndiaLive, state, district, market, commodity)
+    } catch (err) {
+      refreshError = err instanceof Error ? err.message : String(err)
+    }
   }
 
   const latestAfter = supabase ? await getLatestFetchedAt(supabase, state) : Date.now()
 
   return NextResponse.json(
     {
-      success: records.length > 0,
+      success: result.records.length > 0,
       source: liveRecords.length > 0 ? 'data_gov_in_live' : 'supabase_mandi_rates',
-      records,
-      total: records.length,
+      records: result.records,
+      total: result.records.length,
       updatedAt: latestAfter ? new Date(latestAfter).toISOString() : new Date().toISOString(),
       stale,
-      message:
-        records.length > 0
-          ? stale
-            ? 'చివరిగా వచ్చిన రేట్లు'
-            : undefined
-          : refreshError || 'No market data available for this filter today.',
+      message: result.fallbackNote || (result.records.length > 0 ? (stale ? 'చివరిగా వచ్చిన రేట్లు' : undefined) : refreshError || 'No market data available.'),
     },
     { status: 200 },
   )
