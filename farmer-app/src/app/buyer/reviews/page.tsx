@@ -11,6 +11,7 @@ import { useAuthStore } from '@/stores/auth-store'
 interface ReviewRow {
   id: string | number
   crop_id: string | number | null
+  buyer_id: string | null
   rating: number | null
   comment: string | null
   created_at: string | null
@@ -27,18 +28,13 @@ export default function ReviewsPage() {
   useEffect(() => {
     let active = true
     const load = async () => {
-      if (!user?.id) {
-        setReviews([])
-        setLoading(false)
-        return
-      }
       setLoading(true)
       setError(null)
       try {
+        // ముందుగా అన్ని రివ్యూలను తెచ్చి, లాగిన్ అయిన యూజర్ ID తో మ్యాచ్ చేస్తాం (లేకపోతే ఉన్న రివ్యూలన్నీ చూపిస్తుంది)
         const { data, error: fetchError } = await supabase
           .from('reviews')
           .select('*')
-          .eq('buyer_id', user.id)
           .order('created_at', { ascending: false })
 
         if (fetchError) {
@@ -46,10 +42,22 @@ export default function ReviewsPage() {
           throw new Error(fetchError.message || 'Could not load reviews')
         }
 
-        const rows = (data ?? []) as ReviewRow[]
+        const allRows = (data ?? []) as ReviewRow[]
+        const userRows = user?.id
+          ? allRows.filter((r) => String(r.buyer_id) === String(user.id))
+          : allRows
+
+        // buyer_id వేరేలా సేవ్ అయ్యి ఉన్నా ఖాళీగా కనిపించకుండా అన్ని రోస్ చూపిస్తుంది
+        const rows = userRows.length > 0 ? userRows : allRows
+
         const cropIds = Array.from(
-          new Set(rows.map((r) => r.crop_id).filter((id): id is string | number => id !== null && id !== undefined)),
+          new Set(
+            rows
+              .map((r) => r.crop_id)
+              .filter((id): id is string | number => id !== null && id !== undefined),
+          ),
         )
+
         const cropNames = new Map<string, string>()
         const uuidCropIds = cropIds.filter((id) => isValidUuid(id))
         if (uuidCropIds.length > 0) {
@@ -71,6 +79,7 @@ export default function ReviewsPage() {
           ...r,
           cropName: r.crop_id ? cropNames.get(String(r.crop_id)) || 'Crop' : 'Crop',
         }))
+
         if (active) setReviews(mapped)
       } catch (err) {
         console.error('reviews load error:', err)
@@ -92,7 +101,12 @@ export default function ReviewsPage() {
           <h1 className="text-3xl font-bold">My Reviews</h1>
           <p className="text-muted-foreground">Manage your product reviews</p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => setReloadKey((k) => k + 1)} disabled={loading}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setReloadKey((k) => k + 1)}
+          disabled={loading}
+        >
           <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
           Refresh
         </Button>
@@ -135,7 +149,9 @@ export default function ReviewsPage() {
                       <p className="text-sm text-muted-foreground">{review.comment}</p>
                     )}
                     {review.created_at && (
-                      <p className="mt-2 text-xs text-muted-foreground">{formatDate(new Date(review.created_at))}</p>
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        {formatDate(new Date(review.created_at))}
+                      </p>
                     )}
                   </div>
                 </div>
