@@ -26,7 +26,14 @@ type CachedState = {
 
 const RESOURCE_ID = '9ef84268-d588-465a-a308-a864a43d0070'
 const CACHE_TTL_MS = 30 * 60 * 1000
+const PAGE_LIMIT = 1000
+const MAX_PAGES = 30
+const PAGE_DELAY_MS = 150
 const stateCache = new Map<string, CachedState>()
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
 
 function toNumber(value: unknown): number {
   const n = Number(value)
@@ -85,16 +92,16 @@ function parseRecords(rawRecords: any[]): MandiRecord[] {
 async function fetchAllPages(apiKey: string, state: string): Promise<{ records: MandiRecord[]; total: number; sampleKeys: string[] }> {
   const allRaw: any[] = []
   let offset = 0
-  const limit = 1000
   let total = 0
   let sampleKeys: string[] = []
+  let pages = 0
 
   // eslint-disable-next-line no-constant-condition
-  while (true) {
+  while (pages < MAX_PAGES) {
     const params = new URLSearchParams()
     params.set('api-key', apiKey.trim())
     params.set('format', 'json')
-    params.set('limit', String(limit))
+    params.set('limit', String(PAGE_LIMIT))
     params.set('offset', String(offset))
     if (state && state.toLowerCase() !== 'all') {
       params.set('filters[state]', state)
@@ -123,13 +130,19 @@ async function fetchAllPages(apiKey: string, state: string): Promise<{ records: 
       sampleKeys = Object.keys(rawRecords[0])
     }
     allRaw.push(...rawRecords)
-    total = Number(json?.total) || allRaw.length
+    total = Number(json?.total)
+    if (!Number.isFinite(total) || total <= 0) total = allRaw.length
 
-    console.log('[mandi] page records:', rawRecords.length, 'accumulated:', allRaw.length, 'total:', total)
+    console.log('[mandi] page records:', rawRecords.length, 'accumulated:', allRaw.length, 'total:', total, 'sampleKeys:', sampleKeys.join(','))
 
-    if (rawRecords.length < limit || allRaw.length >= total) break
-    offset += limit
-    if (offset > 100000) break
+    pages += 1
+    if (rawRecords.length === 0) break
+    if (allRaw.length >= total) break
+    if (rawRecords.length < 10) break
+
+    offset += rawRecords.length
+    if (offset >= total) break
+    await sleep(PAGE_DELAY_MS)
   }
 
   return { records: parseRecords(allRaw), total, sampleKeys }
@@ -199,22 +212,6 @@ export async function GET(req: NextRequest) {
 
   const { cached, stale } = fetched
   let records = cached.records
-
-  // Widen: if commodity filter yields 0 records, try All India for that commodity.
-  if (commodity && commodity.toLowerCase() !== 'all') {
-    const filtered = records.filter((r) => r.commodity.toLowerCase().includes(commodity.toLowerCase()))
-    if (filtered.length === 0 && state.toLowerCase() !== 'all') {
-      try {
-        const allIndia = await fetchState('All')
-        const widened = allIndia.cached.records.filter((r) => r.commodity.toLowerCase().includes(commodity.toLowerCase()))
-        if (widened.length > 0) {
-          records = widened
-        }
-      } catch {
-        // ignore widening failure
-      }
-    }
-  }
 
   if (district && district.toLowerCase() !== 'all') {
     records = records.filter((r) => r.district.toLowerCase() === district.toLowerCase())

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   ArrowLeft,
@@ -71,7 +71,7 @@ const CROPS: CropItem[] = [
   { te: 'అల్లం', en: 'Ginger', emoji: '🫚', commodity: 'Ginger', category: 'spice' },
   { te: 'చింతపండు', en: 'Tamarind', emoji: '🟤', commodity: 'Tamarind', category: 'spice' },
   // Others
-  { te: 'వేరుశనగ', en: 'Groundnut', emoji: '🥜', commodity: 'Groundnut', category: 'other' },
+  { te: 'వేరుశనగ', en: 'Groundnut', emoji: '🥜', commodity: 'Ground Nut', category: 'other' },
   { te: 'పత్తి', en: 'Cotton', emoji: '☁️', commodity: 'Cotton', category: 'other' },
   { te: 'పొద్దుతిరుగుడు', en: 'Sunflower', emoji: '🌻', commodity: 'Sunflower', category: 'other' },
   { te: 'నువ్వులు', en: 'Sesame', emoji: '🌾', commodity: 'Sesame', category: 'other' },
@@ -98,6 +98,7 @@ export default function MandiPage() {
   const [missingKey, setMissingKey] = useState<boolean>(false)
 
   const [sortHigh, setSortHigh] = useState<boolean>(true)
+  const reqIdRef = useRef(0)
 
   // modal selector state
   const [modalType, setModalType] = useState<'state' | 'district' | 'market' | null>(null)
@@ -106,6 +107,7 @@ export default function MandiPage() {
   const t = (te: string, en: string) => (lang === 'te' ? te : en)
 
   const fetchRates = async () => {
+    const myReq = ++reqIdRef.current
     setLoading(true)
     setError(null)
     setMissingKey(false)
@@ -118,6 +120,7 @@ export default function MandiPage() {
 
       const res = await fetch(`/api/mandi?${params.toString()}`, { cache: 'no-store' })
       const data = await res.json().catch(() => null)
+      if (myReq !== reqIdRef.current) return
       if (!res.ok) {
         if (data?.error === 'MISSING_API_KEY') {
           setMissingKey(true)
@@ -129,15 +132,22 @@ export default function MandiPage() {
         return
       }
       const live = Array.isArray(data?.records) ? data.records : []
-      setRecords(live)
+      // Keep only records of the selected state (except All).
+      const stateFiltered =
+        stateFilter.toLowerCase() === 'all'
+          ? live
+          : live.filter((r: MandiRecord) => r.state.toLowerCase() === stateFilter.toLowerCase())
+      if (myReq !== reqIdRef.current) return
+      setRecords(stateFiltered)
       if (data?.unavailable) {
         setError(data?.message || t('లైవ్ APMC డేటా తాత్కాలికంగా అందుబాటులో లేదు. కొద్దిసేపటి తర్వాత మళ్లీ ప్రయత్నించండి.', 'Live APMC data is temporarily unavailable. Please try again shortly.'))
       }
     } catch {
+      if (myReq !== reqIdRef.current) return
       setError(t('నెట్‌వర్క్ లోపం.', 'Network error.'))
       setRecords([])
     } finally {
-      setLoading(false)
+      if (myReq === reqIdRef.current) setLoading(false)
     }
   }
 
@@ -149,14 +159,19 @@ export default function MandiPage() {
     const districtOptions = ['All', ...Array.from(new Set(records.map((r) => r.district).filter(Boolean)))]
   const marketOptions = ['All', ...Array.from(new Set(records.map((r) => r.market).filter(Boolean)))]
 
-  const exactRecord = records.find((r) => {
-    const districtOk = districtFilter === 'All' || r.district.toLowerCase() === districtFilter.toLowerCase()
-    const marketOk = marketFilter === 'All' || r.market.toLowerCase() === marketFilter.toLowerCase()
-    return districtOk && marketOk
-  })
+  const selectedRate = records[0] || null
 
-  const selectedRate = exactRecord || records[0] || null
-  const hasExact = Boolean(exactRecord) || (districtFilter === 'All' && marketFilter === 'All')
+  // Reset district/market if they no longer exist in the filtered records.
+  useEffect(() => {
+    if (districtFilter !== 'All' && !districtOptions.includes(districtFilter)) {
+      setDistrictFilter('All')
+    }
+  }, [districtOptions, districtFilter])
+  useEffect(() => {
+    if (marketFilter !== 'All' && !marketOptions.includes(marketFilter)) {
+      setMarketFilter('All')
+    }
+  }, [marketOptions, marketFilter])
 
   const sortedRecords = [...records].sort((a, b) =>
     sortHigh ? b.modal_price - a.modal_price : a.modal_price - b.modal_price,
@@ -202,8 +217,10 @@ export default function MandiPage() {
       setStateFilter(val)
       setDistrictFilter('All')
       setMarketFilter('All')
-    } else if (modalType === 'district') setDistrictFilter(val)
-    else if (modalType === 'market') setMarketFilter(val)
+    } else if (modalType === 'district') {
+      setDistrictFilter(val)
+      setMarketFilter('All')
+    } else if (modalType === 'market') setMarketFilter(val)
     closeModal()
   }
 
@@ -328,14 +345,6 @@ export default function MandiPage() {
 
         {!loading && !error && !missingKey && (
           <>
-            {!hasExact && selectedRate && (
-              <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-800">
-                {t(
-                  `ఈరోజు ${marketFilter !== 'All' ? marketFilter : districtFilter} కు నమోదు లేదు. క్రింద ఇతర మార్కెట్ల తాజా ధరలు చూపిస్తున్నాం.`,
-                  `No live entry reported for ${marketFilter !== 'All' ? marketFilter : districtFilter} today. Showing latest live rates from nearby/other markets below.`,
-                )}
-              </div>
-            )}
 
             {selectedRate && (
               <div className="rounded-2xl bg-white p-5 shadow-sm border border-gray-100 space-y-4">
@@ -380,8 +389,21 @@ export default function MandiPage() {
             )}
 
             {!selectedRate && records.length === 0 && (
-              <div className="rounded-2xl bg-white p-6 shadow-sm border border-gray-100 text-center text-gray-500 text-sm">
-                {t('ఈ పంటకు లైవ్ రేట్లు లేవు.', 'No live rates for this crop.')}
+              <div className="rounded-2xl bg-white p-6 shadow-sm border border-gray-100 text-center space-y-3">
+                <p className="text-sm text-gray-600">
+                  {t(`${stateFilter} కు ఈ పంట రేట్లు ఇంకా అప్‌లోడ్ కాలేదు.`, `${stateFilter} has no live rates for this crop yet.`)}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStateFilter('All')
+                    setDistrictFilter('All')
+                    setMarketFilter('All')
+                  }}
+                  className="w-full h-11 rounded-full bg-emerald-600 text-white font-bold"
+                >
+                  {t('అన్ని రాష్ట్రాల రేట్లు చూడండి', 'View all states rates')}
+                </button>
               </div>
             )}
 
