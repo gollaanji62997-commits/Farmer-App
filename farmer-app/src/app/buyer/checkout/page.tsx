@@ -247,9 +247,10 @@ export default function CheckoutPage() {
       payment_status: paymentStatus ?? r.payment_status,
       status: paymentStatus === 'paid' ? 'confirmed' : r.status,
     }))
+    const { data: { session: s1 } } = await supabase.auth.getSession()
     const res = await fetch('/api/orders/create', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(s1?.access_token ? { Authorization: `Bearer ${s1.access_token}` } : {}) },
       body: JSON.stringify({
         buyerId: prepared.buyerId,
         buyerEmail: prepared.email,
@@ -422,9 +423,10 @@ export default function CheckoutPage() {
         status: 'pending',
         payment_status: 'pending_payment',
       }))
+      const { data: { session: s2 } } = await supabase.auth.getSession()
       const createRes = await fetch('/api/orders/create', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(s2?.access_token ? { Authorization: `Bearer ${s2.access_token}` } : {}) },
         body: JSON.stringify({
           buyerId: prepared.buyerId,
           buyerEmail: prepared.email,

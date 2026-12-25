@@ -312,9 +312,10 @@ export default function MarketplacePage() {
         farmer_phone: crop.farmer_phone,
       }
 
+      const { data: { session: sm } } = await supabase.auth.getSession()
       const res = await fetch('/api/orders/create', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(sm?.access_token ? { Authorization: `Bearer ${sm.access_token}` } : {}) },
         body: JSON.stringify({
           buyerId,
           buyerEmail,

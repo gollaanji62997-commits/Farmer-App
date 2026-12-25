@@ -11,6 +11,15 @@ function serviceClient() {
   })
 }
 
+function anonClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  if (!url || !key) return null
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+}
+
 type IncomingRow = {
   crop_id?: string
   buyer_id?: string
@@ -49,34 +58,61 @@ async function sendResendEmail(params: {
   quantity: number
   totalAmount: number
   otp: string
-}) {
+}): Promise<{ emailSent: boolean; emailError?: string }> {
   const apiKey = process.env.RESEND_API_KEY
-  if (!apiKey) return
-  const from = process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev'
-  const subject = `FreshFarm Delivery OTP for Order ${params.orderCode}`
+  if (!apiKey) {
+    const msg = 'RESEND_API_KEY is not configured.'
+    console.error('[resend] ' + msg)
+    return { emailSent: false, emailError: msg }
+  }
+
+  const from = process.env.RESEND_FROM_EMAIL || 'FreshFarm <onboarding@resend.dev>'
+  const subject = `FreshFarm Delivery OTP - ${params.orderCode}`
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:20px;">
       <h2 style="color:#15803d;">FreshFarm Delivery OTP</h2>
       <p>Order ID: <strong>${params.orderCode}</strong></p>
-      <p>Crop/Quantity: <strong>${params.cropName} — ${params.quantity} kg</strong></p>
+      <p>Crop: <strong>${params.cropName}</strong></p>
+      <p>Quantity: <strong>${params.quantity} kg</strong></p>
       <p>Total Amount: <strong>₹${params.totalAmount}</strong></p>
-      <p style="font-size:22px;font-weight:800;letter-spacing:4px;">${params.otp}</p>
+      <p style="font-size:24px;font-weight:800;letter-spacing:4px;color:#15803d;">${params.otp}</p>
       <p><em>Share this OTP with the farmer ONLY after receiving your produce.</em></p>
     </div>
   `
-  await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      from,
-      to: params.to,
-      subject,
-      html,
-    }),
-  })
+
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        from,
+        to: [params.to],
+        subject,
+        html,
+      }),
+    })
+    const text = await res.text().catch(() => '')
+    let json: any = null
+    try {
+      json = text ? JSON.parse(text) : null
+    } catch {
+      json = null
+    }
+    console.log('[resend] status:', res.status, 'body:', text)
+    if (!res.ok) {
+      const errMsg = json?.message || json?.error || text || `Resend returned ${res.status}`
+      console.error('[resend] rejected:', errMsg)
+      return { emailSent: false, emailError: String(errMsg) }
+    }
+    return { emailSent: true }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    console.error('[resend] exception:', msg)
+    return { emailSent: false, emailError: msg }
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -116,6 +152,22 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: 'No order rows provided.' }, { status: 400 })
   }
 
+  // Resolve authenticated buyer from Supabase Auth when a bearer token is provided.
+  const authHeader = req.headers.get('authorization') || ''
+  const token = authHeader.replace(/^Bearer\s+/i, '').trim()
+  if (token) {
+    const ac = anonClient()
+    if (ac) {
+      try {
+        const { data } = await ac.auth.getUser(token)
+        if (data?.user?.id) buyerId = data.user.id
+        if (data?.user?.email) buyerEmail = data.user.email
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   // Resolve buyer email from profiles if not provided.
   if (!buyerEmail && buyerId) {
     try {
@@ -131,7 +183,21 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // Also check row-level buyer_email.
+  for (const r of rows) {
+    if (!buyerEmail && r.buyer_email) buyerEmail = String(r.buyer_email).trim()
+  }
+
+  if (!buyerEmail) {
+    return NextResponse.json(
+      { success: false, error: 'Please log in again to place an order. Buyer email is missing.' },
+      { status: 400 },
+    )
+  }
+
   const inserted: Array<Record<string, unknown>> = []
+  let lastEmailSent = false
+  let lastEmailError: string | undefined
 
   for (const row of rows) {
     const rowBuyerId = String(row.buyer_id || buyerId || '').trim()
@@ -152,9 +218,9 @@ export async function POST(req: NextRequest) {
       delivery_otp: otp,
       otp,
       order_code: orderCode,
+      buyer_id: rowBuyerId,
     }
     if (row.crop_id) payload.crop_id = row.crop_id
-    if (rowBuyerId) payload.buyer_id = rowBuyerId
     if (row.farmer_id) payload.farmer_id = row.farmer_id
     if (row.payment_mode) payload.payment_mode = row.payment_mode
     if (row.payment_status) payload.payment_status = row.payment_status
@@ -179,23 +245,20 @@ export async function POST(req: NextRequest) {
     }
 
     const rowEmail = row.buyer_email || buyerEmail
-    if (rowEmail) {
-      const cropName = row.crop_name || 'Crop'
-      const quantity = Number(row.quantity ?? row.quantity_kg ?? 0)
-      const totalAmount = Number(row.total_price ?? row.total_amount ?? 0)
-      try {
-        await sendResendEmail({
-          to: rowEmail,
-          orderCode,
-          cropName,
-          quantity,
-          totalAmount,
-          otp,
-        })
-      } catch (err) {
-        console.error('Resend email error:', err)
-      }
-    }
+    const cropName = row.crop_name || 'Crop'
+    const quantity = Number(row.quantity ?? row.quantity_kg ?? 0)
+    const totalAmount = Number(row.total_price ?? row.total_amount ?? 0)
+
+    const emailResult = await sendResendEmail({
+      to: rowEmail,
+      orderCode,
+      cropName,
+      quantity,
+      totalAmount,
+      otp,
+    })
+    lastEmailSent = emailResult.emailSent
+    lastEmailError = emailResult.emailError
 
     inserted.push({
       id: data?.id,
@@ -205,8 +268,15 @@ export async function POST(req: NextRequest) {
       crop_name: row.crop_name,
       quantity: row.quantity,
       total_price: row.total_price,
+      emailSent: emailResult.emailSent,
+      emailError: emailResult.emailError,
     })
   }
 
-  return NextResponse.json({ success: true, orders: inserted })
+  return NextResponse.json({
+    success: true,
+    orders: inserted,
+    emailSent: lastEmailSent,
+    emailError: lastEmailError,
+  })
 }

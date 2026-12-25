@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import OrderChatDrawer from '@/components/OrderChatDrawer'
 import { useAuthStore } from '@/stores/auth-store'
+import { supabase } from '@/lib/supabase'
 import { isValidUuid } from '@/lib/utils'
 
 type Lang = 'te' | 'en'
@@ -62,7 +63,7 @@ export default function BuyerPage() {
   const [orderModal, setOrderModal] = useState<BuyerListing | null>(null)
   const [qty, setQty] = useState<number>(100)
   const [qtyError, setQtyError] = useState('')
-  const [receipt, setReceipt] = useState<{ id: string; escrowRef: string; otp: string; total: number } | null>(null)
+  const [receipt, setReceipt] = useState<{ id: string; escrowRef: string; otp: string; total: number; emailSent?: boolean; emailError?: string; buyerEmail?: string } | null>(null)
   const [orderError, setOrderError] = useState('')
   const [chatOpen, setChatOpen] = useState(false)
   const [chatListing, setChatListing] = useState<BuyerListing | null>(null)
@@ -147,6 +148,9 @@ export default function BuyerPage() {
     const total = qty * orderModal.pricePerKg
     const createdAt = new Date().toISOString()
     let otp = String(Math.floor(1000 + Math.random() * 9000))
+    let emailSent = false
+    let emailError: string | undefined
+    const buyerEmail = authUser?.email || (() => { try { const u = JSON.parse(localStorage.getItem('ff_user') || '{}'); return u?.email } catch { return undefined } })()
     const order = {
       id,
       escrowRefId: escrowRef,
@@ -165,9 +169,10 @@ export default function BuyerPage() {
       ],
     }
     try {
+      const { data: { session: sp } } = await supabase.auth.getSession()
       const res = await fetch('/api/orders/create', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(sp?.access_token ? { Authorization: `Bearer ${sp.access_token}` } : {}) },
         body: JSON.stringify({
           buyerId,
           rows: [{
@@ -190,9 +195,13 @@ export default function BuyerPage() {
         }),
       })
       const data = await res.json().catch(() => null)
-      if (res.ok && data?.success && Array.isArray(data.orders) && data.orders[0]?.delivery_otp) {
-        otp = String(data.orders[0].delivery_otp)
-        order.deliveryOtp = otp
+      if (res.ok && data?.success && Array.isArray(data.orders) && data.orders[0]) {
+        if (data.orders[0].delivery_otp) {
+          otp = String(data.orders[0].delivery_otp)
+          order.deliveryOtp = otp
+        }
+        emailSent = Boolean(data.orders[0].emailSent)
+        emailError = data.orders[0].emailError
       }
     } catch (err) {
       console.error('Order create error:', err)
@@ -221,7 +230,7 @@ export default function BuyerPage() {
     }
     setOrders((prev) => [order, ...prev])
     setOrderModal(null)
-    setReceipt({ id, escrowRef, otp, total })
+    setReceipt({ id, escrowRef, otp, total, emailSent, emailError, buyerEmail })
   }
 
   const openChat = (l: BuyerListing) => {
@@ -442,10 +451,14 @@ export default function BuyerPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-sm rounded-2xl bg-white shadow-lg border border-gray-100 p-5 space-y-3">
             <p className="text-sm font-extrabold text-gray-900">{t('ఆర్డర్ కన్ఫర్మేషన్', 'Order Confirmation')}</p>
-            <p className="text-xs text-gray-600">Order ID: {receipt.id}</p>
+                        <p className="text-xs text-gray-600">Order ID: {receipt.id}</p>
             <p className="text-xs text-gray-600">Escrow Ref: {receipt.escrowRef}</p>
-            <p className="text-xs text-gray-600">OTP: {receipt.otp}</p>
-            <p className="text-xs text-gray-600">{t('మొత్తం', 'Total')}: ₹{receipt.total}</p>
+            {receipt.emailSent ? (
+              <p className="text-xs text-emerald-700">4-అంకెల డెలివరీ OTP మీ ఇమెయిల్ ({receipt.buyerEmail}) కు పంపబడింది.</p>
+            ) : (
+              <p className="text-xs text-red-600">{receipt.emailError || 'Email not sent.'}</p>
+            )}
+            <p className="text-xs text-gray-600">{t('మొత్తం', 'Total')}: ₹{receipt.total}</p>
             <button type="button" onClick={() => { router.push('/orders'); router.refresh() }} className="w-full h-10 rounded-full bg-[#2563EB] text-white text-xs font-bold">
               {t('My Orders లో చూడండి', 'View in My Orders →')}
             </button>

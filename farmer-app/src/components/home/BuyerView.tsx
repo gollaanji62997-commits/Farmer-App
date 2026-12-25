@@ -279,9 +279,10 @@ export default function BuyerView() {
             buyerId = undefined
           }
         }
+        const { data: { session: sb } } = await supabase.auth.getSession()
         await fetch('/api/orders/create', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(sb?.access_token ? { Authorization: `Bearer ${sb.access_token}` } : {}) },
           body: JSON.stringify({
             buyerId,
             rows: [{
