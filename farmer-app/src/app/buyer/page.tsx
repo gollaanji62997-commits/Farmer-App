@@ -152,7 +152,14 @@ export default function BuyerPage() {
     let otp = String(Math.floor(1000 + Math.random() * 9000))
     let emailSent = false
     let emailError: string | undefined
-    const buyerEmail = authUser?.email || (() => { try { const u = JSON.parse(localStorage.getItem('ff_user') || '{}'); return u?.email } catch { return undefined } })()
+    let sp: { access_token?: string; user?: { email?: string | null } } | null = null
+    try {
+      const { data } = await supabase.auth.getSession()
+      sp = data?.session ?? null
+    } catch {
+      sp = null
+    }
+    const buyerEmail = authUser?.email || sp?.user?.email || (() => { try { const u = JSON.parse(localStorage.getItem('ff_user') || '{}'); return u?.email } catch { return undefined } })()
     const order = {
       id,
       escrowRefId: escrowRef,
@@ -171,15 +178,17 @@ export default function BuyerPage() {
       ],
     }
     try {
-      const { data: { session: sp } } = await supabase.auth.getSession()
       const res = await fetch('/api/orders/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(sp?.access_token ? { Authorization: `Bearer ${sp.access_token}` } : {}) },
         body: JSON.stringify({
           buyerId,
+          buyerEmail,
+          buyerName: authUser?.name || buyerName,
           rows: [{
             crop_id: '',
             buyer_id: buyerId,
+            buyer_email: buyerEmail,
             farmer_id: orderModal.farmerId,
             quantity: qty,
             quantity_kg: qty,
@@ -197,7 +206,12 @@ export default function BuyerPage() {
         }),
       })
       const data = await res.json().catch(() => null)
-      if (res.ok && data?.success && Array.isArray(data.orders) && data.orders[0]) {
+      if (!res.ok || !data?.success) {
+        setOrderError((data && data.error) || 'Could not place order.')
+        setPlacing(false)
+        return
+      }
+      if (Array.isArray(data.orders) && data.orders[0]) {
         if (data.orders[0].delivery_otp) {
           otp = String(data.orders[0].delivery_otp)
           order.deliveryOtp = otp
@@ -207,6 +221,9 @@ export default function BuyerPage() {
       }
     } catch (err) {
       console.error('Order create error:', err)
+      setOrderError('Could not place order.')
+      setPlacing(false)
+      return
     }
     try {
       const raw = localStorage.getItem(ORDERS_KEY)

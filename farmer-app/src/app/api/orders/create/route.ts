@@ -142,7 +142,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: 'No order rows provided.' }, { status: 400 })
   }
 
-  // Resolve authenticated buyer from Supabase Auth when a bearer token is provided.
+  // 1. Verified Supabase Auth user email from Authorization bearer token.
   const authHeader = req.headers.get('authorization') || ''
   const token = authHeader.replace(/^Bearer\s+/i, '').trim()
   if (token) {
@@ -158,7 +158,22 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Resolve buyer email from profiles if not provided.
+  // 2. Request body buyerEmail / buyer_email (fallback) already set above.
+  // Also allow row-level buyer_email as a body fallback.
+  if (!buyerEmail) {
+    for (const r of rows) {
+      if (r.buyer_email) { buyerEmail = String(r.buyer_email).trim(); break }
+    }
+  }
+
+  // Ensure buyerId is available from rows when missing.
+  if (!buyerId) {
+    for (const r of rows) {
+      if (r.buyer_id) { buyerId = String(r.buyer_id).trim(); break }
+    }
+  }
+
+  // 3. Lookup in profiles / users table by buyer_id.
   if (!buyerEmail && buyerId) {
     try {
       const { data } = await supabase
@@ -172,10 +187,18 @@ export async function POST(req: NextRequest) {
       // ignore
     }
   }
-
-  // Also check row-level buyer_email.
-  for (const r of rows) {
-    if (!buyerEmail && r.buyer_email) buyerEmail = String(r.buyer_email).trim()
+  if (!buyerEmail && buyerId) {
+    try {
+      const { data } = await supabase
+        .from('users')
+        .select('email, full_name, name')
+        .eq('id', buyerId)
+        .maybeSingle()
+      if (data?.email) buyerEmail = String(data.email)
+      if (!buyerName && (data?.full_name || data?.name)) buyerName = String(data.full_name || data.name)
+    } catch {
+      // ignore
+    }
   }
 
   if (!buyerEmail) {
