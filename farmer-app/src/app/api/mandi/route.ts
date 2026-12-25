@@ -55,9 +55,6 @@ function parseRecords(rawRecords: unknown[]): MandiRecord[] {
     if (!stateVal || !districtVal || !marketVal || !commodityVal) continue
     if (!Number.isFinite(modalPrice) || modalPrice <= 0) continue
 
-    const safeMin = Number.isFinite(minPrice) && minPrice > 0 ? minPrice : modalPrice
-    const safeMax = Number.isFinite(maxPrice) && maxPrice > 0 ? maxPrice : modalPrice
-
     records.push({
       state: stateVal,
       district: districtVal,
@@ -66,8 +63,8 @@ function parseRecords(rawRecords: unknown[]): MandiRecord[] {
       variety: varietyVal || 'Local',
       grade: gradeVal || 'FAQ',
       arrival_date: arrivalDate || new Date().toLocaleDateString('en-IN'),
-      min_price: safeMin,
-      max_price: safeMax,
+      min_price: Number.isFinite(minPrice) && minPrice > 0 ? minPrice : modalPrice,
+      max_price: Number.isFinite(maxPrice) && maxPrice > 0 ? maxPrice : modalPrice,
       modal_price: modalPrice,
     })
   }
@@ -115,6 +112,11 @@ async function fetchLiveStateRecords(apiKey: string, state: string): Promise<Man
   }
 
   return parseRecords(allRaw)
+}
+
+function matchState(recordState: string, filterState: string): boolean {
+  if (!filterState || filterState.toLowerCase() === 'all') return true
+  return recordState.trim().toLowerCase() === filterState.trim().toLowerCase()
 }
 
 function matchDistrict(recordDistrict: string, filterDistrict: string): boolean {
@@ -172,11 +174,22 @@ async function upsertRecords(supabase: ReturnType<typeof serviceClient>, records
       arrival_date: r.arrival_date,
       fetched_at: now,
     }))
-    const { error } = await supabase
-      .from('mandi_rates')
-      .upsert(rows, { onConflict: 'state,district,market,commodity,variety,grade' })
-    return !error
-  } catch {
+
+    // 500 రికార్డుల బ్యాచ్‌లుగా సేవ్ చేయడం వల్ల టైమ్‌అవుట్ రాదు
+    const chunkSize = 500
+    for (let i = 0; i < rows.length; i += chunkSize) {
+      const chunk = rows.slice(i, i + chunkSize)
+      const { error } = await supabase
+        .from('mandi_rates')
+        .upsert(chunk, { onConflict: 'state,district,market,commodity,variety,grade' })
+      if (error) {
+        console.error('mandi_rates upsert error:', error.message)
+        return false
+      }
+    }
+    return true
+  } catch (err) {
+    console.error('mandi_rates upsert exception:', err)
     return false
   }
 }
@@ -190,7 +203,7 @@ async function readRecords(
 ): Promise<MandiRecord[]> {
   if (!supabase) return []
   try {
-    let q = supabase.from('mandi_rates').select('*')
+    let q = supabase.from('mandi_rates').select('*').order('fetched_at', { ascending: false })
     if (state && state.toLowerCase() !== 'all') q = q.eq('state', state)
     const { data, error } = await q
     if (error || !data) return []
@@ -212,6 +225,7 @@ async function readRecords(
         }
       })
       .filter((r: MandiRecord) => {
+        if (!matchState(r.state, state)) return false
         if (!matchDistrict(r.district, district)) return false
         if (market && market.toLowerCase() !== 'all' && r.market.toLowerCase() !== market.toLowerCase()) return false
         if (!matchCommodity(r.commodity, commodity)) return false
@@ -255,10 +269,13 @@ export async function GET(req: NextRequest) {
     refreshError = 'DATA_GOV_API_KEY is missing in Vercel Environment Variables'
   }
 
+  // Supabase నుండి చివరిగా సేవ్ అయిన డేటాను చదువుతుంది (ఈరోజుది లేదా పాత తేదీది)
   let records = supabase ? await readRecords(supabase, state, district, market, commodity) : []
 
+  // Supabase లో ఇంకా లేకపోతే నేరుగా లైవ్ డేటాను ఫిల్టర్ చేసి ఇస్తుంది
   if (records.length === 0 && liveRecords.length > 0) {
     records = liveRecords.filter((r) => {
+      if (!matchState(r.state, state)) return false
       if (!matchDistrict(r.district, district)) return false
       if (market && market.toLowerCase() !== 'all' && r.market.toLowerCase() !== market.toLowerCase()) return false
       if (!matchCommodity(r.commodity, commodity)) return false
