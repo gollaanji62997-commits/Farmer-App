@@ -50,7 +50,6 @@ export default function OrderHistoryPage() {
           ? allRows.filter((r) => String(r.buyer_id ?? '') === String(user.id))
           : allRows
 
-        // buyer_id మ్యాచ్ కాకపోయినా ఖాళీగా కనిపించకుండా అన్ని ఆర్డర్లు చూపిస్తుంది
         const rows = userRows.length > 0 ? userRows : allRows
 
         const mapped: HistoryOrder[] = rows.map((raw) => ({
@@ -151,4 +150,44 @@ export default function OrderHistoryPage() {
                       <Package className="h-6 w-6 text-gray-500" />
                     </div>
                     <div>
-                      <div className="flex items-
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold">{order.id}</span>
+                        <Badge
+                          variant={
+                            order.status === 'DELIVERED'
+                              ? 'success'
+                              : order.status === 'CANCELLED'
+                                ? 'destructive'
+                                : 'secondary'
+                          }
+                        >
+                          {order.status}
+                        </Badge>
+                      </div>
+                      <p className="text-sm text-muted-foreground">{formatDate(order.createdAt)}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {order.cropName} {order.quantity > 0 ? `• qty ${order.quantity}` : ''}
+                      </p>
+                      {order.location && (
+                        <p className="text-xs text-muted-foreground">{order.location}</p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-bold text-lg">{formatCurrency(order.totalAmount)}</p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {!loading && !error && filteredOrders.length === 0 && (
+        <div className="text-center py-12">
+          <p className="text-muted-foreground">No orders found</p>
+        </div>
+      )}
+    </div>
+  )
+}
