@@ -12,7 +12,6 @@ import {
   MapPin,
 } from 'lucide-react'
 import OrderChatDrawer from '@/components/OrderChatDrawer'
-import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth-store'
 import { isValidUuid } from '@/lib/utils'
 
@@ -143,11 +142,11 @@ export default function BuyerPage() {
       setOrderError(t('లాగిన్ అవసరం.', 'Please log in to place an order.'))
       return
     }
-    const id = `FF-2026-${Math.floor(1000 + Math.random() * 9000)}`
+        const id = `FF-2026-${Math.floor(1000 + Math.random() * 9000)}`
     const escrowRef = `ESC-${Math.floor(10000 + Math.random() * 90000)}`
-    const otp = String(Math.floor(1000 + Math.random() * 9000))
     const total = qty * orderModal.pricePerKg
     const createdAt = new Date().toISOString()
+    let otp = String(Math.floor(1000 + Math.random() * 9000))
     const order = {
       id,
       escrowRefId: escrowRef,
@@ -164,84 +163,39 @@ export default function BuyerPage() {
       timeline: [
         { status: 'Placed', timestamp: createdAt, note: 'Order placed by buyer.' },
       ],
-    }
-    // Build payload and insert, dropping columns missing from the live DB.
-    // Never send the human-readable code (FF-...) or any non-UUID string to a UUID column.
-    // Let Supabase auto-generate the UUID primary key and store the code in order_code.
-    const basePayload: Record<string, unknown> = {
-      order_code: id,
-      crop_name: orderModal.crop,
-      quantity: qty,
-      quantity_kg: qty,
-      total_amount: total,
-      total_price: total,
-      price_per_kg: orderModal.pricePerKg,
-      status: 'Placed',
-      delivery_address: orderModal.village,
-      delivery_otp: otp,
-      escrow_ref_id: escrowRef,
-      escrow_ref: escrowRef,
-      village: orderModal.village,
-      buyer_name: authUser?.name || buyerName,
-      farmer_name: orderModal.farmerName,
-      created_at: createdAt,
-    }
-    // orders.buyer_id / farmer_id are TEXT columns, so store the logged-in buyer's
-    // identifier verbatim (UUID or local id like "u_...") so /buyer/orders can
-    // filter by the exact same value. Only UUID-shaped values go to UUID columns.
-    if (buyerId) basePayload.buyer_id = String(buyerId)
-    if (orderModal.farmerId) basePayload.farmer_id = String(orderModal.farmerId)
+    }
     try {
-      const currentPayload = { ...basePayload }
-      let lastError: any = null
-      for (let attempt = 0; attempt < 15; attempt++) {
-        const { error } = await supabase.from('orders').insert(currentPayload)
-        if (!error) { lastError = null; break }
-        lastError = error
-        const msg = error.message || ''
-        const match =
-          msg.match(/Could not find the '([^']+)' column/) ||
-          msg.match(/column [^.]*\.(\w+) does not exist/)
-        const missingCol = match?.[1]
-        if (missingCol && Object.prototype.hasOwnProperty.call(currentPayload, missingCol)) {
-          delete currentPayload[missingCol]
-          continue
-        }
-        if (msg.toLowerCase().includes('invalid input syntax for type uuid')) {
-          // orders has no client-supplied UUID columns (id is auto-generated);
-          // buyer_id/farmer_id/crop_id are TEXT, so do not drop them here.
-          const uuidCols: string[] = []
-          let removed = false
-          for (const col of uuidCols) {
-            if (Object.prototype.hasOwnProperty.call(currentPayload, col)) {
-              const val = currentPayload[col]
-              const isUuid = typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val)
-              if (!isUuid) {
-                delete currentPayload[col]
-                removed = true
-              }
-            }
-          }
-          if (removed) continue
-        }
-        break
-      }
-      if (lastError) {
-        console.error('Supabase order insert error:', lastError)
-        setOrderError(lastError.message || 'Failed to place order. Please try again.')
-        return
+      const res = await fetch('/api/orders/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          buyerId,
+          rows: [{
+            crop_id: '',
+            buyer_id: buyerId,
+            farmer_id: orderModal.farmerId,
+            quantity: qty,
+            quantity_kg: qty,
+            total_price: total,
+            total_amount: total,
+            status: 'pending',
+            delivery_address: orderModal.village,
+            crop_name: orderModal.crop,
+            farmer_name: orderModal.farmerName,
+            buyer_name: authUser?.name || buyerName,
+            price_per_kg: orderModal.pricePerKg,
+            village: orderModal.village,
+            payment_mode: 'COD',
+          }],
+        }),
+      })
+      const data = await res.json().catch(() => null)
+      if (res.ok && data?.success && Array.isArray(data.orders) && data.orders[0]?.delivery_otp) {
+        otp = String(data.orders[0].delivery_otp)
+        order.deliveryOtp = otp
       }
     } catch (err) {
-      console.error('Supabase order insert exception:', err)
-      setOrderError(err instanceof Error ? err.message : 'Failed to place order.')
-      return
-    }
-    try {
-      const map = JSON.parse(localStorage.getItem('ff_order_otps') || '{}')
-      map[id] = otp
-      localStorage.setItem('ff_order_otps', JSON.stringify(map))
-    } catch {
-      // ignore
+      console.error('Order create error:', err)
     }
     try {
       const raw = localStorage.getItem(ORDERS_KEY)

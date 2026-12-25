@@ -368,22 +368,22 @@ export default function OrdersPage() {
   const verifyOtp = async (value?: string) => {
     if (!otpModal) return
     const entered = (value ?? otpInput).trim()
-    if (entered !== otpModal.deliveryOtp.trim()) {
+    if (!/^\d{4}$/.test(entered)) {
       setOtpError(t('OTP తప్పు. సరైన 4-అంకెల OTP నమోదు చేయండి.', 'OTP does not match. Please enter the correct 4-digit OTP.'))
       return
     }
-    // Update Supabase directly and check for errors.
-    // DB check constraint orders_status_check only allows lowercase, so 'Delivered' is stored as 'delivered'.
     try {
-      if (isValidUuid(otpModal.id)) {
-        const { error: statusError } = await supabase
-          .from('orders')
-          .update({ status: 'delivered' })
-          .eq('id', otpModal.id)
-        if (statusError) {
-          setOtpError(t('స్థితి అప్‌డేట్ విఫలమైంది.', `Could not update order status: ${statusError.message}`))
-          return
-        }
+      const res = await fetch('/api/orders/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: otpModal.id, otp: entered }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.success) {
+        setOtpError(
+          data?.error || t('OTP తప్పు. సరైన 4-అంకెల OTP నమోదు చేయండి.', 'OTP does not match. Please enter the correct 4-digit OTP.'),
+        )
+        return
       }
     } catch (err) {
       setOtpError(t('స్థితి అప్‌డేట్ విఫలమైంది.', err instanceof Error ? err.message : 'Could not update order status.'))
@@ -744,23 +744,6 @@ export default function OrdersPage() {
               <p className="text-xs font-bold text-gray-900">Order ID: {otpModal.id}</p>
               <p className="text-xs text-gray-600">Crop: {otpModal.crop}</p>
             </div>
-            {(user?.role === 'buyer' || authUser?.id === otpModal.buyerId) && (
-              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2">
-                <p className="text-xs text-amber-800">
-                  Test / Buyer OTP for this order: <span className="font-extrabold">{otpModal.deliveryOtp}</span>
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOtpInput(otpModal.deliveryOtp)
-                    verifyOtp(otpModal.deliveryOtp)
-                  }}
-                  className="w-full h-9 rounded-full bg-amber-600 text-white text-xs font-bold"
-                >
-                  Use This OTP
-                </button>
-              </div>
-            )}
             <p className="text-xs text-gray-500">{t('4-అంకెల OTP వేయండి', 'Enter 4-digit OTP')}</p>
             <input
               value={otpInput}

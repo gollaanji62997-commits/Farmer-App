@@ -1,13 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
-type VerifyOrderOtpRequest = {
-  orderId?: string
-  otp?: string
-}
-
-const MAX_ATTEMPTS = 5
-
 function serviceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -15,6 +8,12 @@ function serviceClient() {
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
+}
+
+type VerifyOrderOtpRequest = {
+  orderId?: string
+  otp?: string
+  farmerId?: string
 }
 
 export async function POST(req: NextRequest) {
@@ -31,8 +30,11 @@ export async function POST(req: NextRequest) {
   if (!orderId) {
     return NextResponse.json({ success: false, error: 'Order ID is required.' }, { status: 400 })
   }
-  if (!/^\d{4,6}$/.test(otp)) {
-    return NextResponse.json({ success: false, error: 'Enter the delivery OTP.' }, { status: 400 })
+  if (!/^\d{4}$/.test(otp)) {
+    return NextResponse.json(
+      { success: false, error: 'తప్పు OTP — దయచేసి బయ్యర్ మెయిల్‌లో వచ్చిన 4-అంకెల OTP ను మళ్ళీ చెక్ చేయండి.' },
+      { status: 400 },
+    )
   }
 
   const supabase = serviceClient()
@@ -43,59 +45,69 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  // Fetch the stored OTP record.
-  const { data: record, error: fetchError } = await supabase
-    .from('order_otps')
-    .select('order_id, otp, attempts, verified_at')
-    .eq('order_id', orderId)
+  const { data: order, error: fetchError } = await supabase
+    .from('orders')
+    .select('id, buyer_id, farmer_id, delivery_otp, payment_status, total_price, total_amount')
+    .eq('id', orderId)
     .maybeSingle()
 
-  if (fetchError) {
-    return NextResponse.json({ success: false, error: 'Could not read OTP record.' }, { status: 500 })
-  }
-  if (!record) {
-    return NextResponse.json({ success: false, error: 'OTP not found for this order.' }, { status: 404 })
-  }
-  if (record.verified_at) {
-    return NextResponse.json({ success: false, error: 'OTP already verified.' }, { status: 400 })
+  if (fetchError || !order) {
+    return NextResponse.json({ success: false, error: 'Order not found.' }, { status: 404 })
   }
 
-  const attempts = Number(record.attempts ?? 0)
-  if (attempts >= MAX_ATTEMPTS) {
-    return NextResponse.json(
-      { success: false, error: '5 ప్రయత్నాలు విఫలమయ్యాయి. మళ్లీ ప్రయత్నించలేరు.' },
-      { status: 429 },
-    )
+  if (body.farmerId && order.farmer_id && String(order.farmer_id) !== String(body.farmerId)) {
+    return NextResponse.json({ success: false, error: 'Not authorized for this order.' }, { status: 403 })
   }
 
-  if (String(record.otp) !== otp) {
-    const newAttempts = attempts + 1
-    await supabase
-      .from('order_otps')
-      .update({ attempts: newAttempts })
-      .eq('order_id', orderId)
-    if (newAttempts >= MAX_ATTEMPTS) {
-      return NextResponse.json(
-        { success: false, error: '5 ప్రయత్నాలు విఫలమయ్యాయి. మళ్లీ ప్రయత్నించలేరు.' },
-        { status: 429 },
-      )
-    }
+  const storedOtp = String(order.delivery_otp ?? '').trim()
+  if (!storedOtp || storedOtp !== otp) {
     return NextResponse.json(
-      { success: false, error: 'OTP తప్పు. మళ్లీ ప్రయత్నించండి.' },
+      { success: false, error: 'తప్పు OTP — దయచేసి బయ్యర్ మెయిల్‌లో వచ్చిన 4-అంకెల OTP ను మళ్ళీ చెక్ చేయండి.' },
       { status: 400 },
     )
   }
 
-  // Success: mark verified and deliver the order.
-  await supabase
-    .from('order_otps')
-    .update({ verified_at: new Date().toISOString() })
-    .eq('order_id', orderId)
+  const total = Number(order.total_price ?? order.total_amount ?? 0)
 
-  await supabase
+  const { error: updateError } = await supabase
     .from('orders')
-    .update({ status: 'Delivered' })
+    .update({
+      status: 'delivered',
+      payment_status: 'released_to_farmer',
+      escrow_released_at: new Date().toISOString(),
+    })
     .eq('id', orderId)
+
+  if (updateError) {
+    return NextResponse.json(
+      { success: false, error: updateError.message || 'Could not update order.' },
+      { status: 500 },
+    )
+  }
+
+  // Notifications
+  try {
+    await supabase.from('notifications').insert([
+      {
+        user_id: order.buyer_id,
+        role: 'buyer',
+        title: 'Delivery Verified',
+        message: `Order ${orderId} delivered. Funds released to farmer.`,
+        order_id: orderId,
+        is_read: false,
+      },
+      {
+        user_id: order.farmer_id,
+        role: 'farmer',
+        title: 'Payment Released',
+        message: `Escrow released for order ${orderId}.`,
+        order_id: orderId,
+        is_read: false,
+      },
+    ])
+  } catch (e) {
+    console.error('notification insert error:', e)
+  }
 
   return NextResponse.json({ success: true })
 }

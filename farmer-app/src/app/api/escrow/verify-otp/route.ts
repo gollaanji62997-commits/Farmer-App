@@ -1,12 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import crypto from 'crypto'
-
-type VerifyEscrowOtpRequest = {
-  orderId?: string
-  otp?: string
-  farmerId?: string
-}
 
 function serviceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -17,8 +10,10 @@ function serviceClient() {
   })
 }
 
-function hashOtp(otp: string): string {
-  return crypto.createHash('sha256').update(otp).digest('hex')
+type VerifyEscrowOtpRequest = {
+  orderId?: string
+  otp?: string
+  farmerId?: string
 }
 
 export async function POST(req: NextRequest) {
@@ -35,8 +30,11 @@ export async function POST(req: NextRequest) {
   if (!orderId) {
     return NextResponse.json({ success: false, error: 'Order ID is required.' }, { status: 400 })
   }
-  if (!/^\d{6}$/.test(otp)) {
-    return NextResponse.json({ success: false, error: 'Enter the 6-digit delivery OTP.' }, { status: 400 })
+  if (!/^\d{4}$/.test(otp)) {
+    return NextResponse.json(
+      { success: false, error: 'తప్పు OTP — దయచేసి బయ్యర్ మెయిల్‌లో వచ్చిన 4-అంకెల OTP ను మళ్ళీ చెక్ చేయండి.' },
+      { status: 400 },
+    )
   }
 
   const supabase = serviceClient()
@@ -49,7 +47,7 @@ export async function POST(req: NextRequest) {
 
   const { data: order, error: orderError } = await supabase
     .from('orders')
-    .select('id, buyer_id, farmer_id, total_price')
+    .select('id, buyer_id, farmer_id, delivery_otp, total_price, total_amount')
     .eq('id', orderId)
     .maybeSingle()
 
@@ -61,54 +59,30 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: 'Not authorized for this order.' }, { status: 403 })
   }
 
-  const { data: otpRow, error: otpFetchError } = await supabase
-    .from('order_otps')
-    .select('otp_hash, attempts, verified')
-    .eq('order_id', orderId)
-    .maybeSingle()
-
-  if (otpFetchError || !otpRow) {
-    return NextResponse.json({ success: false, error: 'OTP not found for this order.' }, { status: 404 })
-  }
-
-  if (otpRow.verified) {
-    return NextResponse.json({ success: false, error: 'OTP already verified.' }, { status: 400 })
-  }
-
-  const attempts = Number(otpRow.attempts ?? 0)
-  if (attempts >= 5) {
+  const storedOtp = String(order.delivery_otp ?? '').trim()
+  if (!storedOtp || storedOtp !== otp) {
     return NextResponse.json(
-      { success: false, error: '5 ప్రయత్నాలు విఫలమయ్యాయి. మళ్లీ ప్రయత్నించలేరు.' },
-      { status: 429 },
+      { success: false, error: 'తప్పు OTP — దయచేసి బయ్యర్ మెయిల్‌లో వచ్చిన 4-అంకెల OTP ను మళ్ళీ చెక్ చేయండి.' },
+      { status: 400 },
     )
   }
 
-  const hash = hashOtp(otp)
-  if (hash !== otpRow.otp_hash) {
-    const newAttempts = attempts + 1
-    await supabase.from('order_otps').update({ attempts: newAttempts }).eq('order_id', orderId)
-    if (newAttempts >= 5) {
-      return NextResponse.json(
-        { success: false, error: '5 ప్రయత్నాలు విఫలమయ్యాయి. మళ్లీ ప్రయత్నించలేరు.' },
-        { status: 429 },
-      )
-    }
-    return NextResponse.json({ success: false, error: 'OTP తప్పు. మళ్లీ ప్రయత్నించండి.' }, { status: 400 })
-  }
+  const total = Number(order.total_price ?? order.total_amount ?? 0)
 
-  // Success: mark verified, release escrow.
-  await supabase.from('order_otps').update({ verified: true }).eq('order_id', orderId)
-
-  await supabase
+  const { error: updateError } = await supabase
     .from('orders')
     .update({
       status: 'delivered',
       payment_status: 'released_to_farmer',
       escrow_released_at: new Date().toISOString(),
+      escrow_amount: total || undefined,
     })
     .eq('id', orderId)
 
-  // Notifications for both buyer and farmer.
+  if (updateError) {
+    return NextResponse.json({ success: false, error: updateError.message || 'Could not update order.' }, { status: 500 })
+  }
+
   try {
     await supabase.from('notifications').insert([
       {

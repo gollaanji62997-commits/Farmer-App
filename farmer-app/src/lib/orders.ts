@@ -4,6 +4,7 @@ import type { Address, Buyer, Order, OrderStatus, Product } from '@/types'
 
 export interface SupabaseOrderRow {
   id: string | number
+  order_code?: string | null
   crop_id: string | number | null
   buyer_id: string | null
   farmer_id: string | null
@@ -27,6 +28,7 @@ export interface SupabaseOrderRow {
 }
 
 export interface NewOrderRow {
+  order_code?: string
   crop_id: string
   buyer_id: string
   farmer_id: string
@@ -51,6 +53,7 @@ export interface NewOrderRow {
 }
 
 export interface RemoteOrder extends Order {
+  orderCode?: string
   otp?: string
   deliveryOtp?: string
   paymentStatus?: string
@@ -287,6 +290,7 @@ function mapOrderRows(
     const pricePerUnit = quantity > 0 ? totalPrice / quantity : totalPrice
     const deliveryText = addressToText(row.delivery_address)
     const orderOtp = includeOtp ? String(row.otp ?? row.delivery_otp ?? '') : ''
+    const orderCode = (typeof row.order_code === 'string' && row.order_code.trim()) || String(row.id)
     const buyerProfile = row.buyer_id ? profiles.get(String(row.buyer_id)) : undefined
     const farmerProfile = row.farmer_id ? profiles.get(String(row.farmer_id)) : undefined
     const buyerName = buyerProfile?.full_name || 'Buyer'
@@ -349,6 +353,7 @@ function mapOrderRows(
 
     return {
       id: String(row.id),
+      orderCode,
       buyerId: row.buyer_id ? String(row.buyer_id) : '',
       buyer: buyerObject,
       items: [

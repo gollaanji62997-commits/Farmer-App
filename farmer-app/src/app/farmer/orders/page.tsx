@@ -139,10 +139,10 @@ export default function FarmerOrdersPage() {
 
   const handleVerifyOtp = useCallback(async () => {
     if (!otpOrderId) return
-    if (!/^\d{6}$/.test(otpValue)) {
+    if (!/^\d{4}$/.test(otpValue)) {
       notify(
         lang === 'te' ? 'OTP అవసరం' : 'OTP required',
-        lang === 'te' ? '6 అంకెల OTP నమోదు చేయండి.' : 'Enter the 6-digit OTP.',
+        lang === 'te' ? '4 అంకెల OTP నమోదు చేయండి.' : 'Enter the 4-digit OTP.',
         'warning',
       )
       return
@@ -150,7 +150,7 @@ export default function FarmerOrdersPage() {
     setVerifyingOtp(true)
     try {
       const farmerId = user?.id
-      const res = await fetch('/api/escrow/verify-otp', {
+      const res = await fetch('/api/orders/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orderId: otpOrderId, otp: otpValue, farmerId }),
@@ -801,25 +801,25 @@ export default function FarmerOrdersPage() {
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>{lang === 'te' ? 'డెలివరీ OTP ధృవీకరించండి' : 'Verify Delivery OTP'}</DialogTitle>
-            <DialogDescription>
-              {lang === 'te' ? 'కొనుగోలుదారు నుండి 6 అంకెల OTP నమోదు చేయండి.' : 'Enter the 6-digit OTP from the buyer.'}
-            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            <p className="text-sm font-bold text-gray-900">
+              {lang === 'te' ? 'ఆర్డర్ ID' : 'Order ID'}: {remoteOrders.find((o: any) => o.id === otpOrderId)?.orderCode || otpOrderId}
+            </p>
             <Input
               value={otpValue}
-              onChange={(e) => setOtpValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              placeholder="123456"
+              onChange={(e) => setOtpValue(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              placeholder="0000"
               inputMode="numeric"
-              maxLength={6}
+              maxLength={4}
             />
             <Button className="w-full" onClick={handleVerifyOtp} disabled={verifyingOtp}>
               {verifyingOtp
                 ? lang === 'te'
-                  ? 'ధృవీకరిస్తున్నాం...'
+                  ? 'వెరిఫై అవుతోంది...'
                   : 'Verifying...'
                 : lang === 'te'
-                ? 'ధృవీకరించండి'
+                ? 'వెరిఫై'
                 : 'Verify'}
             </Button>
           </div>

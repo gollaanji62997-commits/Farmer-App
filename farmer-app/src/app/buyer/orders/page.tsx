@@ -18,7 +18,6 @@ import { notify } from '@/lib/notify'
 import { supabase } from '@/lib/supabase'
 import {
   fetchOrdersForBuyer,
-  fetchBuyerOrderOtpMap,
   updateOrderStatusInSupabase,
   type RemoteOrder,
 } from '@/lib/orders'
@@ -134,6 +133,7 @@ export default function BuyerOrdersPage() {
     return allOrders.filter((o) => {
       const matchesSearch =
         !q ||
+        (o.orderCode ?? o.id).toLowerCase().includes(q) ||
         o.id.toLowerCase().includes(q) ||
         (o.cropName ?? '').toLowerCase().includes(q)
       const matchesStatus = statusFilter === 'all' || o.status === statusFilter
@@ -418,7 +418,7 @@ export default function BuyerOrdersPage() {
                           {t('qty')} {item?.quantity ?? 0} • {formatDate(order.createdAt)}
                         </p>
                         <p className="text-xs text-muted-foreground mt-0.5">
-                          {lang === 'te' ? 'ఆర్డర్' : 'Order'} #{order.id}
+                          {lang === 'te' ? 'ఆర్డర్' : 'Order'} #{order.orderCode || order.id}
                         </p>
                                                 {addressText && (
                           <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
@@ -559,7 +559,7 @@ export default function BuyerOrdersPage() {
             return (
               <div className="space-y-4">
                 <div className="flex justify-between items-center gap-2">
-                  <span className="font-medium">#{selectedOrder.id}</span>
+                  <span className="font-medium">#{selectedOrder.orderCode || selectedOrder.id}</span>
                   <Badge className={statusColor[selectedOrder.status] ?? 'bg-gray-100 text-gray-800'}>
                     {statusLabel(selectedOrder.status)}
                   </Badge>
@@ -756,9 +756,9 @@ export default function BuyerOrdersPage() {
             <DialogTitle>{t('writeReview')}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
-            {reviewOrder && (
+                            {reviewOrder && (
               <p className="text-sm text-muted-foreground">
-                {reviewOrder.cropName || reviewOrder.items[0]?.product?.name || 'Crop'} — #{reviewOrder.id}
+                {reviewOrder.cropName || reviewOrder.items[0]?.product?.name || 'Crop'} — #{reviewOrder.orderCode || reviewOrder.id}
               </p>
             )}
             <div className="space-y-2">

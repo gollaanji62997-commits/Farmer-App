@@ -265,23 +265,43 @@ export default function BuyerView() {
           created_at: record.createdAt,
         })
       } else {
-        const total = currentPrice * qty
+                const total = currentPrice * qty
         const orderId = `ord-${Date.now()}`
-        const otp = String(Math.floor(1000 + Math.random() * 9000))
-        // Let Supabase generate the UUID primary key; store the local code in order_code.
-        await supabase.from('orders').insert({
-          order_code: orderId,
-          buyer_name: 'Buyer',
-          farmer_name: selectedLot.farmer,
-          crop_name: selectedLot.title,
-          quantity_kg: qty,
-          price_per_kg: currentPrice,
-          total_amount: total,
-          payment_mode: paymentMode,
-          status: 'pending',
-          delivery_otp: otp,
-          created_at: record.createdAt,
-        })
+        let buyerId = user?.id
+        if (!buyerId) {
+          try {
+            const raw = localStorage.getItem('ff_user')
+            if (raw) {
+              const parsed = JSON.parse(raw)
+              buyerId = parsed?.id || parsed?.phone || parsed?.email || parsed?.name
+            }
+          } catch {
+            buyerId = undefined
+          }
+        }
+        await fetch('/api/orders/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            buyerId,
+            rows: [{
+              crop_id: String(selectedLot.id),
+              buyer_id: buyerId,
+              farmer_id: '',
+              quantity: qty,
+              quantity_kg: qty,
+              total_price: total,
+              total_amount: total,
+              status: 'pending',
+              delivery_address: '',
+              crop_name: selectedLot.title,
+              farmer_name: selectedLot.farmer,
+              buyer_name: 'Buyer',
+              price_per_kg: currentPrice,
+              payment_mode: paymentMode,
+            }],
+          }),
+        })
         try {
           const existing = JSON.parse(localStorage.getItem('freshfarm_orders') || '[]')
           existing.unshift({ id: orderId, buyer_name: 'Buyer', farmer_name: selectedLot.farmer, crop_name: selectedLot.title, quantity_kg: qty, total_amount: total, status: 'PENDING', created_at: record.createdAt })

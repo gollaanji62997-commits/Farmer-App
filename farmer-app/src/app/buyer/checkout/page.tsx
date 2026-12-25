@@ -6,7 +6,7 @@ import { useCartStore } from '@/stores/cart-store'
 import { useI18nStore } from '@/stores/i18n-store'
 import { useAuthStore } from '@/stores/auth-store'
 import { supabase } from '@/lib/supabase'
-import { createOrders, type NewOrderRow } from '@/lib/orders'
+import { type NewOrderRow } from '@/lib/orders'
 import { notify } from '@/lib/notify'
 import { notifyNewOrder } from '@/lib/notifications'
 import { createAppNotification } from '@/lib/notifications-center'
@@ -242,17 +242,27 @@ export default function CheckoutPage() {
   }
 
   const finishOrder = async (prepared: PreparedOrder, successTitle?: string, paymentStatus?: string) => {
-    const rows = prepared.rows.map((r) => {
-      const otp = r.delivery_otp || String(Math.floor(1000 + Math.random() * 9000))
-      return {
-        ...r,
-        delivery_otp: otp,
-        payment_status: paymentStatus ?? r.payment_status,
-        status: paymentStatus === 'paid' ? 'confirmed' : r.status,
-      }
+    const rows = prepared.rows.map((r) => ({
+      ...r,
+      payment_status: paymentStatus ?? r.payment_status,
+      status: paymentStatus === 'paid' ? 'confirmed' : r.status,
+    }))
+    const res = await fetch('/api/orders/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        buyerId: prepared.buyerId,
+        buyerEmail: prepared.email,
+        buyerName: prepared.name,
+        rows,
+      }),
     })
-    const inserted = await createOrders(rows)
-    inserted.forEach((row, i) => {
+    const data = await res.json().catch(() => null)
+    if (!res.ok || !data?.success) {
+      throw new Error(data?.error || 'Could not place order')
+    }
+    const inserted = Array.isArray(data?.orders) ? data.orders : []
+    inserted.forEach((row: any, i: number) => {
       const src = rows[i]
       if (src?.farmer_id) {
         void createAppNotification({
@@ -264,16 +274,6 @@ export default function CheckoutPage() {
         }).catch(() => {})
       }
     })
-    try {
-      const map = JSON.parse(localStorage.getItem('ff_order_otps') || '{}')
-      inserted.forEach((row, i) => {
-        const otp = rows[i]?.delivery_otp
-        if (row?.id && otp) map[String(row.id)] = String(otp)
-      })
-      localStorage.setItem('ff_order_otps', JSON.stringify(map))
-    } catch {
-      // ignore
-    }
     clearCart()
     notifyNewOrder({
       buyerId: prepared.buyerId,
@@ -422,7 +422,21 @@ export default function CheckoutPage() {
         status: 'pending',
         payment_status: 'pending_payment',
       }))
-      const inserted = await createOrders(rows)
+      const createRes = await fetch('/api/orders/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          buyerId: prepared.buyerId,
+          buyerEmail: prepared.email,
+          buyerName: prepared.name,
+          rows,
+        }),
+      })
+      const createData = await createRes.json().catch(() => null)
+      if (!createRes.ok || !createData?.success) {
+        throw new Error(createData?.error || 'Could not place order')
+      }
+      const inserted = Array.isArray(createData?.orders) ? createData.orders : []
       const otpMap = (() => {
         try {
           return JSON.parse(localStorage.getItem('ff_order_otps') || '{}')
@@ -430,9 +444,12 @@ export default function CheckoutPage() {
           return {}
         }
       })()
+      inserted.forEach((row: any) => {
+        if (row?.id && row?.delivery_otp) otpMap[String(row.id)] = String(row.delivery_otp)
+      })
       for (const row of inserted) {
         try {
-          const res = await fetch('/api/escrow/create-payment', {
+          await fetch('/api/escrow/create-payment', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -441,15 +458,11 @@ export default function CheckoutPage() {
               upiRefId: `UPI-${Date.now()}`,
             }),
           })
-          const data = await res.json().catch(() => null)
-          if (data?.success && data?.otp) {
-            otpMap[String(row.id)] = String(data.otp)
-          }
         } catch (e) {
           console.error('create-payment error:', e)
         }
       }
-      inserted.forEach((r, i) => {
+      inserted.forEach((r: any, i: number) => {
         const src = rows[i]
         if (src?.farmer_id) {
           void import('@/lib/notifications-center').then(({ createAppNotification }) => {

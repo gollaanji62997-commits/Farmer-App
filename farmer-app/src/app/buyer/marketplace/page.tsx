@@ -17,7 +17,6 @@ import { fetchMarketplaceCrops, type CropCategoryKey, type MarketplaceCrop } fro
 import { buildTelUrl, buildWhatsAppUrl } from '@/lib/contact'
 import { supabase } from '@/lib/supabase'
 import { notify } from '@/lib/notify'
-import { createOrders } from '@/lib/orders'
 
 const CATEGORY_OPTIONS: { value: 'all' | CropCategoryKey; en: string; te: string }[] = [
   { value: 'all', en: 'All', te: 'అన్నీ' },
@@ -272,7 +271,6 @@ export default function MarketplacePage() {
     const crop = directOrderCrop
     const qty = Math.max(1, parseFloat(orderQty) || 1)
     const price = Number(crop.price_per_kg) || 0
-    const otp = String(Math.floor(1000 + Math.random() * 9000))
     setPlacingOrder(true)
     try {
       const buyerId =
@@ -290,6 +288,11 @@ export default function MarketplacePage() {
           return undefined
         })()
 
+      const ffUser = (() => { try { return JSON.parse(localStorage.getItem('ff_user') || '{}') } catch { return {} } })()
+      const buyerName = ffUser?.name || user?.name || 'Buyer'
+      const buyerEmail = user?.email || ffUser?.email || undefined
+      const buyerPhone = ffUser?.phone || user?.phone || undefined
+
       const row = {
         crop_id: String(crop.id),
         buyer_id: buyerId,
@@ -300,24 +303,28 @@ export default function MarketplacePage() {
         total_amount: price * qty,
         status: 'pending',
         delivery_address: crop.village || '',
-        delivery_otp: otp,
-        otp,
         crop_name: crop.crop_name,
         farmer_name: crop.farmer_display_name,
+        buyer_name: buyerName,
+        buyer_phone: buyerPhone,
         village: crop.village,
         price_per_kg: price,
         farmer_phone: crop.farmer_phone,
       }
 
-      const inserted = await createOrders([row as any])
-      try {
-        const map = JSON.parse(localStorage.getItem('ff_order_otps') || '{}')
-        inserted.forEach((r) => {
-          if (r?.id) map[String(r.id)] = otp
-        })
-        localStorage.setItem('ff_order_otps', JSON.stringify(map))
-      } catch {
-        // ignore
+      const res = await fetch('/api/orders/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          buyerId,
+          buyerEmail,
+          buyerName,
+          rows: [row],
+        }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'Could not place order')
       }
 
       notify(
