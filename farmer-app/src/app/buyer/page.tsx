@@ -63,7 +63,8 @@ export default function BuyerPage() {
   const [orderModal, setOrderModal] = useState<BuyerListing | null>(null)
   const [qty, setQty] = useState<number>(100)
   const [qtyError, setQtyError] = useState('')
-  const [receipt, setReceipt] = useState<{ id: string; escrowRef: string; otp: string; total: number; emailSent?: boolean; emailError?: string; buyerEmail?: string } | null>(null)
+  const [receipt, setReceipt] = useState<{ id: string; otp: string; total: number; emailSent?: boolean; emailError?: string; buyerEmail?: string } | null>(null)
+  const [placing, setPlacing] = useState(false)
   const [orderError, setOrderError] = useState('')
   const [chatOpen, setChatOpen] = useState(false)
   const [chatListing, setChatListing] = useState<BuyerListing | null>(null)
@@ -134,7 +135,7 @@ export default function BuyerPage() {
   }
 
   const placeOrder = async () => {
-    if (!orderModal) return
+    if (!orderModal || placing) return
     if (qty <= 0) { setQtyError(t('పరిమాణం > 0 ఉండాలి.', 'Quantity must be > 0.')); return }
     if (qty > orderModal.availableKg) { setQtyError(t('అందుబాటులో లేదు.', 'Exceeds available.')); return }
     setOrderError('')
@@ -143,6 +144,7 @@ export default function BuyerPage() {
       setOrderError(t('లాగిన్ అవసరం.', 'Please log in to place an order.'))
       return
     }
+    setPlacing(true)
         const id = `FF-2026-${Math.floor(1000 + Math.random() * 9000)}`
     const escrowRef = `ESC-${Math.floor(10000 + Math.random() * 90000)}`
     const total = qty * orderModal.pricePerKg
@@ -230,7 +232,8 @@ export default function BuyerPage() {
     }
     setOrders((prev) => [order, ...prev])
     setOrderModal(null)
-    setReceipt({ id, escrowRef, otp, total, emailSent, emailError, buyerEmail })
+    setReceipt({ id, otp, total, emailSent, emailError, buyerEmail })
+    setPlacing(false)
   }
 
   const openChat = (l: BuyerListing) => {
@@ -366,7 +369,6 @@ export default function BuyerPage() {
               <div key={o.id} className="rounded-2xl bg-white p-4 shadow-sm border border-gray-100 space-y-2">
                 <p className="text-sm font-extrabold text-gray-900">{o.id}</p>
                 <p className="text-xs text-gray-500">{o.crop} • {o.quantityKg} kg • ₹{o.totalAmount}</p>
-                <p className="text-xs text-gray-500">Escrow Ref: {o.escrowRefId}</p>
                 <p className="text-xs text-gray-500">OTP: {o.deliveryOtp}</p>
                 <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-purple-100 text-purple-700">{o.status}</span>
               </div>
@@ -439,8 +441,8 @@ export default function BuyerPage() {
               <p>{qty} kg × ₹{orderModal.pricePerKg}/kg = ₹{qty * orderModal.pricePerKg}</p>
               <p>{t('ప్లాట్‌ఫార్మ్ ఫీ', 'Platform Fee')}: ₹0 (Zero Middleman)</p>
             </div>
-            <button type="button" onClick={placeOrder} className="w-full h-12 rounded-full bg-[#16A34A] text-white font-bold">
-              {t('Escrow లో లాక్ చేసి ఆర్డర్ చేయండి', 'Lock Payment in Escrow & Place Order')}
+            <button type="button" onClick={placeOrder} disabled={placing} className="w-full h-12 rounded-full bg-[#16A34A] text-white font-bold disabled:opacity-50">
+              {placing ? t('పంపుతోంది...', 'Placing...') : t('Escrow లో లాక్ చేసి ఆర్డర్ చేయండి', 'Lock Payment in Escrow & Place Order')}
             </button>
           </div>
         </div>
@@ -452,11 +454,13 @@ export default function BuyerPage() {
           <div className="w-full max-w-sm rounded-2xl bg-white shadow-lg border border-gray-100 p-5 space-y-3">
             <p className="text-sm font-extrabold text-gray-900">{t('ఆర్డర్ కన్ఫర్మేషన్', 'Order Confirmation')}</p>
                         <p className="text-xs text-gray-600">Order ID: {receipt.id}</p>
-            <p className="text-xs text-gray-600">Escrow Ref: {receipt.escrowRef}</p>
             {receipt.emailSent ? (
               <p className="text-xs text-emerald-700">4-అంకెల డెలివరీ OTP మీ ఇమెయిల్ ({receipt.buyerEmail}) కు పంపబడింది.</p>
             ) : (
-              <p className="text-xs text-red-600">{receipt.emailError || 'Email not sent.'}</p>
+              <>
+                <p className="text-xs text-red-600">ఆర్డర్ నమోదైంది, మెయిల్ పంపలేకపోయాం</p>
+                {receipt.emailError && <p className="text-xs text-gray-500">{receipt.emailError}</p>}
+              </>
             )}
             <p className="text-xs text-gray-600">{t('మొత్తం', 'Total')}: ₹{receipt.total}</p>
             <button type="button" onClick={() => { router.push('/orders'); router.refresh() }} className="w-full h-10 rounded-full bg-[#2563EB] text-white text-xs font-bold">

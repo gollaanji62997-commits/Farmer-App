@@ -607,7 +607,6 @@ export default function OrdersPage() {
 
               <div className="flex items-center justify-between text-xs text-gray-600">
                 <span>{t('మొత్తం', 'Total')}: ₹{o.totalAmount}</span>
-                <span className="font-bold text-[#16A34A]">Escrow Ref: {o.escrowRefId}</span>
               </div>
 
               {o.status === 'In Transit' && isBuyerView && (
@@ -713,7 +712,6 @@ export default function OrdersPage() {
                   <p>{o.quantityKg} kg × ₹{o.pricePerKg}/kg = ₹{o.totalAmount}</p>
                   <p>{t('ప్లాట్‌ఫార్మ్ ఫీ', 'Platform Fee')}: ₹0 (Zero Middleman)</p>
                   <p>{t('రైతుకు నెట్', 'Net to Farmer')}: ₹{o.totalAmount}</p>
-                  <p>Escrow Ref: {o.escrowRefId}</p>
                   <div className="mt-2 space-y-1">
                     {o.timeline.map((tl, i) => (
                       <div key={i} className="flex items-start gap-2">
@@ -837,7 +835,6 @@ export default function OrdersPage() {
             </div>
             <div className="text-xs space-y-1">
               <p>Order ID: {printOrder.id}</p>
-              <p>Escrow Ref: {printOrder.escrowRefId}</p>
               <p>Crop: {printOrder.crop}</p>
               <p>Quantity: {printOrder.quantityKg} kg</p>
               <p>Price/kg: ₹{printOrder.pricePerKg}</p>

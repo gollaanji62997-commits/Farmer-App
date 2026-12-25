@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
+import * as nodemailer from 'nodemailer'
 
 function serviceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -51,7 +52,7 @@ type CreateBody = {
   orders?: IncomingRow[]
 }
 
-async function sendResendEmail(params: {
+async function sendOrderEmail(params: {
   to: string
   orderCode: string
   cropName: string
@@ -59,14 +60,19 @@ async function sendResendEmail(params: {
   totalAmount: number
   otp: string
 }): Promise<{ emailSent: boolean; emailError?: string }> {
-  const apiKey = process.env.RESEND_API_KEY
-  if (!apiKey) {
-    const msg = 'RESEND_API_KEY is not configured.'
-    console.error('[resend] ' + msg)
+  const gmailUser = process.env.GMAIL_USER
+  const gmailPass = process.env.GMAIL_APP_PASSWORD
+  if (!gmailUser || !gmailPass) {
+    const msg = 'GMAIL_USER or GMAIL_APP_PASSWORD is not configured.'
+    console.error('[order-email] ' + msg)
+    return { emailSent: false, emailError: msg }
+  }
+  if (!params.to) {
+    const msg = 'Buyer email is missing.'
+    console.error('[order-email] ' + msg)
     return { emailSent: false, emailError: msg }
   }
 
-  const from = process.env.RESEND_FROM_EMAIL || 'FreshFarm <onboarding@resend.dev>'
   const subject = `FreshFarm Delivery OTP - ${params.orderCode}`
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:20px;">
@@ -81,36 +87,20 @@ async function sendResendEmail(params: {
   `
 
   try {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        from,
-        to: [params.to],
-        subject,
-        html,
-      }),
+    const transporter = nodemailer.createTransport({
+      service: 'gmail',
+      auth: { user: gmailUser, pass: gmailPass },
     })
-    const text = await res.text().catch(() => '')
-    let json: any = null
-    try {
-      json = text ? JSON.parse(text) : null
-    } catch {
-      json = null
-    }
-    console.log('[resend] status:', res.status, 'body:', text)
-    if (!res.ok) {
-      const errMsg = json?.message || json?.error || text || `Resend returned ${res.status}`
-      console.error('[resend] rejected:', errMsg)
-      return { emailSent: false, emailError: String(errMsg) }
-    }
+    await transporter.sendMail({
+      from: `"FreshFarm" <${gmailUser}>`,
+      to: params.to,
+      subject,
+      html,
+    })
     return { emailSent: true }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    console.error('[resend] exception:', msg)
+    console.error('[order-email] exception:', msg)
     return { emailSent: false, emailError: msg }
   }
 }
@@ -244,12 +234,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: error.message || 'Could not place order' }, { status: 500 })
     }
 
-    const rowEmail = row.buyer_email || buyerEmail
+    // Prefer the authenticated buyer's email over any client-supplied value.
+    const rowEmail = buyerEmail || row.buyer_email || ''
     const cropName = row.crop_name || 'Crop'
     const quantity = Number(row.quantity ?? row.quantity_kg ?? 0)
     const totalAmount = Number(row.total_price ?? row.total_amount ?? 0)
 
-    const emailResult = await sendResendEmail({
+    const emailResult = await sendOrderEmail({
       to: rowEmail,
       orderCode,
       cropName,
