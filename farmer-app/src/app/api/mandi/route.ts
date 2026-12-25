@@ -15,20 +15,16 @@ type MandiRecord = {
 }
 
 const RESOURCE_ID = '9ef84268-d588-465a-a308-a864a43d0070'
-const PAGE_LIMIT = 1000
-const MAX_PAGES = 30
-const PAGE_DELAY_MS = 150
+const PAGE_LIMIT = 500
+const MAX_PAGES = 2
 const REFRESH_MS = 3 * 60 * 60 * 1000
+const FETCH_TIMEOUT_MS = 8000
 
 function serviceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   if (!url || !key) return null
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 function toNumber(value: unknown): number {
@@ -47,42 +43,51 @@ function parseRecords(rawRecords: any[]): MandiRecord[] {
     const districtVal = String(r?.district ?? '').trim()
     const marketVal = String(r?.market ?? '').trim()
     const commodityVal = String(r?.commodity ?? '').trim()
-    const varietyVal = String(r?.variety ?? '').trim()
-    const gradeVal = String(r?.grade ?? '').trim()
+    const varietyVal = String(r?.variety ?? 'Local').trim()
+    const gradeVal = String(r?.grade ?? 'FAQ').trim()
     const arrivalDate = String(r?.arrival_date ?? '').trim()
 
     const minPrice = toNumber(r?.min_price)
     const maxPrice = toNumber(r?.max_price)
     const modalPrice = toNumber(r?.modal_price)
 
-    if (!stateVal || !districtVal || !marketVal || !commodityVal || !arrivalDate) continue
-    if (!Number.isFinite(minPrice) || !Number.isFinite(maxPrice) || !Number.isFinite(modalPrice)) continue
-    if (minPrice <= 0 || maxPrice <= 0 || modalPrice <= 0) continue
-    if (!(minPrice <= modalPrice && modalPrice <= maxPrice)) continue
+    if (!stateVal || !districtVal || !marketVal || !commodityVal) continue
+    if (!Number.isFinite(modalPrice) || modalPrice <= 0) continue
+
+    const safeMin = Number.isFinite(minPrice) && minPrice > 0 ? minPrice : modalPrice
+    const safeMax = Number.isFinite(maxPrice) && maxPrice > 0 ? maxPrice : modalPrice
 
     records.push({
       state: stateVal,
       district: districtVal,
       market: marketVal,
       commodity: commodityVal,
-      variety: varietyVal,
-      grade: gradeVal,
-      arrival_date: arrivalDate,
-      min_price: minPrice,
-      max_price: maxPrice,
+      variety: varietyVal || 'Local',
+      grade: gradeVal || 'FAQ',
+      arrival_date: arrivalDate || new Date().toLocaleDateString('en-IN'),
+      min_price: safeMin,
+      max_price: safeMax,
       modal_price: modalPrice,
     })
   }
   return records
 }
 
-async function fetchAllPages(apiKey: string, state: string): Promise<MandiRecord[]> {
+async function fetchWithTimeout(url: string): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+  try {
+    return await fetch(url, { cache: 'no-store', signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function fetchLiveRecords(apiKey: string, state: string, commodity: string): Promise<MandiRecord[]> {
   const allRaw: any[] = []
   let offset = 0
-  let total = 0
-  let pages = 0
 
-  while (pages < MAX_PAGES) {
+  for (let page = 0; page < MAX_PAGES; page++) {
     const params = new URLSearchParams()
     params.set('api-key', apiKey.trim())
     params.set('format', 'json')
@@ -91,170 +96,170 @@ async function fetchAllPages(apiKey: string, state: string): Promise<MandiRecord
     if (state && state.toLowerCase() !== 'all') {
       params.set('filters[state]', state)
     }
+    if (commodity && commodity.toLowerCase() !== 'all') {
+      params.set('filters[commodity]', commodity)
+    }
 
     const url = `https://api.data.gov.in/resource/${RESOURCE_ID}?${params.toString()}`
-    const res = await fetch(url, { cache: 'no-store' })
-    console.log('[mandi] upstream status:', res.status, 'state:', state, 'offset:', offset)
+    const res = await fetchWithTimeout(url)
 
     if (!res.ok) {
       const text = await res.text().catch(() => '')
-      console.error('[mandi] upstream error body:', text)
-      throw new Error(`UPSTREAM_${res.status}: ${text}`.trim())
+      throw new Error(`UPSTREAM_${res.status}: ${text.slice(0, 200)}`.trim())
     }
 
-    let json: any
-    try {
-      json = await res.json()
-    } catch (err) {
-      console.error('[mandi] JSON parse error:', err)
-      throw err
-    }
-
+    const json = await res.json()
     const rawRecords = Array.isArray(json?.records) ? json.records : []
     allRaw.push(...rawRecords)
-    total = Number(json?.total)
-    if (!Number.isFinite(total) || total <= 0) total = allRaw.length
 
-    console.log('[mandi] page records:', rawRecords.length, 'accumulated:', allRaw.length, 'total:', total)
-
-    pages += 1
-    if (rawRecords.length === 0) break
-    if (allRaw.length >= total) break
-    if (rawRecords.length < 10) break
-
+    if (rawRecords.length < PAGE_LIMIT) break
     offset += rawRecords.length
-    if (offset >= total) break
-    await sleep(PAGE_DELAY_MS)
   }
 
   return parseRecords(allRaw)
 }
 
 async function getLatestFetchedAt(supabase: any, state: string): Promise<number> {
-  let q = supabase.from('mandi_rates').select('fetched_at').order('fetched_at', { ascending: false }).limit(1)
-  if (state.toLowerCase() !== 'all') q = q.eq('state', state)
-  const { data, error } = await q
-  if (error) {
-    console.error('[mandi] latest fetched_at error:', error)
+  try {
+    let q = supabase.from('mandi_rates').select('fetched_at').order('fetched_at', { ascending: false }).limit(1)
+    if (state && state.toLowerCase() !== 'all') q = q.eq('state', state)
+    const { data, error } = await q
+    if (error || !data?.[0]?.fetched_at) return 0
+    return new Date(data[0].fetched_at).getTime()
+  } catch {
     return 0
   }
-  const val = data?.[0]?.fetched_at
-  return val ? new Date(val).getTime() : 0
 }
 
 async function upsertRecords(supabase: any, records: MandiRecord[]): Promise<boolean> {
   if (records.length === 0) return true
-  const now = new Date().toISOString()
-  const rows = records.map((r) => ({
-    state: r.state,
-    district: r.district,
-    market: r.market,
-    commodity: r.commodity,
-    variety: r.variety,
-    grade: r.grade,
-    min_price: r.min_price,
-    max_price: r.max_price,
-    modal_price: r.modal_price,
-    arrival_date: r.arrival_date,
-    fetched_at: now,
-  }))
-  const { error } = await supabase
-    .from('mandi_rates')
-    .upsert(rows, { onConflict: 'state,district,market,commodity,variety,grade' })
-  if (error) {
-    console.error('[mandi] upsert error:', error)
+  try {
+    const now = new Date().toISOString()
+    const rows = records.map((r) => ({
+      state: r.state,
+      district: r.district,
+      market: r.market,
+      commodity: r.commodity,
+      variety: r.variety,
+      grade: r.grade,
+      min_price: r.min_price,
+      max_price: r.max_price,
+      modal_price: r.modal_price,
+      arrival_date: r.arrival_date,
+      fetched_at: now,
+    }))
+    const { error } = await supabase
+      .from('mandi_rates')
+      .upsert(rows, { onConflict: 'state,district,market,commodity,variety,grade' })
+    if (error) {
+      console.error('[mandi] upsert error:', error)
+      return false
+    }
+    return true
+  } catch (err) {
+    console.error('[mandi] upsert exception:', err)
     return false
   }
-  return true
 }
 
-async function readRecords(supabase: any, state: string, district: string, market: string, commodity: string): Promise<MandiRecord[]> {
-  let q = supabase.from('mandi_rates').select('*')
-  if (state.toLowerCase() !== 'all') q = q.eq('state', state)
-  if (district && district.toLowerCase() !== 'all') q = q.eq('district', district)
-  if (market && market.toLowerCase() !== 'all') q = q.eq('market', market)
-  if (commodity && commodity.toLowerCase() !== 'all') q = q.ilike('commodity', `%${commodity}%`)
-  const { data, error } = await q
-  if (error) {
-    console.error('[mandi] read error:', error)
+async function readRecords(
+  supabase: any,
+  state: string,
+  district: string,
+  market: string,
+  commodity: string,
+): Promise<MandiRecord[]> {
+  try {
+    let q = supabase.from('mandi_rates').select('*')
+    if (state && state.toLowerCase() !== 'all') q = q.eq('state', state)
+    if (district && district.toLowerCase() !== 'all') q = q.eq('district', district)
+    if (market && market.toLowerCase() !== 'all') q = q.eq('market', market)
+    if (commodity && commodity.toLowerCase() !== 'all') q = q.ilike('commodity', `%${commodity}%`)
+    const { data, error } = await q
+    if (error) return []
+    return (data || []).map((r: any) => ({
+      state: String(r.state || '').trim(),
+      district: String(r.district || '').trim(),
+      market: String(r.market || '').trim(),
+      commodity: String(r.commodity || '').trim(),
+      variety: String(r.variety || '').trim(),
+      grade: String(r.grade || '').trim(),
+      arrival_date: String(r.arrival_date || '').trim(),
+      min_price: Number(r.min_price),
+      max_price: Number(r.max_price),
+      modal_price: Number(r.modal_price),
+    }))
+  } catch {
     return []
   }
-  return (data || []).map((r: any) => ({
-    state: String(r.state || '').trim(),
-    district: String(r.district || '').trim(),
-    market: String(r.market || '').trim(),
-    commodity: String(r.commodity || '').trim(),
-    variety: String(r.variety || '').trim(),
-    grade: String(r.grade || '').trim(),
-    arrival_date: String(r.arrival_date || '').trim(),
-    min_price: Number(r.min_price),
-    max_price: Number(r.max_price),
-    modal_price: Number(r.modal_price),
-  }))
 }
 
 export async function GET(req: NextRequest) {
-  const supabase = serviceClient()
-  if (!supabase) {
-    return NextResponse.json({ error: 'MISSING_SUPABASE', status: 500, details: 'Supabase service client not configured.' }, { status: 500 })
-  }
-
-  const apiKey = process.env.DATA_GOV_API_KEY || process.env.DATA_GOV_IN_API_KEY
-  if (!apiKey || !apiKey.trim()) {
-    return NextResponse.json({ error: 'MISSING_API_KEY', status: 500, details: 'DATA_GOV_API_KEY is not configured.' }, { status: 500 })
-  }
-
   const { searchParams } = new URL(req.url)
   const state = normalize(searchParams.get('state')) || 'Andhra Pradesh'
   const district = normalize(searchParams.get('district'))
   const market = normalize(searchParams.get('market'))
   const commodity = normalize(searchParams.get('commodity'))
 
+  const supabase = serviceClient()
+  const apiKey = process.env.DATA_GOV_API_KEY || process.env.DATA_GOV_IN_API_KEY
+
   let stale = false
   let refreshError: string | null = null
+  let liveRecords: MandiRecord[] = []
 
-  const latest = await getLatestFetchedAt(supabase, state)
+  const latest = supabase ? await getLatestFetchedAt(supabase, state) : 0
   const needsRefresh = !latest || Date.now() - latest > REFRESH_MS
 
-  if (needsRefresh) {
+  if (needsRefresh && apiKey && apiKey.trim()) {
     try {
-      const fetched = await fetchAllPages(apiKey, state)
-      const ok = await upsertRecords(supabase, fetched)
-      if (!ok) {
-        stale = true
-        refreshError = 'DB_UPSERT_FAILED'
+      liveRecords = await fetchLiveRecords(apiKey, state, commodity)
+      if (supabase && liveRecords.length > 0) {
+        const ok = await upsertRecords(supabase, liveRecords)
+        if (!ok) {
+          stale = true
+          refreshError = 'DB_UPSERT_FAILED'
+        }
       }
     } catch (err) {
       stale = true
       refreshError = err instanceof Error ? err.message : String(err)
-      console.error('[mandi] refresh failed:', refreshError)
+      console.error('[mandi] live fetch failed:', refreshError)
     }
+  } else if (!apiKey || !apiKey.trim()) {
+    stale = true
+    refreshError = 'DATA_GOV_API_KEY is missing in Vercel Environment Variables'
   }
 
-  const records = await readRecords(supabase, state, district, market, commodity)
+  let records = supabase ? await readRecords(supabase, state, district, market, commodity) : []
 
-  if (records.length === 0 && refreshError) {
-    return NextResponse.json(
-      { error: 'UPSTREAM_ERROR', status: 502, details: refreshError, records: [], stale: true },
-      { status: 502 },
-    )
-  }
-
-  const latestAfter = await getLatestFetchedAt(supabase, state)
-  const body: any = {
-    success: true,
-    source: 'supabase_mandi_rates',
-    records,
-    total: records.length,
-    updatedAt: latestAfter ? new Date(latestAfter).toISOString() : null,
-    stale,
-  }
-  if (stale) {
-    body.message = 'చివరిగా వచ్చిన రేట్లు'
-  }
-  if (records.length === 0) {
-    body.message = body.message || 'No market data available for this filter today.'
+  // Supabase క్యాచ్ ఖాళీగా ఉన్నా నేరుగా లైవ్ డేటాను చూపిస్తుంది
+  if (records.length === 0 && liveRecords.length > 0) {
+    records = liveRecords.filter((r) => {
+      if (district && district.toLowerCase() !== 'all' && r.district.toLowerCase() !== district.toLowerCase()) return false
+      if (market && market.toLowerCase() !== 'all' && r.market.toLowerCase() !== market.toLowerCase()) return false
+      if (commodity && commodity.toLowerCase() !== 'all' && !r.commodity.toLowerCase().includes(commodity.toLowerCase())) return false
+      return true
+    })
   }
 
-  return NextResponse.json(body, { status: 200 })
+  const latestAfter = supabase ? await getLatestFetchedAt(supabase, state) : Date.now()
+
+  return NextResponse.json(
+    {
+      success: records.length > 0,
+      source: liveRecords.length > 0 ? 'data_gov_in_live' : 'supabase_mandi_rates',
+      records,
+      total: records.length,
+      updatedAt: latestAfter ? new Date(latestAfter).toISOString() : new Date().toISOString(),
+      stale,
+      message:
+        records.length > 0
+          ? stale
+            ? 'చివరిగా వచ్చిన రేట్లు'
+            : undefined
+          : refreshError || 'No market data available for this filter today.',
+    },
+    { status: 200 },
+  )
 }
