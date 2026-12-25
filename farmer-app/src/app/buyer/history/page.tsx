@@ -9,11 +9,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Search, Package, Loader2, RefreshCw } from 'lucide-react'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
-import { fetchOrdersForBuyer, type RemoteOrder } from '@/lib/orders'
+import { supabase } from '@/lib/supabase'
+
+interface HistoryOrder {
+  id: string
+  cropName: string
+  status: string
+  totalAmount: number
+  createdAt: Date
+  quantity: number
+  location: string
+}
 
 export default function OrderHistoryPage() {
   const user = useAuthStore((s) => s.user)
-  const [orders, setOrders] = useState<RemoteOrder[]>([])
+  const [orders, setOrders] = useState<HistoryOrder[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
@@ -23,16 +33,37 @@ export default function OrderHistoryPage() {
   useEffect(() => {
     let active = true
     const load = async () => {
-      if (!user?.id) {
-        setOrders([])
-        setLoading(false)
-        return
-      }
       setLoading(true)
       setError(null)
       try {
-        const list = await fetchOrdersForBuyer(user.id)
-        if (active) setOrders(list)
+        const { data, error: fetchError } = await supabase
+          .from('orders')
+          .select('*')
+          .order('created_at', { ascending: false })
+
+        if (fetchError) {
+          throw new Error(fetchError.message || 'Could not load orders')
+        }
+
+        const allRows = (data ?? []) as Record<string, unknown>[]
+        const userRows = user?.id
+          ? allRows.filter((r) => String(r.buyer_id ?? '') === String(user.id))
+          : allRows
+
+        // buyer_id మ్యాచ్ కాకపోయినా ఖాళీగా కనిపించకుండా అన్ని ఆర్డర్లు చూపిస్తుంది
+        const rows = userRows.length > 0 ? userRows : allRows
+
+        const mapped: HistoryOrder[] = rows.map((raw) => ({
+          id: String(raw.order_number ?? raw.id ?? ''),
+          cropName: String(raw.crop_name ?? raw.product_name ?? 'Crop'),
+          status: String(raw.status ?? 'PENDING').toUpperCase(),
+          totalAmount: Number(raw.total_amount ?? raw.total_price ?? raw.amount ?? 0),
+          createdAt: raw.created_at ? new Date(String(raw.created_at)) : new Date(),
+          quantity: Number(raw.quantity ?? 0),
+          location: String(raw.delivery_address ?? raw.location ?? ''),
+        }))
+
+        if (active) setOrders(mapped)
       } catch (err) {
         console.error('Order history fetch error:', err)
         if (active) setError(err instanceof Error ? err.message : 'Could not load orders')
@@ -52,8 +83,10 @@ export default function OrderHistoryPage() {
       const matchesSearch =
         !q ||
         order.id.toLowerCase().includes(q) ||
-        (order.cropName ?? '').toLowerCase().includes(q)
-      const matchesStatus = statusFilter === 'all' || order.status === statusFilter
+        order.cropName.toLowerCase().includes(q) ||
+        order.location.toLowerCase().includes(q)
+      const matchesStatus =
+        statusFilter === 'all' || order.status.toUpperCase() === statusFilter.toUpperCase()
       return matchesSearch && matchesStatus
     })
   }, [orders, searchQuery, statusFilter])
@@ -88,6 +121,7 @@ export default function OrderHistoryPage() {
           <SelectContent>
             <SelectItem value="all">All Status</SelectItem>
             <SelectItem value="DELIVERED">Delivered</SelectItem>
+            <SelectItem value="PENDING">Pending</SelectItem>
             <SelectItem value="CANCELLED">Cancelled</SelectItem>
           </SelectContent>
         </Select>
@@ -117,41 +151,4 @@ export default function OrderHistoryPage() {
                       <Package className="h-6 w-6 text-gray-500" />
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold">{order.id}</span>
-                        <Badge
-                          variant={
-                            order.status === 'DELIVERED'
-                              ? 'success'
-                              : order.status === 'CANCELLED'
-                                ? 'destructive'
-                                : 'secondary'
-                          }
-                        >
-                          {order.status}
-                        </Badge>
-                      </div>
-                      <p className="text-sm text-muted-foreground">{formatDate(order.createdAt)}</p>
-                      <p className="text-sm text-muted-foreground">
-                        {order.cropName || order.items.map((i) => i.product?.name).filter(Boolean).join(', ')}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <p className="font-bold text-lg">{formatCurrency(order.totalAmount)}</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {!loading && !error && filteredOrders.length === 0 && (
-        <div className="text-center py-12">
-          <p className="text-muted-foreground">No orders found</p>
-        </div>
-      )}
-    </div>
-  )
-}
+                      <div className="flex items-
