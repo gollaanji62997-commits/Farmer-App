@@ -46,7 +46,7 @@ function cleanJsonText(raw: string): string {
 
 async function callGemini(apiKey: string, model: string, transcript: string) {
   const url = `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){model}:generateContent?key=${encodeURIComponent(apiKey)}`
-  const res = await fetch(url, {
+  return fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(8500),
@@ -59,7 +59,6 @@ async function callGemini(apiKey: string, model: string, transcript: string) {
       },
     }),
   })
-  return res
 }
 
 export async function POST(req: NextRequest) {
