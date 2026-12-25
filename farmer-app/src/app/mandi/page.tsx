@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   ArrowLeft,
@@ -92,7 +92,7 @@ export default function MandiPage() {
   const [districtFilter, setDistrictFilter] = useState<string>('All')
   const [marketFilter, setMarketFilter] = useState<string>('All')
 
-  const [records, setRecords] = useState<MandiRecord[]>([])
+  const [stateRecords, setStateRecords] = useState<MandiRecord[]>([])
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
   const [missingKey, setMissingKey] = useState<boolean>(false)
@@ -116,8 +116,6 @@ export default function MandiPage() {
     try {
       const params = new URLSearchParams()
       params.set('state', stateFilter)
-      if (districtFilter && districtFilter !== 'All') params.set('district', districtFilter)
-      if (marketFilter && marketFilter !== 'All') params.set('market', marketFilter)
       params.set('commodity', selectedCrop.commodity)
 
       const res = await fetch(`/api/mandi?${params.toString()}`, { cache: 'no-store' })
@@ -130,25 +128,21 @@ export default function MandiPage() {
         } else {
           setError(t('రేట్లు లోడ్ కాలేదు. మళ్లీ ప్రయత్నించండి.', 'Could not load rates. Please retry.'))
         }
-        setRecords([])
+        setStateRecords([])
         return
       }
-      const live = Array.isArray(data?.records) ? data.records : []
+      const live: MandiRecord[] = Array.isArray(data?.records) ? data.records : []
       setStale(Boolean(data?.stale))
-      // Keep only records of the selected state (except All).
-      const stateFiltered =
-        stateFilter.toLowerCase() === 'all'
-          ? live
-          : live.filter((r: MandiRecord) => r.state.toLowerCase() === stateFilter.toLowerCase())
-      if (myReq !== reqIdRef.current) return
-      setRecords(stateFiltered)
-      if (data?.unavailable) {
-        setError(data?.message || t('లైవ్ APMC డేటా తాత్కాలికంగా అందుబాటులో లేదు. కొద్దిసేపటి తర్వాత మళ్లీ ప్రయత్నించండి.', 'Live APMC data is temporarily unavailable. Please try again shortly.'))
-      }
+
+      // Strictly keep only records matching the selected state
+      const strictState = live.filter(
+        (r) => String(r.state || '').trim().toLowerCase() === stateFilter.trim().toLowerCase(),
+      )
+      setStateRecords(strictState)
     } catch {
       if (myReq !== reqIdRef.current) return
       setError(t('నెట్‌వర్క్ లోపం.', 'Network error.'))
-      setRecords([])
+      setStateRecords([])
     } finally {
       if (myReq === reqIdRef.current) setLoading(false)
     }
@@ -157,28 +151,42 @@ export default function MandiPage() {
   useEffect(() => {
     fetchRates()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCrop, stateFilter, districtFilter, marketFilter])
+  }, [selectedCrop, stateFilter])
 
-    const districtOptions = ['All', ...Array.from(new Set(records.map((r) => r.district).filter(Boolean)))]
-  const marketOptions = ['All', ...Array.from(new Set(records.map((r) => r.market).filter(Boolean)))]
+  // Build district options from all records in the selected state
+  const districtOptions = useMemo(() => {
+    const unique = Array.from(new Set(stateRecords.map((r) => r.district.trim()).filter(Boolean))).sort()
+    return ['All', ...unique]
+  }, [stateRecords])
+
+  // Build market options filtered by selected district
+  const marketOptions = useMemo(() => {
+    const base =
+      districtFilter === 'All'
+        ? stateRecords
+        : stateRecords.filter((r) => r.district.trim().toLowerCase() === districtFilter.trim().toLowerCase())
+    const unique = Array.from(new Set(base.map((r) => r.market.trim()).filter(Boolean))).sort()
+    return ['All', ...unique]
+  }, [stateRecords, districtFilter])
+
+  // Apply district & market filters locally so options never disappear
+  const records = useMemo(() => {
+    return stateRecords.filter((r) => {
+      const matchDistrict =
+        districtFilter === 'All' || r.district.trim().toLowerCase() === districtFilter.trim().toLowerCase()
+      const matchMarket =
+        marketFilter === 'All' || r.market.trim().toLowerCase() === marketFilter.trim().toLowerCase()
+      return matchDistrict && matchMarket
+    })
+  }, [stateRecords, districtFilter, marketFilter])
 
   const selectedRate = records[0] || null
 
-  // Reset district/market if they no longer exist in the filtered records.
-  useEffect(() => {
-    if (districtFilter !== 'All' && !districtOptions.includes(districtFilter)) {
-      setDistrictFilter('All')
-    }
-  }, [districtOptions, districtFilter])
-  useEffect(() => {
-    if (marketFilter !== 'All' && !marketOptions.includes(marketFilter)) {
-      setMarketFilter('All')
-    }
-  }, [marketOptions, marketFilter])
-
-  const sortedRecords = [...records].sort((a, b) =>
-    sortHigh ? b.modal_price - a.modal_price : a.modal_price - b.modal_price,
-  )
+  const sortedRecords = useMemo(() => {
+    return [...records].sort((a, b) =>
+      sortHigh ? b.modal_price - a.modal_price : a.modal_price - b.modal_price,
+    )
+  }, [records, sortHigh])
 
   const speak = () => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || !selectedRate) return
@@ -223,7 +231,9 @@ export default function MandiPage() {
     } else if (modalType === 'district') {
       setDistrictFilter(val)
       setMarketFilter('All')
-    } else if (modalType === 'market') setMarketFilter(val)
+    } else if (modalType === 'market') {
+      setMarketFilter(val)
+    }
     closeModal()
   }
 
@@ -399,18 +409,18 @@ export default function MandiPage() {
             {!selectedRate && records.length === 0 && (
               <div className="rounded-2xl bg-white p-6 shadow-sm border border-gray-100 text-center space-y-3">
                 <p className="text-sm text-gray-600">
-                  {t(`${stateFilter} కు ఈ పంట రేట్లు ఇంకా అప్‌లోడ్ కాలేదు.`, `${stateFilter} has no live rates for this crop yet.`)}
+                  {t(
+                    `${stateFilter}${districtFilter !== 'All' ? ` (${districtFilter})` : ''} కు ఈరోజు ${selectedCrop.te} లైవ్ రేట్లు అందుబాటులో లేవు.`,
+                    `No live rates available for ${selectedCrop.en} in ${stateFilter}${districtFilter !== 'All' ? ` (${districtFilter})` : ''} today.`,
+                  )}
                 </p>
                 <button
                   type="button"
-                  onClick={() => {
-                    setStateFilter('All')
-                    setDistrictFilter('All')
-                    setMarketFilter('All')
-                  }}
-                  className="w-full h-11 rounded-full bg-emerald-600 text-white font-bold"
+                  onClick={fetchRates}
+                  className="inline-flex items-center justify-center gap-2 w-full h-11 rounded-full bg-emerald-600 text-white font-bold"
                 >
-                  {t('అన్ని రాష్ట్రాల రేట్లు చూడండి', 'View all states rates')}
+                  <RefreshCw className="h-4 w-4" />
+                  {t('మళ్లీ చెక్ చేయండి', 'Check again')}
                 </button>
               </div>
             )}
