@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { useAuthStore } from '@/stores/auth-store'
 import { AuthLoadingScreen, AuthErrorScreen, AccessDeniedScreen, ProfileWarningBanner } from '@/components/auth/AuthGuardScreens'
@@ -29,7 +29,9 @@ export default function BuyerLayout({
   children: React.ReactNode
 }) {
   const router = useRouter()
+  const pathname = usePathname()
   const { items } = useCartStore()
+  const isBuyerHome = pathname === '/buyer'
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [ffUser, setFfUser] = useState<{ id?: string; name: string; phone?: string; email?: string; role: string } | null>(null)
   const [ready, setReady] = useState(false)
@@ -82,6 +84,15 @@ export default function BuyerLayout({
   ]
 
   const totalItems = (Array.isArray(items) ? items : []).reduce((sum, item) => sum + item.quantity, 0)
+
+  if (isBuyerHome) {
+    return (
+      <>
+        {children}
+        <Toaster />
+      </>
+    )
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">

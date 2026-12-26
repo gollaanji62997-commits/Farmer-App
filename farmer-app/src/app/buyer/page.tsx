@@ -3,16 +3,25 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  ArrowLeft,
   Search,
   ShoppingCart,
   Phone,
   X,
-  Bell,
   MapPin,
+  Menu,
+  LogOut,
+  ClipboardList,
+  Star,
+  Heart,
+  HelpCircle,
+  Package,
+  ShieldCheck,
+  User,
+  Compass,
 } from 'lucide-react'
 import OrderChatDrawer from '@/components/OrderChatDrawer'
 import { useAuthStore } from '@/stores/auth-store'
+import { useCartStore } from '@/stores/cart-store'
 import { supabase } from '@/lib/supabase'
 import { isValidUuid } from '@/lib/utils'
 
@@ -35,7 +44,7 @@ type BuyerListing = {
   truck: boolean
 }
 
-const CROPS = ['All', 'Tomato', 'Onion', 'Chilli', 'Paddy', 'Jowar', 'Potato', 'Groundnut']
+const CROPS = ['All', 'Tomato', 'Onion', 'Chilli', 'Jowar', 'Paddy']
 const CROP_EMOJI: Record<string, string> = {
   Tomato: '🍅', Onion: '🧅', Chilli: '🌶️', Paddy: '🌾', Jowar: '🌾', Potato: '🥔', Groundnut: '🥜',
 }
@@ -60,6 +69,9 @@ export default function BuyerPage() {
   const [query, setQuery] = useState('')
   const [filters, setFilters] = useState({ verified: false, escrow: false, truck: false })
   const [tab, setTab] = useState<'explore' | 'orders' | 'escrow' | 'profile'>('explore')
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const cartItems = useCartStore((s) => s.items)
+  const cartCount = (Array.isArray(cartItems) ? cartItems : []).reduce((sum, i: any) => sum + (i.quantity || 1), 0)
   const [orderModal, setOrderModal] = useState<BuyerListing | null>(null)
   const [qty, setQty] = useState<number>(100)
   const [qtyError, setQtyError] = useState('')
@@ -68,7 +80,6 @@ export default function BuyerPage() {
   const [orderError, setOrderError] = useState('')
   const [chatOpen, setChatOpen] = useState(false)
   const [chatListing, setChatListing] = useState<BuyerListing | null>(null)
-  const [notifOpen, setNotifOpen] = useState(false)
   const [orders, setOrders] = useState<any[]>([])
 
   const t = (te: string, en: string) => (lang === 'te' ? te : en)
@@ -258,55 +269,70 @@ export default function BuyerPage() {
     setChatOpen(true)
   }
 
+  const logout = () => { try { localStorage.removeItem('ff_user') } catch {} router.replace('/login') }
+
   return (
-    <div className="min-h-screen bg-[#F4F7F5] text-gray-900">
-      <header className="sticky top-0 z-30 bg-white border-b border-gray-100">
-        <div className="flex items-center justify-between px-4 py-3 max-w-3xl mx-auto">
-          <div>
-            <p className="text-sm font-extrabold text-gray-900">FreshFarm AI</p>
-            <p className="text-[10px] text-gray-500">Buyer Portal • మధ్యవర్తి లేని రైతు మార్కెట్</p>
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+      {/* Side drawer */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40" onClick={() => setDrawerOpen(false)}>
+          <div className="absolute left-0 top-0 h-full w-72 max-w-[80%] bg-white shadow-xl p-4 overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <p className="text-base font-bold text-[#1E3A8A]">Buyer Menu</p>
+              <button type="button" onClick={() => setDrawerOpen(false)} className="h-8 w-8 inline-flex items-center justify-center rounded-full border border-[#E2E8F0]">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <nav className="space-y-1">
+              {[
+                { label: 'Order History', icon: ClipboardList, onClick: () => { setDrawerOpen(false); router.push('/buyer/history') } },
+                { label: 'My Reviews', icon: Star, onClick: () => { setDrawerOpen(false); router.push('/buyer/reviews') } },
+                { label: 'Saved Farmers', icon: Heart, onClick: () => { setDrawerOpen(false); router.push('/farmers') } },
+                { label: 'Help', icon: HelpCircle, onClick: () => { setDrawerOpen(false); router.push('/chat') } },
+                { label: 'Logout', icon: LogOut, onClick: () => { setDrawerOpen(false); logout() } },
+              ].map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={item.onClick}
+                  className="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-gray-700 hover:bg-[#EEF2FF] hover:text-[#1E3A8A] transition-colors text-sm font-medium"
+                >
+                  <item.icon className="h-5 w-5 shrink-0" />
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+          </div>
+        </div>
+      )}
+
+      {/* Fixed top header */}
+      <header className="fixed top-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-30 bg-[#1E3A8A] text-white">
+        <div className="flex items-center justify-between px-4 py-3">
+          <button type="button" onClick={() => setDrawerOpen(true)} aria-label="Menu" className="h-9 w-9 inline-flex items-center justify-center rounded-full hover:bg-white/10">
+            <Menu className="h-5 w-5" />
+          </button>
+          <div className="flex-1 text-center">
+            <p className="text-base font-bold">Buyer Marketplace</p>
+            <p className="text-[10px] text-white/80">Madanapalle, AP</p>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-blue-50 text-blue-700">{buyerName}</span>
-            <button type="button" onClick={() => setNotifOpen((o) => !o)} className="h-9 w-9 inline-flex items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600">
-              <Bell className="h-4 w-4" />
+            <button type="button" onClick={() => router.push('/buyer/cart')} aria-label="Cart" className="relative h-9 w-9 inline-flex items-center justify-center rounded-full hover:bg-white/10">
+              <ShoppingCart className="h-5 w-5" />
+              {cartCount > 0 && (
+                <span className="absolute -top-1 -right-1 h-5 w-5 rounded-full bg-white text-[#1E3A8A] text-[10px] font-bold flex items-center justify-center">
+                  {cartCount}
+                </span>
+              )}
             </button>
-            <button type="button" onClick={() => router.push('/')} className="h-9 px-3 rounded-full border border-gray-200 bg-white text-xs font-bold text-gray-700">
-              {t('లాగౌట్', 'Logout')}
+            <button type="button" onClick={logout} aria-label="Logout" className="h-9 w-9 inline-flex items-center justify-center rounded-full hover:bg-white/10">
+              <LogOut className="h-5 w-5" />
             </button>
           </div>
         </div>
-        <div className="px-4 pb-3 max-w-3xl mx-auto flex items-center gap-2 text-xs text-gray-600">
-          <MapPin className="h-3 w-3" /> Madanapalle, Andhra Pradesh
-        </div>
-        {notifOpen && (
-          <div className="absolute right-4 top-14 z-40 w-72 rounded-2xl bg-white shadow-lg border border-gray-100 p-3">
-            <p className="text-xs font-bold text-gray-900 mb-2">{t('నోటిఫికేషన్స్', 'Notifications')}</p>
-            {orders.slice(0, 5).map((o) => (
-              <div key={o.id} className="text-xs text-gray-600 py-1 border-b border-gray-50">
-                {o.id} • {o.crop} • {o.status}
-              </div>
-            ))}
-            {orders.length === 0 && <p className="text-xs text-gray-400">{t('లేవు', 'None')}</p>}
-          </div>
-        )}
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 py-6 space-y-5 pb-24">
-        {/* Crop strip */}
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {CROPS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => setCropFilter(c)}
-              className={`shrink-0 px-3 py-2 rounded-full text-xs font-bold border ${cropFilter === c ? 'bg-[#2563EB] text-white border-[#2563EB]' : 'bg-white text-gray-700 border-gray-200'}`}
-            >
-              {c === 'All' ? t('అన్నీ', 'All') : `${CROP_EMOJI[c]} ${c}`}
-            </button>
-          ))}
-        </div>
-
+      <main className="max-w-[430px] mx-auto px-4 pt-20 pb-28 space-y-4">
         {/* Search */}
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
@@ -314,22 +340,36 @@ export default function BuyerPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('శోధించండి', 'Search crop, farmer, village')}
-            className="w-full h-11 rounded-xl border border-gray-200 pl-10 pr-3 text-gray-900"
+            className="w-full h-11 rounded-xl border border-[#E2E8F0] bg-white pl-10 pr-3 text-[#0F172A] shadow-sm focus:border-[#2563EB] focus:ring-2 focus:ring-blue-100"
           />
         </div>
 
-        {/* Filter chips */}
-        <div className="flex flex-wrap gap-2">
+        {/* Crop filter tabs */}
+        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+          {CROPS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => setCropFilter(c)}
+              className={`shrink-0 px-3 py-2 rounded-full text-xs font-bold border ${cropFilter === c ? 'bg-[#2563EB] text-white border-[#2563EB]' : 'bg-white text-gray-700 border-[#E2E8F0]'}`}
+            >
+              {c === 'All' ? t('అన్నీ', 'All') : `${CROP_EMOJI[c]} ${c}`}
+            </button>
+          ))}
+        </div>
+
+        {/* Trust chips */}
+        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
           {[
-            { key: 'verified', te: '✅ Verified Farmers', en: '✅ Verified Farmers' },
-            { key: 'escrow', te: '🛡️ Escrow Protected', en: '🛡️ Escrow Protected' },
-            { key: 'truck', te: '🚚 Shared Truck Available', en: '🚚 Shared Truck Available' },
+            { key: 'verified', te: 'Verified Farmers', en: 'Verified Farmers', active: 'bg-[#166534] text-white border-[#166534]' },
+            { key: 'escrow', te: 'Escrow Protected', en: 'Escrow Protected', active: 'bg-[#3730A3] text-white border-[#3730A3]' },
+            { key: 'truck', te: 'Shared Truck Available', en: 'Shared Truck Available', active: 'bg-[#92400E] text-white border-[#92400E]' },
           ].map((f) => (
             <button
               key={f.key}
               type="button"
               onClick={() => setFilters((prev) => ({ ...prev, [f.key]: !prev[f.key as keyof typeof prev] }))}
-              className={`px-3 py-2 rounded-full text-xs font-bold border ${(filters as any)[f.key] ? 'bg-[#16A34A] text-white border-[#16A34A]' : 'bg-white text-gray-700 border-gray-200'}`}
+              className={`shrink-0 px-3 py-2 rounded-full text-xs font-bold border ${(filters as any)[f.key] ? f.active : 'bg-white text-gray-700 border-[#E2E8F0]'}`}
             >
               {lang === 'te' ? f.te : f.en}
             </button>
@@ -339,34 +379,35 @@ export default function BuyerPage() {
         {tab === 'explore' && (
           <div className="space-y-3">
             {filtered.map((l) => (
-              <div key={l.id} className="rounded-2xl bg-white p-4 shadow-sm border border-gray-100 space-y-3">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className="text-3xl">{CROP_EMOJI[l.crop] || '🌱'}</span>
-                    <div>
-                      <p className="text-sm font-extrabold text-gray-900">{l.variety} • {l.grade}</p>
-                      <p className="text-xs text-gray-500">{l.farmerName} • {l.village} • ⭐ {l.rating}</p>
-                    </div>
-                  </div>
-                  <span className="text-sm font-extrabold text-[#16A34A]">₹{l.pricePerKg}/kg</span>
+              <div key={l.id} className="rounded-2xl bg-white p-4 shadow-sm border border-[#E2E8F0] space-y-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {l.verified && <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-[#DCFCE7] text-[#166534]">Verified</span>}
+                  {l.escrow && <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-[#EEF2FF] text-[#3730A3]">Escrow Protected</span>}
+                  {l.truck && <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-[#FEF3C7] text-[#92400E]">Shared Truck</span>}
+                  <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-[#F1F5F9] text-[#475569]">{l.grade}</span>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {l.verified && <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-emerald-100 text-emerald-700">✅ Verified</span>}
-                  {l.escrow && <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-purple-100 text-purple-700">🛡️ Escrow Protected</span>}
-                  {l.truck && <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-blue-100 text-blue-700">🚚 Shared Truck Available</span>}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-extrabold text-[#0F172A] break-words">{l.variety}</p>
+                    <p className="text-xs text-gray-500 mt-0.5">{l.farmerName} • {l.village} • ⭐ {l.rating}</p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-lg font-extrabold text-[#1E3A8A]">₹{l.pricePerKg}/kg</p>
+                    <p className="text-[10px] text-gray-500">{l.availableKg} kg</p>
+                  </div>
                 </div>
                 <div className="flex items-center justify-between text-xs text-gray-600">
                   <span>{t('అందుబాటు', 'Available')}: {l.availableKg} kg</span>
                   <span>{t('లాట్ వాల్యూ', 'Lot Value')}: ₹{(l.availableKg * l.pricePerKg).toLocaleString()}</span>
                 </div>
                 <div className="flex gap-2">
-                  <a href={`tel:${l.farmerPhone}`} className="flex-1 h-10 rounded-full border border-gray-200 text-gray-700 text-xs font-bold inline-flex items-center justify-center gap-1">
-                    <Phone className="h-3 w-3" /> {t('కాల్', 'Call Farmer')}
+                  <a href={`tel:${l.farmerPhone}`} className="flex-1 h-10 rounded-lg border border-[#E2E8F0] text-gray-700 text-xs font-bold inline-flex items-center justify-center gap-1 bg-white">
+                    <Phone className="h-3 w-3" /> {t('కాల్', 'Call')}
                   </a>
-                  <button type="button" onClick={() => openChat(l)} className="flex-1 h-10 rounded-full border border-gray-200 text-gray-700 text-xs font-bold inline-flex items-center justify-center gap-1">
+                  <button type="button" onClick={() => openChat(l)} className="flex-1 h-10 rounded-lg border border-[#E2E8F0] text-gray-700 text-xs font-bold inline-flex items-center justify-center gap-1 bg-white">
                     🎙️ {t('వాయిస్ చాట్', 'Voice Chat')}
                   </button>
-                  <button type="button" onClick={() => openOrder(l)} className="flex-1 h-10 rounded-full bg-[#16A34A] text-white text-xs font-bold">
+                  <button type="button" onClick={() => openOrder(l)} className="flex-1 h-10 rounded-lg bg-[#1E3A8A] text-white text-xs font-bold">
                     🛒 {t('కొను', 'Buy Now')}
                   </button>
                 </div>
@@ -407,13 +448,13 @@ export default function BuyerPage() {
       </main>
 
       {/* Bottom nav */}
-      <nav className="fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-gray-100">
-        <div className="max-w-3xl mx-auto flex">
+      <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-40 bg-white border-t border-[#E2E8F0] pb-[env(safe-area-inset-bottom)]">
+        <div className="grid grid-cols-4">
           {[
-            { key: 'explore', te: 'Explore', en: 'Explore' },
-            { key: 'orders', te: 'My Orders', en: 'My Orders' },
-            { key: 'escrow', te: 'Escrow Payments', en: 'Escrow Payments' },
-            { key: 'profile', te: 'Profile', en: 'Profile' },
+            { key: 'explore', label: 'Explore', icon: Compass },
+            { key: 'orders', label: 'My Orders', icon: Package },
+            { key: 'escrow', label: 'Escrow', icon: ShieldCheck },
+            { key: 'profile', label: 'Profile', icon: User },
           ].map((n) => (
             <button
               key={n.key}
@@ -422,9 +463,10 @@ export default function BuyerPage() {
                 if (n.key === 'orders') router.push('/orders')
                 else setTab(n.key as any)
               }}
-              className={`flex-1 py-3 text-xs font-bold ${tab === n.key ? 'text-[#2563EB]' : 'text-gray-500'}`}
+              className={`flex flex-col items-center gap-1 py-2 text-[10px] font-bold ${tab === n.key ? 'text-[#1E3A8A]' : 'text-gray-500'}`}
             >
-              {n.en}
+              <n.icon className="h-5 w-5" />
+              {n.label}
             </button>
           ))}
         </div>
