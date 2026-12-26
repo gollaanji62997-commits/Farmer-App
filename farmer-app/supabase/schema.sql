@@ -283,3 +283,55 @@ create table if not exists treatments (
 
 alter table treatments disable row level security;
 grant select, insert, update, delete on table treatments to anon, authenticated;
+
+-- Input Store (విత్తనాలు & ఎరువులు)
+create table if not exists public.input_products (
+  id uuid primary key default uuid_generate_v4(),
+  name text not null,
+  category text not null check (category in ('Insecticide','Fungicide','Fertilizer','Seeds')),
+  price numeric not null default 0,
+  unit text not null,
+  brand text,
+  stock_count integer not null default 0,
+  verified_qr_code text not null unique,
+  shop_name text,
+  location text,
+  created_at timestamptz default now()
+);
+
+create table if not exists public.input_orders (
+  id uuid primary key default uuid_generate_v4(),
+  items jsonb not null default '[]'::jsonb,
+  total_amount numeric not null default 0,
+  farmer_phone text,
+  farmer_location text,
+  payment_method text not null check (payment_method in ('COD','UPI')),
+  status text not null default 'pending',
+  created_at timestamptz default now()
+);
+
+-- Enable Realtime on input_products
+do $$
+begin
+  alter publication supabase_realtime add table public.input_products;
+exception when others then null;
+end $$;
+
+-- RLS
+alter table public.input_products enable row level security;
+alter table public.input_orders enable row level security;
+
+drop policy if exists "input_products_read" on public.input_products;
+create policy "input_products_read" on public.input_products for select to anon, authenticated using (true);
+
+drop policy if exists "input_products_insert" on public.input_products;
+create policy "input_products_insert" on public.input_products for insert to anon, authenticated with check (true);
+
+drop policy if exists "input_orders_read" on public.input_orders;
+create policy "input_orders_read" on public.input_orders for select to anon, authenticated using (true);
+
+drop policy if exists "input_orders_insert" on public.input_orders;
+create policy "input_orders_insert" on public.input_orders for insert to anon, authenticated with check (true);
+
+grant select, insert on public.input_products to anon, authenticated;
+grant select, insert on public.input_orders to anon, authenticated;
