@@ -145,6 +145,7 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [gpsLoading, setGpsLoading] = useState(false)
+  const [toast, setToast] = useState('')
 
   const recognitionRef = useRef<any>(null)
   const transcriptRef = useRef('')
@@ -422,7 +423,12 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
         // ignore
       }
       setSaved(true)
+      setToast(lang === 'te' ? '✅ పంట విజయవంతంగా లిస్ట్ చేయబడింది!' : '✅ Listing saved successfully!')
       onSaved?.(listing)
+      setTimeout(() => {
+        setToast('')
+        onClose?.()
+      }, 1500)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save listing')
     } finally {
@@ -460,6 +466,11 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
           </div>
         </div>
 
+        {toast && (
+          <div className="mx-4 mt-3 rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-sm font-bold text-emerald-700">
+            {toast}
+          </div>
+        )}
         <div className="p-4 space-y-4">
           {!supported && (
             <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-800">
