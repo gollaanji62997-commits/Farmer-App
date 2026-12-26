@@ -575,7 +575,7 @@ export default function OrdersPage() {
             <div key={o.id} className="rounded-2xl bg-white p-4 shadow-sm border border-gray-100 space-y-3">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm font-extrabold text-gray-900">{o.id}</p>
+                  <p className="text-sm font-extrabold text-gray-900">#{o.id.slice(0, 6).toUpperCase()}</p>
                   <p className="text-xs text-gray-500">{o.crop} • {o.quantityKg} kg • {o.village}</p>
                   <p className="text-[10px] text-gray-400">{o.farmerName} → {o.buyerName}</p>
                 </div>
@@ -739,7 +739,7 @@ export default function OrdersPage() {
               </button>
             </div>
             <div className="rounded-xl bg-gray-50 p-3 space-y-1">
-              <p className="text-xs font-bold text-gray-900">Order ID: {otpModal.id}</p>
+              <p className="text-xs font-bold text-gray-900">Order ID: #{otpModal.id.slice(0, 6).toUpperCase()}</p>
               <p className="text-xs text-gray-600">Crop: {otpModal.crop}</p>
             </div>
             <p className="text-xs text-gray-500">{t('4-అంకెల OTP వేయండి', 'Enter 4-digit OTP')}</p>
@@ -834,7 +834,7 @@ export default function OrdersPage() {
               </button>
             </div>
             <div className="text-xs space-y-1">
-              <p>Order ID: {printOrder.id}</p>
+              <p>Order ID: #{printOrder.id.slice(0, 6).toUpperCase()}</p>
               <p>Crop: {printOrder.crop}</p>
               <p>Quantity: {printOrder.quantityKg} kg</p>
               <p>Price/kg: ₹{printOrder.pricePerKg}</p>

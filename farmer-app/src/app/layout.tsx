@@ -50,7 +50,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className={`${inter.variable} ${notoTelugu.variable} ${inter.className} font-sans`}>
+      <body className={`${inter.variable} ${notoTelugu.variable} ${inter.className} font-sans pb-28`}>
         <I18nProvider>{children}</I18nProvider>
         <InstallAppBanner />
         <ServiceWorkerRegister />

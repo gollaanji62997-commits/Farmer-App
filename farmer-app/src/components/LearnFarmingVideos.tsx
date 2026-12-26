@@ -81,13 +81,13 @@ export default function LearnFarmingVideos() {
         {VIDEOS.map((video) => (
           <div
             key={video.id}
-            className="rounded-xl border border-gray-100 bg-gray-50/40 p-4 flex items-center gap-3"
+            className="rounded-xl border border-gray-100 bg-gray-50/40 p-4 space-y-2"
           >
-            <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-purple-50 text-2xl">
-              {video.icon}
-            </span>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold text-gray-900">
+            <div className="flex items-start gap-3">
+              <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-purple-50 text-2xl shrink-0">
+                {video.icon}
+              </span>
+              <p className="flex-1 min-w-0 text-sm font-bold text-gray-900 leading-snug break-words">
                 {lang === 'te' ? video.titleTe : video.titleEn}
               </p>
             </div>
@@ -95,7 +95,7 @@ export default function LearnFarmingVideos() {
               href={video.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-purple-600 text-white text-xs font-bold hover:bg-purple-700"
+              className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-2 rounded-full bg-purple-600 text-white text-xs font-bold hover:bg-purple-700"
             >
               <Play className="h-3.5 w-3.5" />
               {t('YouTube లో చూడండి →', 'Watch on YouTube →')}

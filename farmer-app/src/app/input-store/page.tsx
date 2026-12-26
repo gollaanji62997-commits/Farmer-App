@@ -400,7 +400,7 @@ export default function InputStorePage() {
         </div>
 
         {/* Category filter carousel */}
-        <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+        <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 no-scrollbar">
           {CATEGORY_FILTERS.map((c) => {
             const active = category === c.key
             return (

@@ -219,7 +219,7 @@ export default function ProductsPage() {
         </div>
 
         {/* Category filter */}
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
           {CATEGORIES.map((c) => (
             <button
               key={c}
@@ -269,7 +269,7 @@ export default function ProductsPage() {
                   {t('డోసేజ్', 'Dosage')}: {p.dosagePerAcre}
                 </p>
                 <div className="rounded-xl bg-emerald-50 p-2 text-xs font-bold text-emerald-800">
-                  ✅ {t('కోసం', 'For')} {farmAcres} {t('ఎకరా(లు)', 'Acre(s)')}: {t('మీకు కేవలం', 'You only need')} {rec} {t('యూనిట్(లు)', 'unit(s)')}
+                  ✅ {t(`${farmAcres} ఎకరాకు: ${rec} యూనిట్ అవసరం`, `${farmAcres} acre(s): ${rec} unit(s) needed`)}
                 </div>
                 <div className="flex gap-2">
                   <button
@@ -277,7 +277,7 @@ export default function ProductsPage() {
                     onClick={() => addToCart(p.id, rec)}
                     className="flex-1 h-10 rounded-full bg-[#16A34A] text-white text-xs font-bold"
                   >
-                    {t('ఖచ్చితమైన పరిమాణం జోడించు', 'Add Exact')} ({rec})
+                    {t('కార్ట్‌లో జోడించు', 'Add to Cart')} ({rec})
                   </button>
                   <button
                     type="button"

@@ -211,12 +211,12 @@ export default function FarmerView() {
             <HomeIcon className="h-5 w-5" />
             <span className="text-[9px] font-bold">Home</span>
           </Link>
-          <Link href="/orders" className="flex flex-col items-center gap-0.5 text-gray-500">
-            <Sprout className="h-5 w-5" />
-            <span className="text-[9px] font-bold">My Crops</span>
+          <Link href="/products" className="flex flex-col items-center gap-0.5 text-gray-500">
+            <Package className="h-5 w-5" />
+            <span className="text-[9px] font-bold">Products</span>
           </Link>
           <Link href="/orders" className="flex flex-col items-center gap-0.5 text-gray-500">
-            <Package className="h-5 w-5" />
+            <Sprout className="h-5 w-5" />
             <span className="text-[9px] font-bold">Orders</span>
           </Link>
           <Link href="/profile" className="flex flex-col items-center gap-0.5 text-gray-500">
