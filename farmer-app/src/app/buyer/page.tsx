@@ -66,6 +66,7 @@ export default function BuyerPage() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const cartItems = useCartStore((s) => s.items)
   const cartCount = (Array.isArray(cartItems) ? cartItems : []).reduce((sum, i: any) => sum + (i.quantity || 1), 0)
+  const buyerId = authUser?.id || (() => { try { const u = JSON.parse(localStorage.getItem('ff_user') || '{}'); return u?.id || u?.phone || u?.email || u?.name } catch { return undefined } })()
   const [orderModal, setOrderModal] = useState<BuyerListing | null>(null)
   const [qty, setQty] = useState<number>(100)
   const [qtyError, setQtyError] = useState('')
@@ -75,6 +76,13 @@ export default function BuyerPage() {
   const [chatOpen, setChatOpen] = useState(false)
   const [chatListing, setChatListing] = useState<BuyerListing | null>(null)
   const [orders, setOrders] = useState<any[]>([])
+  const [profile, setProfile] = useState<any>(null)
+  const [addresses, setAddresses] = useState<any[]>([])
+  const [profileStats, setProfileStats] = useState({ orders: 0, escrow: 0, reviews: 0 })
+  const [profileModal, setProfileModal] = useState(false)
+  const [addressModal, setAddressModal] = useState(false)
+  const [profileForm, setProfileForm] = useState({ name: '', phone: '', village: '' })
+  const [addressForm, setAddressForm] = useState({ label: '', address: '' })
 
   const t = (te: string, en: string) => (lang === 'te' ? te : en)
 
@@ -125,6 +133,7 @@ export default function BuyerPage() {
     } catch {
       setOrders([])
     }
+    void loadProfileData()
   }, [])
 
   const filtered = listings.filter((l) => {
@@ -266,6 +275,57 @@ export default function BuyerPage() {
     setOrderModal(null)
     setReceipt({ id: orderId || order.id, otp, total, emailSent, emailError, buyerEmail })
     setPlacing(false)
+  }
+
+  const loadProfileData = async () => {
+    try {
+      if (buyerId) {
+        const { data } = await supabase.from('profiles').select('*').eq('id', buyerId).maybeSingle()
+        setProfile(data)
+        setProfileForm({ name: data?.full_name || data?.name || buyerName, phone: data?.phone || '', village: data?.village || '' })
+      }
+      if (buyerId) {
+        const { count: orderCount } = await supabase.from('orders').select('id', { count: 'exact', head: true }).eq('buyer_id', buyerId)
+        const { count: reviewCount } = await supabase.from('reviews').select('id', { count: 'exact', head: true }).eq('buyer_id', buyerId)
+        setProfileStats({ orders: orderCount || 0, escrow: 0, reviews: reviewCount || 0 })
+        const { data: addrData } = await supabase.from('buyer_addresses').select('*').eq('buyer_id', buyerId)
+        setAddresses(addrData || [])
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const saveProfileChanges = async () => {
+    if (!buyerId) return
+    try {
+      await supabase.from('profiles').upsert({ id: buyerId, full_name: profileForm.name, phone: profileForm.phone, village: profileForm.village })
+      setProfileModal(false)
+      await loadProfileData()
+    } catch {
+      // ignore
+    }
+  }
+
+  const saveNewAddress = async () => {
+    if (!buyerId) return
+    try {
+      await supabase.from('buyer_addresses').insert({ buyer_id: buyerId, label: addressForm.label, address: addressForm.address })
+      setAddressModal(false)
+      setAddressForm({ label: '', address: '' })
+      await loadProfileData()
+    } catch {
+      // ignore
+    }
+  }
+
+  const deleteAddress = async (id: any) => {
+    try {
+      await supabase.from('buyer_addresses').delete().eq('id', id)
+      await loadProfileData()
+    } catch {
+      // ignore
+    }
   }
 
   const openChat = (l: BuyerListing) => {
@@ -444,9 +504,46 @@ export default function BuyerPage() {
         )}
 
         {tab === 'profile' && (
-          <div className="rounded-2xl bg-white p-6 shadow-sm border border-gray-100 space-y-2">
-            <p className="text-sm font-extrabold text-gray-900">{buyerName}</p>
-            <p className="text-xs text-gray-500">Buyer • Madanapalle, Andhra Pradesh</p>
+          <div className="space-y-4">
+            <div className="rounded-2xl bg-white p-5 shadow-sm border border-[#E2E8F0] space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-extrabold text-[#0F172A]">{profile?.full_name || profile?.name || buyerName}</p>
+                  <p className="text-xs text-gray-500">Buyer • {profile?.village || 'Madanapalle'}, Andhra Pradesh</p>
+                </div>
+                <button type="button" onClick={() => setProfileModal(true)} className="h-9 px-3 rounded-full bg-[#1E3A8A] text-white text-xs font-bold">Edit</button>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-xl bg-gray-50 p-3"><p className="text-lg font-extrabold text-[#1E3A8A]">{profileStats.orders}</p><p className="text-[10px] text-gray-500">Total Orders</p></div>
+                <div className="rounded-xl bg-gray-50 p-3"><p className="text-lg font-extrabold text-[#1E3A8A]">{profileStats.escrow}</p><p className="text-[10px] text-gray-500">Active Escrow</p></div>
+                <div className="rounded-xl bg-gray-50 p-3"><p className="text-lg font-extrabold text-[#1E3A8A]">{profileStats.reviews}</p><p className="text-[10px] text-gray-500">Reviews</p></div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-white p-4 shadow-sm border border-[#E2E8F0] space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-extrabold text-[#0F172A]">Saved Addresses</p>
+                <button type="button" onClick={() => setAddressModal(true)} className="h-8 px-3 rounded-full bg-[#1E3A8A] text-white text-xs font-bold">Add</button>
+              </div>
+              {addresses.length === 0 && <p className="text-xs text-gray-500">No saved addresses.</p>}
+              {addresses.map((a: any) => (
+                <div key={a.id} className="flex items-center justify-between gap-2 rounded-xl bg-gray-50 p-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#0F172A]">{a.label}</p>
+                    <p className="text-xs text-gray-500 truncate">{a.address}</p>
+                  </div>
+                  <button type="button" onClick={() => deleteAddress(a.id)} className="text-xs font-bold text-red-600">Delete</button>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-2xl bg-white p-4 shadow-sm border border-[#E2E8F0] space-y-2">
+              <p className="text-sm font-extrabold text-[#0F172A]">Support</p>
+              <div className="flex gap-2">
+                <a href={`https://wa.me/${process.env.NEXT_PUBLIC_SUPPORT_PHONE || '919000000000'}`} className="flex-1 h-10 rounded-full bg-[#25D366] text-white text-xs font-bold inline-flex items-center justify-center">WhatsApp</a>
+                <a href={`tel:${process.env.NEXT_PUBLIC_SUPPORT_PHONE || '919000000000'}`} className="flex-1 h-10 rounded-full bg-[#1E3A8A] text-white text-xs font-bold inline-flex items-center justify-center">Call</a>
+              </div>
+            </div>
           </div>
         )}
       </main>
@@ -532,6 +629,31 @@ export default function BuyerPage() {
             <button type="button" onClick={() => setReceipt(null)} className="w-full h-10 rounded-full border border-gray-200 text-gray-700 text-xs font-bold">
               {t('సరే', 'OK')}
             </button>
+          </div>
+        </div>
+      )}
+
+      {profileModal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-lg border border-gray-100 p-5 space-y-3">
+            <p className="text-sm font-extrabold text-gray-900">Edit Profile</p>
+            <input value={profileForm.name} onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })} placeholder="Name" className="w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900" />
+            <input value={profileForm.phone} onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })} placeholder="Phone" className="w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900" />
+            <input value={profileForm.village} onChange={(e) => setProfileForm({ ...profileForm, village: e.target.value })} placeholder="Village" className="w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900" />
+            <button type="button" onClick={() => void saveProfileChanges()} className="w-full h-11 rounded-full bg-[#1E3A8A] text-white font-bold">Save</button>
+            <button type="button" onClick={() => setProfileModal(false)} className="w-full h-10 rounded-full border border-gray-200 text-gray-700 text-xs font-bold">Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {addressModal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-lg border border-gray-100 p-5 space-y-3">
+            <p className="text-sm font-extrabold text-gray-900">Add Address</p>
+            <input value={addressForm.label} onChange={(e) => setAddressForm({ ...addressForm, label: e.target.value })} placeholder="Label" className="w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900" />
+            <input value={addressForm.address} onChange={(e) => setAddressForm({ ...addressForm, address: e.target.value })} placeholder="Address" className="w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900" />
+            <button type="button" onClick={() => void saveNewAddress()} className="w-full h-11 rounded-full bg-[#1E3A8A] text-white font-bold">Save</button>
+            <button type="button" onClick={() => setAddressModal(false)} className="w-full h-10 rounded-full border border-gray-200 text-gray-700 text-xs font-bold">Cancel</button>
           </div>
         </div>
       )}
