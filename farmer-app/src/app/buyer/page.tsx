@@ -49,12 +49,6 @@ const CROP_EMOJI: Record<string, string> = {
   Tomato: '🍅', Onion: '🧅', Chilli: '🌶️', Paddy: '🌾', Jowar: '🌾', Potato: '🥔', Groundnut: '🥜',
 }
 
-const SEED_LISTINGS: BuyerListing[] = [
-  { id: 'b1', crop: 'Tomato', variety: 'Hybrid Tomato', grade: 'Grade A', farmerName: 'Ramesh Naidu', farmerPhone: '9876543210', village: 'Madanapalle', rating: 4.8, availableKg: 2500, pricePerKg: 22, verified: true, escrow: true, truck: false },
-  { id: 'b2', crop: 'Chilli', variety: 'Guntur Teja Chilli', grade: 'Grade A', farmerName: 'Siva Reddy', farmerPhone: '9123456789', village: 'Guntur', rating: 4.9, availableKg: 1500, pricePerKg: 165, verified: true, escrow: true, truck: true },
-  { id: 'b3', crop: 'Paddy', variety: 'Sonamasuri Paddy', grade: 'Grade A', farmerName: 'Venkateswara Rao', farmerPhone: '9988776655', village: 'Nellore', rating: 4.7, availableKg: 5000, pricePerKg: 24, verified: true, escrow: true, truck: false },
-  { id: 'b4', crop: 'Jowar', variety: 'Hybrid Jowar (Sorghum)', grade: 'Grade A', farmerName: 'Lakshmi Narayana', farmerPhone: '9000112233', village: 'Anantapur', rating: 4.8, availableKg: 3000, pricePerKg: 32, verified: true, escrow: true, truck: false },
-]
 const LISTINGS_KEY = 'ff_listings'
 const ORDERS_KEY = 'ff_orders_v2'
 const USER_KEY = 'ff_user'
@@ -94,33 +88,36 @@ export default function BuyerPage() {
     } catch {
       // ignore
     }
-    try {
-      const raw = localStorage.getItem(LISTINGS_KEY)
-      const parsed = raw ? JSON.parse(raw) : []
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const mapped: BuyerListing[] = parsed.map((l: any, i: number) => ({
-          id: l.id || `ls-${i}`,
-          farmerId: l.farmerId || l.farmer_id,
-          crop: l.crop || 'Tomato',
-          variety: l.variety || l.crop || 'Crop',
-          grade: l.grade || 'Grade A',
-          farmerName: l.farmerName || 'Farmer',
-          farmerPhone: l.farmerPhone || '9000000000',
-          village: l.village || 'AP',
-          rating: l.rating || 4.7,
-          availableKg: l.quantityKg ?? l.availableKg ?? 100,
-          pricePerKg: l.pricePerKg || 20,
-          verified: l.verified ?? false,
-          escrow: l.escrow ?? true,
-          truck: l.truck ?? false,
+    // Fetch live listings from Supabase crops table.
+    const loadListings = async () => {
+      try {
+        const { data, error } = await supabase.from('crops').select('*').order('created_at', { ascending: false })
+        if (error || !Array.isArray(data)) {
+          setListings([])
+          return
+        }
+        const mapped: BuyerListing[] = data.map((c: any) => ({
+          id: String(c.id),
+          farmerId: c.farmer_id ? String(c.farmer_id) : undefined,
+          crop: String(c.crop_name || c.category || 'Crop'),
+          variety: String(c.crop_name || 'Crop'),
+          grade: String(c.grade || 'Grade A'),
+          farmerName: String(c.farmer_name || 'Farmer'),
+          farmerPhone: '9000000000',
+          village: String(c.village || c.location || ''),
+          rating: Number(c.rating) || 4.7,
+          availableKg: Number(c.quantity_kg ?? 0),
+          pricePerKg: Number(c.price_per_kg ?? 0),
+          verified: false,
+          escrow: true,
+          truck: false,
         }))
-        setListings([...SEED_LISTINGS, ...mapped.filter((m) => !SEED_LISTINGS.find((s) => s.id === m.id))])
-      } else {
-        setListings(SEED_LISTINGS)
+        setListings(mapped)
+      } catch {
+        setListings([])
       }
-    } catch {
-      setListings(SEED_LISTINGS)
     }
+    void loadListings()
     try {
       const raw = localStorage.getItem(ORDERS_KEY)
       const parsed = raw ? JSON.parse(raw) : []
@@ -156,7 +153,7 @@ export default function BuyerPage() {
       return
     }
     setPlacing(true)
-        const id = `FF-2026-${Math.floor(1000 + Math.random() * 9000)}`
+    let orderId = ''
     const escrowRef = `ESC-${Math.floor(10000 + Math.random() * 90000)}`
     const total = qty * orderModal.pricePerKg
     const createdAt = new Date().toISOString()
@@ -172,7 +169,7 @@ export default function BuyerPage() {
     }
     const buyerEmail = authUser?.email || sp?.user?.email || (() => { try { const u = JSON.parse(localStorage.getItem('ff_user') || '{}'); return u?.email } catch { return undefined } })()
     const order = {
-      id,
+      id: orderId,
       escrowRefId: escrowRef,
       crop: orderModal.crop,
       quantityKg: qty,
@@ -187,7 +184,7 @@ export default function BuyerPage() {
       timeline: [
         { status: 'Placed', timestamp: createdAt, note: 'Order placed by buyer.' },
       ],
-    }
+    }
     try {
       const res = await fetch('/api/orders/create', {
         method: 'POST',
@@ -205,7 +202,7 @@ export default function BuyerPage() {
             quantity_kg: qty,
             total_price: total,
             total_amount: total,
-            status: 'pending',
+            status: 'Placed',
             delivery_address: orderModal.village,
             crop_name: orderModal.crop,
             farmer_name: orderModal.farmerName,
@@ -223,6 +220,7 @@ export default function BuyerPage() {
         return
       }
       if (Array.isArray(data.orders) && data.orders[0]) {
+        if (data.orders[0].id) orderId = String(data.orders[0].id)
         if (data.orders[0].delivery_otp) {
           otp = String(data.orders[0].delivery_otp)
           order.deliveryOtp = otp
@@ -230,6 +228,7 @@ export default function BuyerPage() {
         emailSent = Boolean(data.orders[0].emailSent)
         emailError = data.orders[0].emailError
       }
+      if (orderId) order.id = orderId
     } catch (err) {
       console.error('Order create error:', err)
       setOrderError('Could not place order.')
@@ -258,9 +257,14 @@ export default function BuyerPage() {
     } catch {
       // ignore
     }
+    // Reduce available quantity in Supabase (best effort).
+    if (orderModal?.id) {
+      const newQty = Math.max(0, orderModal.availableKg - qty)
+      void supabase.from('crops').update({ quantity_kg: newQty }).eq('id', orderModal.id)
+    }
     setOrders((prev) => [order, ...prev])
     setOrderModal(null)
-    setReceipt({ id, otp, total, emailSent, emailError, buyerEmail })
+    setReceipt({ id: orderId || order.id, otp, total, emailSent, emailError, buyerEmail })
     setPlacing(false)
   }
 
@@ -415,7 +419,7 @@ export default function BuyerPage() {
             ))}
             {filtered.length === 0 && (
               <div className="rounded-2xl bg-white p-6 shadow-sm border border-gray-100 text-center text-gray-500 text-sm">
-                {t('లిస్టింగ్స్ లేవు.', 'No listings.')}
+                {t('ప్రస్తుతం పంటలు అందుబాటులో లేవు', 'No crops available right now.')}
               </div>
             )}
           </div>
@@ -521,7 +525,7 @@ export default function BuyerPage() {
                 {receipt.emailError && <p className="text-xs text-gray-500">{receipt.emailError}</p>}
               </>
             )}
-            <p className="text-xs text-gray-600">{t('మొత్తం', 'Total')}: ₹{receipt.total}</p>
+            <p className="text-xs text-gray-600">{t('మొత్తం', 'Total')}: ₹{receipt.total}</p>
             <button type="button" onClick={() => { router.push('/orders'); router.refresh() }} className="w-full h-10 rounded-full bg-[#2563EB] text-white text-xs font-bold">
               {t('My Orders లో చూడండి', 'View in My Orders →')}
             </button>
