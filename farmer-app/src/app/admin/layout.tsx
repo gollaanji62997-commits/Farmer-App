@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { useAdminStore } from '@/stores/admin-store'
 import AppSplash from '@/components/common/AppSplash'
 import NotificationBell from '@/components/common/NotificationBell'
+import { Toaster } from '@/components/ui/toaster'
 import {
   Shield,
   LayoutDashboard,
@@ -80,6 +81,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     { name: 'Analytics', href: '/admin/analytics', icon: BarChart3 },
     { name: 'Settings', href: '/admin/settings', icon: Settings },
   ]
+
+  if (pathname === '/admin') {
+    return (
+      <>
+        {children}
+        <Toaster />
+      </>
+    )
+  }
 
   return (
     <div className="min-h-screen bg-[#F5F3FF]">
