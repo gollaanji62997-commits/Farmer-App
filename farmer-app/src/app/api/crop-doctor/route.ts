@@ -155,7 +155,12 @@ export async function POST(req: NextRequest) {
     if (!res.ok) {
       const text = await res.text().catch(() => '')
       console.error('crop-doctor: gemini error', res.status, text)
-      return reply({ ok: false, success: false, error: 'Diagnosis service unavailable. Please retry.', message: 'Diagnosis service unavailable. Please retry.' }, 502)
+      return reply({
+        ok: false,
+        success: false,
+        error: `Gemini HTTP ${res.status}: ${text.slice(0, 300)}`,
+        message: `Gemini HTTP ${res.status}: ${text.slice(0, 300)}`,
+      }, 502)
     }
 
     const data = await res.json()
