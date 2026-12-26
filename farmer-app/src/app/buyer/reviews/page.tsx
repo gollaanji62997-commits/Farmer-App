@@ -1,169 +1,269 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Card, CardContent } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { Star, Loader2, RefreshCw } from 'lucide-react'
-import { formatDate, isValidUuid } from '@/lib/utils'
+import { Star, Loader2, RefreshCw, Trash2 } from 'lucide-react'
+import { isValidUuid } from '@/lib/utils'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth-store'
 
-interface ReviewRow {
-  id: string | number
-  crop_id: string | number | null
-  buyer_id: string | null
-  rating: number | null
-  comment: string | null
-  created_at: string | null
-  cropName?: string
+function isDelivered(status: unknown) {
+  return String(status ?? '').toLowerCase().includes('deliver')
+}
+
+function shortCode(order: any) {
+  if (order?.order_code) return `#${order.order_code}`
+  return `#FF-2026-${String(order?.id ?? '').slice(-4).toUpperCase()}`
 }
 
 export default function ReviewsPage() {
   const user = useAuthStore((s) => s.user)
-  const [reviews, setReviews] = useState<ReviewRow[]>([])
+  const [reviews, setReviews] = useState<any[]>([])
+  const [orders, setOrders] = useState<any[]>([])
+  const [crops, setCrops] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [reloadKey, setReloadKey] = useState(0)
+  const [modalOpen, setModalOpen] = useState(false)
+  const [editing, setEditing] = useState<any>(null)
+  const [rating, setRating] = useState(0)
+  const [comment, setComment] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const buyerId = user?.id || (() => {
+    try {
+      const raw = localStorage.getItem('ff_user')
+      if (raw) {
+        const p = JSON.parse(raw)
+        return p?.id || p?.phone || p?.email || p?.name
+      }
+    } catch {}
+    return null
+  })()
+
+  const loadReviewsData = async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      let reviewQuery = supabase.from('reviews').select('*').order('created_at', { ascending: false })
+      if (buyerId) reviewQuery = reviewQuery.eq('buyer_id', buyerId)
+      const { data: reviewData, error: reviewError } = await reviewQuery
+      if (reviewError) throw new Error(reviewError.message || 'Could not load reviews')
+
+      let orderQuery = supabase.from('orders').select('*').order('created_at', { ascending: false })
+      if (buyerId) orderQuery = orderQuery.eq('buyer_id', buyerId)
+      const { data: orderData } = await orderQuery
+
+      const cropIds = Array.from(new Set((reviewData ?? []).map((r: any) => r.crop_id).filter(Boolean)))
+      const uuidCropIds = cropIds.filter((id) => isValidUuid(id))
+      let cropData: any[] = []
+      if (uuidCropIds.length > 0) {
+        const { data } = await supabase.from('crops').select('id, crop_name, image_url').in('id', uuidCropIds)
+        cropData = data ?? []
+      }
+
+      setReviews(reviewData ?? [])
+      setOrders(orderData ?? [])
+      setCrops(cropData)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load reviews')
+    } finally {
+      setLoading(false)
+    }
+  }
 
   useEffect(() => {
-    let active = true
-    const load = async () => {
-      setLoading(true)
-      setError(null)
-      try {
-        // ముందుగా అన్ని రివ్యూలను తెచ్చి, లాగిన్ అయిన యూజర్ ID తో మ్యాచ్ చేస్తాం (లేకపోతే ఉన్న రివ్యూలన్నీ చూపిస్తుంది)
-        const { data, error: fetchError } = await supabase
-          .from('reviews')
-          .select('*')
-          .order('created_at', { ascending: false })
+    void loadReviewsData()
+  }, [buyerId])
 
-        if (fetchError) {
-          console.error('reviews fetch error:', fetchError)
-          throw new Error(fetchError.message || 'Could not load reviews')
-        }
-
-        const allRows = (data ?? []) as ReviewRow[]
-        const userRows = user?.id
-          ? allRows.filter((r) => String(r.buyer_id) === String(user.id))
-          : allRows
-
-        // buyer_id వేరేలా సేవ్ అయ్యి ఉన్నా ఖాళీగా కనిపించకుండా అన్ని రోస్ చూపిస్తుంది
-        const rows = userRows.length > 0 ? userRows : allRows
-
-        const cropIds = Array.from(
-          new Set(
-            rows
-              .map((r) => r.crop_id)
-              .filter((id): id is string | number => id !== null && id !== undefined),
-          ),
-        )
-
-        const cropNames = new Map<string, string>()
-        const uuidCropIds = cropIds.filter((id) => isValidUuid(id))
-        if (uuidCropIds.length > 0) {
-          const { data: cropsData, error: cropsError } = await supabase
-            .from('crops')
-            .select('*')
-            .in('id', uuidCropIds)
-          if (cropsError) {
-            console.error('reviews crops join error:', cropsError)
-          } else {
-            for (const crop of cropsData ?? []) {
-              const raw = crop as Record<string, unknown>
-              cropNames.set(String(raw.id), String(raw.crop_name ?? raw.name ?? 'Crop'))
-            }
-          }
-        }
-
-        const mapped = rows.map((r) => ({
-          ...r,
-          cropName: r.crop_id ? cropNames.get(String(r.crop_id)) || 'Crop' : 'Crop',
-        }))
-
-        if (active) setReviews(mapped)
-      } catch (err) {
-        console.error('reviews load error:', err)
-        if (active) setError(err instanceof Error ? err.message : 'Could not load reviews')
-      } finally {
-        if (active) setLoading(false)
+  const submitReview = async () => {
+    if (rating < 1 || !editing) return
+    setSaving(true)
+    try {
+      if (editing.reviewId) {
+        await supabase.from('reviews').update({ rating, comment }).eq('id', editing.reviewId)
+      } else {
+        await supabase.from('reviews').insert({
+          order_id: editing.orderId,
+          crop_id: editing.cropId,
+          farmer_id: editing.farmerId,
+          buyer_id: buyerId,
+          rating,
+          comment,
+        })
       }
+      setModalOpen(false)
+      setEditing(null)
+      await loadReviewsData()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save review')
+    } finally {
+      setSaving(false)
     }
-    load()
-    return () => {
-      active = false
+  }
+
+  const deleteReview = async (reviewId: any) => {
+    try {
+      await supabase.from('reviews').delete().eq('id', reviewId)
+      await loadReviewsData()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete review')
     }
-  }, [user?.id, reloadKey])
+  }
+
+  const cropById = (id: any) => crops.find((c) => String(c.id) === String(id))
+  const orderById = (id: any) => orders.find((o) => String(o.id) === String(id))
+
+  const reviewedOrderIds = new Set(reviews.map((r) => String(r.order_id)))
+  const pendingOrders = orders.filter((o) => isDelivered(o.status) && !reviewedOrderIds.has(String(o.id)))
+
+  const openNewReview = (order: any) => {
+    setEditing({
+      type: 'new',
+      orderId: order.id,
+      cropId: order.crop_id,
+      farmerId: order.farmer_id,
+      cropName: order.crop_name || order.crop || 'Crop',
+    })
+    setRating(0)
+    setComment('')
+    setModalOpen(true)
+  }
+
+  const openEditReview = (review: any) => {
+    setEditing({
+      type: 'edit',
+      reviewId: review.id,
+      orderId: review.order_id,
+      cropId: review.crop_id,
+      farmerId: review.farmer_id,
+      cropName: cropById(review.crop_id)?.crop_name || 'Crop',
+    })
+    setRating(Number(review.rating) || 0)
+    setComment(review.comment || '')
+    setModalOpen(true)
+  }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="text-3xl font-bold">My Reviews</h1>
-          <p className="text-muted-foreground">Manage your product reviews</p>
+    <div className="min-h-screen bg-[#F4F7F5] pb-24">
+      <header className="sticky top-0 z-30 bg-[#1B4D3E] text-white">
+        <div className="flex items-center justify-between px-4 py-3 max-w-3xl mx-auto">
+          <p className="text-base font-bold">My Reviews</p>
+          <button type="button" onClick={() => void loadReviewsData()} className="h-9 px-3 rounded-full border border-white/30 text-xs font-bold">
+            Refresh
+          </button>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setReloadKey((k) => k + 1)}
-          disabled={loading}
-        >
-          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </Button>
-      </div>
+      </header>
 
-      {loading && (
-        <div className="flex items-center justify-center py-10 gap-2 text-muted-foreground">
-          <Loader2 className="h-5 w-5 animate-spin" />
-          Loading reviews...
-        </div>
-      )}
+      <main className="max-w-3xl mx-auto px-4 py-6 space-y-6">
+        {loading && (
+          <div className="rounded-2xl bg-white p-6 shadow-sm border border-gray-100 text-center text-gray-500 text-sm">
+            Loading reviews...
+          </div>
+        )}
 
-      {!loading && error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-        </div>
-      )}
+        {!loading && error && (
+          <div className="rounded-2xl bg-white p-6 shadow-sm border border-red-200 text-center text-red-600 text-sm">
+            {error}
+          </div>
+        )}
 
-      {!loading && !error && (
-        <div className="space-y-4">
-          {reviews.map((review) => (
-            <Card key={String(review.id)}>
-              <CardContent className="p-4">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h3 className="font-semibold">{review.cropName}</h3>
-                    <div className="flex items-center gap-1 my-1">
-                      {[1, 2, 3, 4, 5].map((star) => (
-                        <Star
-                          key={star}
-                          className={`h-4 w-4 ${
-                            star <= (Number(review.rating) || 0)
-                              ? 'fill-yellow-400 text-yellow-400'
-                              : 'text-gray-300'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                    {review.comment && (
-                      <p className="text-sm text-muted-foreground">{review.comment}</p>
-                    )}
-                    {review.created_at && (
-                      <p className="mt-2 text-xs text-muted-foreground">
-                        {formatDate(new Date(review.created_at))}
-                      </p>
-                    )}
+        {!loading && !error && (
+          <>
+            {/* Pending reviews */}
+            <section className="space-y-3">
+              <h2 className="text-sm font-bold text-gray-900">Pending Reviews</h2>
+              {pendingOrders.length === 0 && (
+                <p className="text-xs text-gray-500">No pending reviews.</p>
+              )}
+              {pendingOrders.map((order) => (
+                <div key={order.id} className="rounded-2xl bg-white p-4 shadow-sm border border-gray-100 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-gray-900">{shortCode(order)}</p>
+                    <p className="text-xs text-gray-500 truncate">{order.crop_name || order.crop || 'Crop'}</p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => openNewReview(order)}
+                    className="shrink-0 h-9 px-3 rounded-full bg-[#1B4D3E] text-white text-xs font-bold"
+                  >
+                    Review
+                  </button>
                 </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
+              ))}
+            </section>
 
-      {!loading && !error && reviews.length === 0 && (
-        <div className="text-center py-12">
-          <p className="text-muted-foreground">No reviews yet.</p>
+            {/* Submitted reviews */}
+            <section className="space-y-3">
+              <h2 className="text-sm font-bold text-gray-900">Submitted Reviews</h2>
+              {reviews.length === 0 && (
+                <p className="text-xs text-gray-500">No reviews yet.</p>
+              )}
+              {reviews.map((review) => {
+                const crop = cropById(review.crop_id)
+                const order = orderById(review.order_id)
+                return (
+                  <div key={review.id} className="rounded-2xl bg-white p-4 shadow-sm border border-gray-100 flex gap-3">
+                    <div className="h-14 w-14 rounded-lg bg-gray-100 overflow-hidden shrink-0 flex items-center justify-center">
+                      {crop?.image_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={crop.image_url} alt={crop.crop_name} className="h-full w-full object-cover" />
+                      ) : (
+                        <span className="text-2xl">🌾</span>
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-extrabold text-gray-900">{crop?.crop_name || review.cropName || 'Crop'}</p>
+                      {order && <p className="text-[10px] text-gray-400">{shortCode(order)}</p>}
+                      <div className="flex items-center gap-0.5 my-1">
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <Star key={star} className={`h-4 w-4 ${star <= (Number(review.rating) || 0) ? 'fill-yellow-400 text-yellow-400' : 'text-gray-300'}`} />
+                        ))}
+                      </div>
+                      {review.comment && <p className="text-xs text-gray-600">{review.comment}</p>}
+                      <div className="flex gap-2 mt-2">
+                        <button type="button" onClick={() => openEditReview(review)} className="text-xs font-bold text-[#1B4D3E]">Edit</button>
+                        <button type="button" onClick={() => void deleteReview(review.id)} className="text-xs font-bold text-red-600 inline-flex items-center gap-1">
+                          <Trash2 className="h-3 w-3" /> Delete
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </section>
+          </>
+        )}
+      </main>
+
+      {/* Bottom-sheet review modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40">
+          <div className="w-full max-w-md rounded-t-2xl bg-white p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-extrabold text-gray-900">{editing?.type === 'edit' ? 'Edit Review' : 'Write Review'}</p>
+              <button type="button" onClick={() => setModalOpen(false)} className="h-8 w-8 inline-flex items-center justify-center rounded-full border border-gray-200">✕</button>
+            </div>
+            <div className="flex items-center gap-2">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button key={star} type="button" onClick={() => setRating(star)} className="text-3xl">
+                  {star <= rating ? '★' : '☆'}
+                </button>
+              ))}
+            </div>
+            <textarea
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              placeholder="Write your review..."
+              className="w-full h-24 rounded-xl border border-gray-200 px-3 py-2 text-gray-900 text-sm"
+            />
+            <button
+              type="button"
+              onClick={() => void submitReview()}
+              disabled={saving || rating < 1}
+              className="w-full h-12 rounded-full bg-[#1B4D3E] text-white font-bold disabled:opacity-50"
+            >
+              {saving ? 'Saving...' : 'Submit'}
+            </button>
+          </div>
         </div>
       )}
     </div>
