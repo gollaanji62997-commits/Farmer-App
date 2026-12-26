@@ -24,54 +24,50 @@ async function fileToBase64(file: File): Promise<string> {
 const RESPONSE_SCHEMA = {
   type: 'OBJECT',
   properties: {
-    isPlantLeaf: { type: 'BOOLEAN' },
+    is_valid_crop: { type: 'BOOLEAN' },
     confidence: { type: 'INTEGER' },
-    rejectionReasonTe: { type: 'STRING' },
-    rejectionReasonEn: { type: 'STRING' },
-    cropNameTe: { type: 'STRING' },
-    cropNameEn: { type: 'STRING' },
-    diseaseNameTe: { type: 'STRING' },
-    diseaseNameEn: { type: 'STRING' },
-    severity: { type: 'STRING', enum: ['low', 'medium', 'high'] },
-    causeTe: { type: 'STRING' },
-    causeEn: { type: 'STRING' },
-    chemicalTreatmentTe: { type: 'ARRAY', items: { type: 'STRING' } },
-    chemicalTreatmentEn: { type: 'ARRAY', items: { type: 'STRING' } },
-    organicTreatmentTe: { type: 'ARRAY', items: { type: 'STRING' } },
-    organicTreatmentEn: { type: 'ARRAY', items: { type: 'STRING' } },
-    preventionTe: { type: 'ARRAY', items: { type: 'STRING' } },
-    preventionEn: { type: 'ARRAY', items: { type: 'STRING' } },
+    crop_te: { type: 'STRING' },
+    crop_en: { type: 'STRING' },
+    severity_te: { type: 'STRING' },
+    disease_te: { type: 'STRING' },
+    disease_scientific: { type: 'STRING' },
+    root_cause_te: { type: 'STRING' },
+    recommended_pesticide_te: { type: 'STRING' },
+    dosage_per_liter: { type: 'STRING' },
+    spray_timing_te: { type: 'STRING' },
+    immediate_steps_te: { type: 'STRING' },
+    prevention_te: { type: 'STRING' },
   },
   required: [
-    'isPlantLeaf',
+    'is_valid_crop',
     'confidence',
-    'rejectionReasonTe',
-    'rejectionReasonEn',
-    'cropNameTe',
-    'cropNameEn',
-    'diseaseNameTe',
-    'diseaseNameEn',
-    'severity',
-    'causeTe',
-    'causeEn',
-    'chemicalTreatmentTe',
-    'chemicalTreatmentEn',
-    'organicTreatmentTe',
-    'organicTreatmentEn',
-    'preventionTe',
-    'preventionEn',
+    'crop_te',
+    'crop_en',
+    'severity_te',
+    'disease_te',
+    'disease_scientific',
+    'root_cause_te',
+    'recommended_pesticide_te',
+    'dosage_per_liter',
+    'spray_timing_te',
+    'immediate_steps_te',
+    'prevention_te',
   ],
+}
+
+const VAGUE_FILTER = /\b(ఆకులు ఎండిపోవడం|వ్యవసాయ అధికారిని సంప్రదించండి|కిసాన్ కాల్ సెంటర్)\b/i
+
+function hasVagueFallback(text: string): boolean {
+  return Boolean(text && VAGUE_FILTER.test(text))
 }
 
 const PROMPT = `You are an expert plant pathologist helping Indian farmers. Analyze the uploaded image carefully.
 
 Rules:
-1. First decide if the image shows a plant leaf. If it is not a plant leaf (person, animal, object, fan, screen, blurry/unclear), set isPlantLeaf=false and explain why in rejectionReasonTe (Telugu) and rejectionReasonEn (English). Leave other fields empty arrays/strings and confidence 0.
-2. If it is a plant leaf, set isPlantLeaf=true and provide a real diagnosis. Do not guess. If you are not sure, set isPlantLeaf=false with a clear rejection reason asking for a clearer photo.
-3. Provide crop name, disease name, severity (low/medium/high), cause, chemical treatment steps with medicine name and dosage, organic treatment steps, and prevention steps. Write Telugu fields in simple Telugu and English fields in English.
-4. No dummy or hardcoded values. Only report what is visible in the image.
-
-Return ONLY valid JSON matching the schema.`
+1. First decide if the image shows a plant leaf. If it is not a plant leaf (person, animal, object, fan, screen, scenery, drawing, toy, blurry/unclear), set is_valid_crop=false and explain why in Telugu in root_cause_te. Leave other fields empty strings and confidence 0.
+2. If it is a plant leaf, set is_valid_crop=true and provide a real diagnosis. Do not guess and do not give generic advice like 'check with an agriculture officer'. If you are not sure, set is_valid_crop=false with a clear Telugu reason asking for a clearer photo.
+3. Provide one crop name, one disease name, disease scientific name, one Telugu severity label, root cause in Telugu, one recommended pesticide in Telugu, dosage per litre in Telugu words, spray timing in Telugu, immediate steps in Telugu, and prevention steps in Telugu.
+4. Return ONLY valid JSON matching the schema. Do not wrap the JSON in markdown or extra text.`
 
 export async function POST(req: NextRequest) {
   const apiKey = process.env.GEMINI_API_KEY
@@ -180,31 +176,31 @@ export async function POST(req: NextRequest) {
       return reply({ ok: false, success: false, message: 'Invalid diagnosis response. Please retry.' }, 502)
     }
 
-    if (!parsed || typeof parsed !== 'object' || typeof parsed.isPlantLeaf !== 'boolean') {
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.is_valid_crop !== 'boolean') {
       return reply({ ok: false, success: false, message: 'Invalid diagnosis response. Please retry.' }, 502)
     }
 
-    const result = {
-      isPlantLeaf: parsed.isPlantLeaf === true,
+    const raw = {
+      is_valid_crop: parsed.is_valid_crop === true,
       confidence: typeof parsed.confidence === 'number' ? Math.max(0, Math.min(100, Math.round(parsed.confidence))) : 0,
-      rejectionReasonTe: String(parsed.rejectionReasonTe || ''),
-      rejectionReasonEn: String(parsed.rejectionReasonEn || ''),
-      cropNameTe: String(parsed.cropNameTe || ''),
-      cropNameEn: String(parsed.cropNameEn || ''),
-      diseaseNameTe: String(parsed.diseaseNameTe || ''),
-      diseaseNameEn: String(parsed.diseaseNameEn || ''),
-      severity: ['low', 'medium', 'high'].includes(parsed.severity) ? parsed.severity : 'low',
-      causeTe: String(parsed.causeTe || ''),
-      causeEn: String(parsed.causeEn || ''),
-      chemicalTreatmentTe: Array.isArray(parsed.chemicalTreatmentTe) ? parsed.chemicalTreatmentTe.map(String) : [],
-      chemicalTreatmentEn: Array.isArray(parsed.chemicalTreatmentEn) ? parsed.chemicalTreatmentEn.map(String) : [],
-      organicTreatmentTe: Array.isArray(parsed.organicTreatmentTe) ? parsed.organicTreatmentTe.map(String) : [],
-      organicTreatmentEn: Array.isArray(parsed.organicTreatmentEn) ? parsed.organicTreatmentEn.map(String) : [],
-      preventionTe: Array.isArray(parsed.preventionTe) ? parsed.preventionTe.map(String) : [],
-      preventionEn: Array.isArray(parsed.preventionEn) ? parsed.preventionEn.map(String) : [],
+      crop_te: String(parsed.crop_te || ''),
+      crop_en: String(parsed.crop_en || ''),
+      severity_te: String(parsed.severity_te || ''),
+      disease_te: String(parsed.disease_te || ''),
+      disease_scientific: String(parsed.disease_scientific || ''),
+      root_cause_te: String(parsed.root_cause_te || ''),
+      recommended_pesticide_te: String(parsed.recommended_pesticide_te || ''),
+      dosage_per_liter: String(parsed.dosage_per_liter || ''),
+      spray_timing_te: String(parsed.spray_timing_te || ''),
+      immediate_steps_te: String(parsed.immediate_steps_te || ''),
+      prevention_te: String(parsed.prevention_te || ''),
     }
 
-    return reply({ ok: true, success: true, ...result })
+    if (raw.is_valid_crop && (hasVagueFallback(raw.disease_te) || hasVagueFallback(raw.recommended_pesticide_te) || hasVagueFallback(raw.immediate_steps_te) || hasVagueFallback(raw.prevention_te))) {
+      return reply({ ok: false, success: false, message: 'Diagnosis service returned generic advice. Please retry with a clearer leaf photo.' }, 502)
+    }
+
+    return reply({ ok: true, success: true, ...raw })
   } catch (err) {
     console.error('crop-doctor: exception', err)
     return reply({ ok: false, success: false, message: 'Diagnosis service failed. Please retry.' }, 502)

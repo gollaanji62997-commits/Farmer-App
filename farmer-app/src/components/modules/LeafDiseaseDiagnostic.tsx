@@ -14,55 +14,71 @@ import {
   Camera,
   CameraOff,
   Loader2,
-  MessageCircle,
+  ShoppingBag,
+  Sparkles,
 } from 'lucide-react'
+import { useRouter } from 'next/navigation'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useLanguageStore, getSavedLanguage } from '@/stores/useLanguageStore'
 import { LANGUAGES, type LanguageCode } from '@/lib/translations'
+import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 
-interface Treatment {
-  pesticide: string
-  dosage: string
-  organic: string
+interface ScanRecord {
+  id: string
+  imageBase64: string
+  mimeType: string
+  language: LanguageCode
+  selectedCrop: string
+  scannedAt: string
+  is_valid_crop: boolean
+  confidence: number
+  crop_te: string
+  crop_en: string
+  severity_te: string
+  disease_te: string
+  disease_scientific: string
+  root_cause_te: string
+  recommended_pesticide_te: string
+  dosage_per_liter: string
+  spray_timing_te: string
+  immediate_steps_te: string
+  prevention_te: string
 }
 
 interface CropDoctorResult {
-  isPlantLeaf: boolean
+  is_valid_crop: boolean
   confidence: number
-  rejectionReasonTe: string
-  rejectionReasonEn: string
-  cropNameTe: string
-  cropNameEn: string
-  diseaseNameTe: string
-  diseaseNameEn: string
-  severity: string
-  causeTe: string
-  causeEn: string
-  chemicalTreatmentTe: string[]
-  chemicalTreatmentEn: string[]
-  organicTreatmentTe: string[]
-  organicTreatmentEn: string[]
-  preventionTe: string[]
-  preventionEn: string[]
+  crop_te: string
+  crop_en: string
+  severity_te: string
+  disease_te: string
+  disease_scientific: string
+  root_cause_te: string
+  recommended_pesticide_te: string
+  dosage_per_liter: string
+  spray_timing_te: string
+  immediate_steps_te: string
+  prevention_te: string
 }
 
 type DiagnosisResult = CropDoctorResult
 
-function buildSpokenSummary(d: DiagnosisResult, lang: 'te' | 'en'): string {
-  if (d.isPlantLeaf) {
-    const parts: string[] = []
-    const crop = lang === 'te' ? d.cropNameTe : d.cropNameEn
-    const disease = lang === 'te' ? d.diseaseNameTe : d.diseaseNameEn
-    const cause = lang === 'te' ? d.causeTe : d.causeEn
-    const prevention = lang === 'te' ? d.preventionTe : d.preventionEn
+function buildSpokenSummary(d: DiagnosisResult, lang: LanguageCode): string {
+  if (d.is_valid_crop) {
+    const parts = []
+    const crop = lang === 'te' ? d.crop_te : d.crop_en
+    const disease = lang === 'te' ? d.disease_te : d.disease_scientific
+    const cause = d.root_cause_te
+    const prevention = d.prevention_te
     if (crop) parts.push(lang === 'te' ? `పంట: ${crop}.` : `Crop: ${crop}.`)
     if (disease) parts.push(lang === 'te' ? `తెగులు: ${disease}.` : `Disease: ${disease}.`)
     if (typeof d.confidence === 'number') parts.push(lang === 'te' ? `నమ్మకం: ${d.confidence} శాతం.` : `Confidence: ${d.confidence} percent.`)
     if (cause) parts.push(cause)
-    if (Array.isArray(prevention) && prevention.length) parts.push(prevention.join('. '))
+    if (prevention) parts.push(prevention)
     return parts.join(' ')
   }
-  return lang === 'te' ? d.rejectionReasonTe : d.rejectionReasonEn
+  if (lang === 'te') return d.root_cause_te || d.disease_te || 'ఇది పంట ఆకు కాదు.'
+  return d.crop_en || d.disease_scientific || 'This is not a plant leaf.'
 }
 
 const VOICE_LOCALE: Record<LanguageCode, string> = {
@@ -78,7 +94,175 @@ const VOICE_LOCALE: Record<LanguageCode, string> = {
   ta: 'ta-IN',
 }
 
+const STORAGE_KEY = 'ff_crop_scans_v2'
+
+function recentScansFromStorage(): ScanRecord[] {
+  if (typeof window === 'undefined') return []
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as ScanRecord[]
+    if (!Array.isArray(parsed)) return []
+    return parsed.map(normalizeScan)
+  } catch {
+    return []
+  }
+}
+
+function saveRecentScansToStorage(scans: ScanRecord[]): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(scans))
+  } catch {
+    // ignore quota errors silently
+  }
+}
+
+function normalizeScan(raw: unknown): ScanRecord {
+  const s = raw as Partial<ScanRecord>
+  return {
+    id: s.id ?? '',
+    imageBase64: s.imageBase64 ?? '',
+    mimeType: s.mimeType ?? 'image/jpeg',
+    language: (s.language === 'te' || s.language === 'en') ? s.language : 'en',
+    selectedCrop: s.selectedCrop ?? '',
+    scannedAt: s.scannedAt ?? new Date().toISOString(),
+    is_valid_crop: Boolean(s.is_valid_crop),
+    confidence: typeof s.confidence === 'number' ? Math.max(0, Math.min(100, s.confidence)) : 0,
+    crop_te: String(s.crop_te ?? ''),
+    crop_en: String(s.crop_en ?? ''),
+    severity_te: String(s.severity_te ?? ''),
+    disease_te: String(s.disease_te ?? ''),
+    disease_scientific: String(s.disease_scientific ?? ''),
+    root_cause_te: String(s.root_cause_te ?? ''),
+    recommended_pesticide_te: String(s.recommended_pesticide_te ?? ''),
+    dosage_per_liter: String(s.dosage_per_liter ?? ''),
+    spray_timing_te: String(s.spray_timing_te ?? ''),
+    immediate_steps_te: String(s.immediate_steps_te ?? ''),
+    prevention_te: String(s.prevention_te ?? ''),
+  }
+}
+
+async function loadRecentScans(): Promise<ScanRecord[]> {
+  if (!isSupabaseConfigured) return recentScansFromStorage()
+  try {
+    const { data, error } = await supabase
+      .from('crop_scans')
+      .select('*')
+      .order('scanned_at', { ascending: false })
+      .limit(6)
+    if (error || !Array.isArray(data)) return recentScansFromStorage()
+    return data.map(normalizeFromSupabaseRow)
+  } catch {
+    return recentScansFromStorage()
+  }
+}
+
+function normalizeFromSupabaseRow(row: unknown): ScanRecord {
+  const r = row as Record<string, unknown>
+  return {
+    id: String(r.id ?? ''),
+    imageBase64: String(r.image_base64 ?? ''),
+    mimeType: String(r.mime_type ?? 'image/jpeg'),
+    language: (r.language === 'te' || r.language === 'en') ? r.language : 'en',
+    selectedCrop: String(r.selected_crop ?? ''),
+    scannedAt: String(r.scanned_at ?? new Date().toISOString()),
+    is_valid_crop: Boolean(r.is_valid_crop),
+    confidence: typeof r.confidence === 'number' ? r.confidence : 0,
+    crop_te: String(r.crop_te ?? ''),
+    crop_en: String(r.crop_en ?? ''),
+    severity_te: String(r.severity_te ?? ''),
+    disease_te: String(r.disease_te ?? ''),
+    disease_scientific: String(r.disease_scientific ?? ''),
+    root_cause_te: String(r.root_cause_te ?? ''),
+    recommended_pesticide_te: String(r.recommended_pesticide_te ?? ''),
+    dosage_per_liter: String(r.dosage_per_liter ?? ''),
+    spray_timing_te: String(r.spray_timing_te ?? ''),
+    immediate_steps_te: String(r.immediate_steps_te ?? ''),
+    prevention_te: String(r.prevention_te ?? ''),
+  }
+}
+
+async function saveScanToBackend(
+  result: CropDoctorResult,
+  imageBase64: string,
+  mimeType: string,
+  language: LanguageCode,
+  selectedCrop: string,
+): Promise<boolean> {
+  if (!isSupabaseConfigured) return false
+  const scan = {
+    image_base64: imageBase64,
+    mime_type: mimeType,
+    language,
+    selected_crop: selectedCrop,
+    scanned_at: new Date().toISOString(),
+    is_valid_crop: result.is_valid_crop,
+    confidence: result.confidence,
+    crop_te: result.crop_te,
+    crop_en: result.crop_en,
+    severity_te: result.severity_te,
+    disease_te: result.disease_te,
+    disease_scientific: result.disease_scientific,
+    root_cause_te: result.root_cause_te,
+    recommended_pesticide_te: result.recommended_pesticide_te,
+    dosage_per_liter: result.dosage_per_liter,
+    spray_timing_te: result.spray_timing_te,
+    immediate_steps_te: result.immediate_steps_te,
+    prevention_te: result.prevention_te,
+  }
+  try {
+    const { error } = await supabase.from('crop_scans').insert([scan])
+    if (error) {
+      console.warn('crop_scans insert failed, falling back to localStorage', error)
+      return false
+    }
+    return true
+  } catch (err) {
+    console.warn('crop_scans insert threw, falling back to localStorage', err)
+    return false
+  }
+}
+
+async function appendNewScan(
+  result: CropDoctorResult,
+  imageBase64: string,
+  mimeType: string,
+  language: LanguageCode,
+  selectedCrop: string,
+): Promise<ScanRecord[]> {
+  const record = normalizeScan({
+    id: crypto.randomUUID ? crypto.randomUUID() : `scan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    imageBase64,
+    mimeType,
+    language,
+    selectedCrop,
+    scannedAt: new Date().toISOString(),
+    is_valid_crop: result.is_valid_crop,
+    confidence: result.confidence,
+    crop_te: result.crop_te,
+    crop_en: result.crop_en,
+    severity_te: result.severity_te,
+    disease_te: result.disease_te,
+    disease_scientific: result.disease_scientific,
+    root_cause_te: result.root_cause_te,
+    recommended_pesticide_te: result.recommended_pesticide_te,
+    dosage_per_liter: result.dosage_per_liter,
+    spray_timing_te: result.spray_timing_te,
+    immediate_steps_te: result.immediate_steps_te,
+    prevention_te: result.prevention_te,
+  })
+
+  const backendOk = await saveScanToBackend(result, imageBase64, mimeType, language, selectedCrop)
+  const local = recentScansFromStorage()
+  const merged = [record, ...local]
+  const limited = merged.slice(0, 12)
+  saveRecentScansToStorage(limited)
+  return limited
+}
+
 export default function LeafDiseaseDiagnostic() {
+  const router = useRouter()
   const storeLang = useLanguageStore((s) => s.lang)
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
@@ -92,10 +276,13 @@ export default function LeafDiseaseDiagnostic() {
   const [cameraActive, setCameraActive] = useState(false)
   const [cameraStarting, setCameraStarting] = useState(false)
   const [cameraError, setCameraError] = useState<string | null>(null)
+  const [recentScans, setRecentScans] = useState<ScanRecord[]>([])
+  const [openHistoryId, setOpenHistoryId] = useState<string | null>(null)
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const mountedRef = useRef(true)
+  const previewBase64Ref = useRef<string | null>(null)
 
   // Keep selected language in sync with the global store after hydration.
   useEffect(() => {
@@ -167,8 +354,7 @@ export default function LeafDiseaseDiagnostic() {
   }, [])
 
   const startReadAloud = useCallback(() => {
-    const lang = selectedLanguage === 'te' ? 'te' : 'en'
-    const summary = diagnosis ? buildSpokenSummary(diagnosis, lang) : ''
+    const summary = diagnosis ? buildSpokenSummary(diagnosis, selectedLanguage) : ''
     if (!summary) {
       setSpeechError('There is no advice to read aloud.')
       return
@@ -228,6 +414,7 @@ export default function LeafDiseaseDiagnostic() {
     setDiagnosis(null)
     setError(null)
     setSpeechError(null)
+    setOpenHistoryId(null)
     setPreview((old) => {
       if (old) URL.revokeObjectURL(old)
       return URL.createObjectURL(selected)
@@ -270,7 +457,13 @@ export default function LeafDiseaseDiagnostic() {
     setDiagnosis(null)
     setError(null)
     setCameraError(null)
+    setOpenHistoryId(null)
   }, [stopCamera, stopSpeech])
+
+  const setRecentScansFromBackend = useCallback(async () => {
+    const scans = await loadRecentScans()
+    setRecentScans(scans)
+  }, [])
 
   const analyzeLeaf = useCallback(
     async (overrideFile?: File) => {
@@ -281,6 +474,7 @@ export default function LeafDiseaseDiagnostic() {
       setError(null)
       setDiagnosis(null)
       stopSpeech()
+      setOpenHistoryId(null)
 
       const attemptRequest = async (): Promise<{
         ok: boolean
@@ -289,6 +483,7 @@ export default function LeafDiseaseDiagnostic() {
         message?: string
       }> => {
         const base64 = await compressImageToBase64(targetFile)
+        previewBase64Ref.current = base64
 
         const controller = new AbortController()
         const timeoutId = setTimeout(() => controller.abort(), 25000)
@@ -329,14 +524,15 @@ export default function LeafDiseaseDiagnostic() {
         }
 
         if (first.ok && first.data) {
-          const data = first.data as DiagnosisResult
-          setDiagnosis(data)
-          const lang = selectedLanguage === 'te' ? 'te' : 'en'
-          const summary = buildSpokenSummary(data, lang)
+          const result = first.data as CropDoctorResult
+          setDiagnosis(result)
+          const summary = buildSpokenSummary(result, selectedLanguage)
           if (summary) {
-            // Auto-read after state update.
             setTimeout(() => speakText(summary, selectedLanguage), 100)
           }
+          const base64 = previewBase64Ref.current ?? ''
+          const valid = await appendNewScan(result, base64, 'image/jpeg', selectedLanguage, selectedCrop)
+          setRecentScans(valid)
         } else {
           setError(first.message || 'Leaf diagnosis service failed')
         }
@@ -419,13 +615,39 @@ export default function LeafDiseaseDiagnostic() {
     }
   }, [preview])
 
-  const isCropLeaf = diagnosis?.isPlantLeaf === true
-  const isNotLeaf = diagnosis?.isPlantLeaf === false
+  useEffect(() => {
+    setRecentScansFromBackend()
+  }, [setRecentScansFromBackend])
+
+  const isCropLeaf = diagnosis?.is_valid_crop === true
+  const isInvalidCrop = diagnosis?.is_valid_crop === false
 
   const langIsTe = selectedLanguage === 'te'
-  const t = (te: string, en: string) => (langIsTe ? te : en)
-  const arr = (te: string[], en: string[]) => (langIsTe ? te : en)
 
+  const ingestHistoryDiagnosis = (scan: ScanRecord) => {
+    setDiagnosis({
+      is_valid_crop: scan.is_valid_crop,
+      confidence: scan.confidence,
+      crop_te: scan.crop_te,
+      crop_en: scan.crop_en,
+      severity_te: scan.severity_te,
+      disease_te: scan.disease_te,
+      disease_scientific: scan.disease_scientific,
+      root_cause_te: scan.root_cause_te,
+      recommended_pesticide_te: scan.recommended_pesticide_te,
+      dosage_per_liter: scan.dosage_per_liter,
+      spray_timing_te: scan.spray_timing_te,
+      immediate_steps_te: scan.immediate_steps_te,
+      prevention_te: scan.prevention_te,
+    })
+    setOpenHistoryId(scan.id)
+    const lang = scan.language === 'te' ? 'te' : 'en'
+    setSelectedLanguage(lang)
+    const summary = buildSpokenSummary(scan as unknown as CropDoctorResult, scan.language)
+    if (summary) {
+      speakText(summary, scan.language)
+    }
+  }
 
   return (
     <Card className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
@@ -433,11 +655,11 @@ export default function LeafDiseaseDiagnostic() {
       <CardHeader className="pb-3">
         <div className="flex items-center gap-2">
           <div className="rounded-xl border border-emerald-200 bg-emerald-100 p-2">
-            <Scan className="h-4 w-4 text-emerald-700" />
+            <Sparkles className="h-4 w-4 text-emerald-700" />
           </div>
           <div>
-            <CardTitle className="text-lg font-bold text-gray-900">AI Leaf Disease Diagnosis</CardTitle>
-            <p className="text-xs text-gray-500">Scan a leaf with the camera or upload a photo</p>
+            <CardTitle className="text-lg font-bold text-gray-900">AI Crop Doctor</CardTitle>
+            <p className="text-xs text-gray-500">పంట వైద్యుడు — ఆకు ఫోటో తీసి స్కాన్ చేయండి</p>
           </div>
         </div>
       </CardHeader>
@@ -466,7 +688,7 @@ export default function LeafDiseaseDiagnostic() {
               </div>
               <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-1 text-[10px] font-semibold text-white">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-                Live camera
+                లైవ్ కెమెరా / Live camera
               </span>
             </div>
 
@@ -480,18 +702,18 @@ export default function LeafDiseaseDiagnostic() {
                 {isAnalyzing ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Diagnosing...
+                    విశ్లేషిస్తోంది... / Diagnosing...
                   </>
                 ) : (
                   <>
                     <Camera className="mr-2 h-4 w-4" />
-                    Capture &amp; Diagnose
+                    పట్టుకో &amp; స్కాన్ / Capture &amp; Diagnose
                   </>
                 )}
               </Button>
               <Button type="button" variant="outline" className="rounded-xl" onClick={stopCamera} disabled={isAnalyzing}>
                 <CameraOff className="mr-2 h-4 w-4" />
-                Stop
+                ఆపు / Stop
               </Button>
             </div>
           </div>
@@ -500,8 +722,8 @@ export default function LeafDiseaseDiagnostic() {
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
               <Camera className="h-6 w-6" />
             </div>
-            <p className="mt-2 text-sm font-semibold text-gray-800">Point the camera at one leaf</p>
-            <p className="mt-0.5 text-xs text-gray-500">Fill the frame, keep the light bright, hold still.</p>
+            <p className="mt-2 text-sm font-semibold text-gray-800">ఒక ఆకుపై కెమెరా చూపించండి / Point the camera at one leaf</p>
+            <p className="mt-0.5 text-xs text-gray-500">ఫ్రెయిమ్ నింపండి, వెలుగు పెరిగించండి, స్థిరంగా ఉంచండి.</p>
 
             <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:justify-center">
               <Button
@@ -513,12 +735,12 @@ export default function LeafDiseaseDiagnostic() {
                 {cameraStarting ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Starting camera...
+                    కెమెరా ప్రారంభిస్తోంది... / Starting camera...
                   </>
                 ) : (
                   <>
                     <Camera className="mr-2 h-4 w-4" />
-                    Scan with camera
+                    కెమెరాతో స్కాన్ / Scan with camera
                   </>
                 )}
               </Button>
@@ -539,7 +761,7 @@ export default function LeafDiseaseDiagnostic() {
                 }`}
               >
                 <Upload className="h-4 w-4" />
-                Upload from Gallery
+                గ్యాలరీ నుండి ఎంచుకో / Upload from Gallery
               </label>
             </div>
             {file && (
@@ -570,13 +792,13 @@ export default function LeafDiseaseDiagnostic() {
               className="absolute right-2 top-2 flex items-center gap-1 rounded-lg border border-gray-100 bg-white/90 px-2 py-1 text-xs font-medium text-gray-600 shadow backdrop-blur-sm transition-colors hover:bg-white"
             >
               <X className="h-3.5 w-3.5" />
-              Change / Remove
+              మార్చు / తొలగించు / Change · Remove
             </button>
           </div>
         )}
 
         <div className="space-y-2">
-          <p className="text-xs font-semibold text-gray-600">Select Crop</p>
+          <p className="text-xs font-semibold text-gray-600">పంట ఎంచుకోండి / Select Crop</p>
           <div className="flex flex-wrap gap-2">
             {(['Auto-Detect', 'Tomato', 'Chilli', 'Onion', 'Jowar', 'Cotton', 'Paddy'] as const).map((crop) => (
               <button
@@ -594,7 +816,7 @@ export default function LeafDiseaseDiagnostic() {
         </div>
 
         <div className="space-y-2">
-          <p className="text-xs font-semibold text-gray-600">Language</p>
+          <p className="text-xs font-semibold text-gray-600">భాష / Language</p>
           <div className="flex flex-wrap gap-2">
             {LANGUAGES.map((lang) => (
               <button
@@ -622,12 +844,12 @@ export default function LeafDiseaseDiagnostic() {
           {isAnalyzing ? (
             <>
               <Scan className="mr-2 h-4 w-4 animate-spin" />
-              Analyzing...
+              విశ్లేషిస్తోంది... / Analyzing...
             </>
           ) : (
             <>
               <Scan className="mr-2 h-4 w-4" />
-              Analyze photo
+              ఫోటోను విశ్లేషించు / Analyze photo
             </>
           )}
         </Button>
@@ -646,7 +868,7 @@ export default function LeafDiseaseDiagnostic() {
                 className="rounded-xl"
               >
                 <Volume2 className="mr-2 h-4 w-4" />
-                ▶ Start / Read Aloud
+                ▶ వినండి / Read Aloud
               </Button>
               <Button
                 type="button"
@@ -656,9 +878,9 @@ export default function LeafDiseaseDiagnostic() {
                 className="rounded-xl"
               >
                 <VolumeX className="mr-2 h-4 w-4" />
-                ■ Stop
+                ■ ఆపు / Stop
               </Button>
-              {isSpeaking && <span className="text-xs text-gray-500">Reading aloud…</span>}
+              {isSpeaking && <span className="text-xs text-gray-500">మౌఖికంగా చదువుతోంది... / Reading aloud…</span>}
             </div>
             )}
             {speechError && <p className="text-sm text-red-600">{speechError}</p>}
@@ -672,7 +894,7 @@ export default function LeafDiseaseDiagnostic() {
                       <div className="flex items-center gap-2">
                         <Leaf className="h-4 w-4 text-emerald-700" />
                         <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-bold text-white">
-                          {langIsTe ? diagnosis.cropNameTe : diagnosis.cropNameEn}
+                          {langIsTe ? diagnosis.crop_te : diagnosis.crop_en}
                         </span>
                       </div>
                       <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
@@ -680,45 +902,41 @@ export default function LeafDiseaseDiagnostic() {
                       </span>
                     </div>
                     <h3 className="text-base font-bold text-gray-900">{langIsTe ? 'నిర్ధారిత తెగులు' : 'Confirmed Diagnosis'}</h3>
-                    <p className="text-lg font-extrabold text-emerald-800">{langIsTe ? diagnosis.diseaseNameTe : diagnosis.diseaseNameEn}</p>
+                    <p className="text-lg font-extrabold text-emerald-800">{langIsTe ? diagnosis.disease_te : diagnosis.disease_scientific}</p>
                     <p className="text-xs text-gray-600">
-                      {langIsTe ? 'తీవ్రత' : 'Severity'}: {diagnosis.severity}
+                      {langIsTe ? 'తీవ్రత' : 'Severity'}: {langIsTe ? diagnosis.severity_te : diagnosis.severity_te}
                     </p>
-                    {(langIsTe ? diagnosis.causeTe : diagnosis.causeEn) && (
+                    {(langIsTe ? diagnosis.root_cause_te : diagnosis.root_cause_te) && (
                       <div>
-                        <p className="mb-1 text-xs font-semibold text-gray-600">{langIsTe ? 'కారణం' : 'Cause'}</p>
-                        <p className="text-sm text-gray-700">{langIsTe ? diagnosis.causeTe : diagnosis.causeEn}</p>
+                        <p className="mb-1 text-xs font-semibold text-gray-600">{langIsTe ? 'కారణం' : 'Root cause'}</p>
+                        <p className="text-sm text-gray-700">{langIsTe ? diagnosis.root_cause_te : diagnosis.root_cause_te}</p>
                       </div>
                     )}
                   </div>
 
                   {/* Box 2: Treatments */}
                   <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/60 p-4">
-                    <p className="text-sm font-bold text-blue-800">{langIsTe ? 'మందు & నివారణ' : 'Treatment & Prevention'}</p>
+                    <p className="text-sm font-bold text-blue-800">{langIsTe ? 'మందు & నివారణ' : 'Medicine & Prevention'}</p>
                     <div className="space-y-2 text-sm text-gray-800">
                       <div>
-                        <p className="font-semibold">{langIsTe ? 'రసాయన చికిత్స' : 'Chemical treatment'}</p>
-                        <ul className="list-disc pl-5">
-                          {(langIsTe ? diagnosis.chemicalTreatmentTe : diagnosis.chemicalTreatmentEn).map((item, idx) => (
-                            <li key={idx}>{item}</li>
-                          ))}
-                        </ul>
+                        <p className="font-semibold">{langIsTe ? 'మందు' : 'Recommended pesticide'}</p>
+                        <p className="text-gray-700">{langIsTe ? diagnosis.recommended_pesticide_te : diagnosis.recommended_pesticide_te}</p>
                       </div>
                       <div>
-                        <p className="font-semibold">{langIsTe ? 'సేంద్రియ చికిత్స' : 'Organic treatment'}</p>
-                        <ul className="list-disc pl-5">
-                          {(langIsTe ? diagnosis.organicTreatmentTe : diagnosis.organicTreatmentEn).map((item, idx) => (
-                            <li key={idx}>{item}</li>
-                          ))}
-                        </ul>
+                        <p className="font-semibold">{langIsTe ? 'ప్రతి లీటరుకు డోసేజ్' : 'Dosage per litre'}</p>
+                        <p className="text-gray-700">{langIsTe ? diagnosis.dosage_per_liter : diagnosis.dosage_per_liter}</p>
+                      </div>
+                      <div>
+                        <p className="font-semibold">{langIsTe ? 'స్ప్రే సమయం' : 'Spray timing'}</p>
+                        <p className="text-gray-700">{langIsTe ? diagnosis.spray_timing_te : diagnosis.spray_timing_te}</p>
+                      </div>
+                      <div>
+                        <p className="font-semibold">{langIsTe ? 'తక్షణమే చేయాల్సినవి' : 'Immediate steps'}</p>
+                        <p className="text-gray-700">{langIsTe ? diagnosis.immediate_steps_te : diagnosis.immediate_steps_te}</p>
                       </div>
                       <div>
                         <p className="font-semibold">{langIsTe ? 'జాగ్రత్తలు' : 'Prevention'}</p>
-                        <ul className="list-disc pl-5">
-                          {(langIsTe ? diagnosis.preventionTe : diagnosis.preventionEn).map((item, idx) => (
-                            <li key={idx}>{item}</li>
-                          ))}
-                        </ul>
+                        <p className="text-gray-700">{langIsTe ? diagnosis.prevention_te : diagnosis.prevention_te}</p>
                       </div>
                     </div>
                   </div>
@@ -726,28 +944,92 @@ export default function LeafDiseaseDiagnostic() {
               </div>
             )}
 
-            {isNotLeaf && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+            {isInvalidCrop && (
+              <div id="invalid-crop-card" className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
                 <div className="flex items-center gap-2 text-sm font-semibold text-amber-800">
                   <AlertTriangle className="h-4 w-4" />
-                  Not a crop leaf
+                  పంట ఆకు కాదు / Not a crop leaf
                 </div>
                 <p className="mt-2 text-sm text-amber-700">
                   {langIsTe
-                    ? (diagnosis.rejectionReasonTe || diagnosis.rejectionReasonEn || 'ఇది పంట ఆకు కాదు. దయచేసి స్పష్టమైన ఆకు ఫోటో తీయండి.')
-                    : (diagnosis.rejectionReasonEn || diagnosis.rejectionReasonTe || 'This is not a crop leaf. Please capture a clear photo of a plant leaf.')}
+                    ? (diagnosis.root_cause_te || diagnosis.disease_te || 'ఇది పంట ఆకు కాదు. దయచేసి స్పష్టమైన ఆకు ఫోటో తీయండి.')
+                    : (diagnosis.crop_en || diagnosis.disease_scientific || 'This is not a plant leaf. Please capture a clearer photo.')}
                 </p>
                 <Button
                   type="button"
                   onClick={resetImage}
                   className="mt-3 rounded-xl bg-amber-600 text-white hover:bg-amber-700"
                 >
-                  Retake Photo
+                  మళ్లీ తీయండి / Retake Photo
                 </Button>
               </div>
             )}
           </div>
         )}
+
+        {/* Recent scans grid */}
+        {recentScans.length > 0 && (
+          <div className="space-y-3">
+            <p className="text-xs font-semibold text-gray-600">ఇటీవలి స్కాన్లు / Recent scans</p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {recentScans.map((scan) => (
+                <button
+                  key={scan.id}
+                  type="button"
+                  onClick={() => ingestHistoryDiagnosis(scan)}
+                  className={`group rounded-xl border overflow-hidden text-left transition-colors ${
+                    openHistoryId === scan.id
+                      ? 'border-emerald-600 ring-2 ring-emerald-600 ring-offset-2'
+                      : 'border-gray-100 hover:border-gray-300'
+                  }`}
+                >
+                  <div className="aspect-[4/3] bg-gray-50">
+                    <img
+                      src={scan.imageBase64 ? `data:${scan.mimeType};base64,${scan.imageBase64}` : ''}
+                      alt="scan preview"
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                  <div className="p-2">
+                    <p className="text-xs font-bold text-gray-900 truncate">{langIsTe ? scan.crop_te : scan.crop_en}</p>
+                    <p className="text-[10px] text-gray-500 truncate">{langIsTe ? scan.disease_te : scan.disease_scientific}</p>
+                    <p className="text-[10px] text-emerald-700 font-medium mt-1">{scan.confidence}% · {langIsTe ? scan.severity_te : scan.severity_te}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Floating action row */}
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Button
+            type="button"
+            variant="outline"
+            className="rounded-xl pr-12"
+            onClick={() => router.push('/farm')}
+          >
+            <Sparkles className="mr-2 h-4 w-4" />
+            వినండి / ఇంకా / మీకు తగినది
+          </Button>
+          <Button
+            type="button"
+            className="rounded-xl pr-12"
+            onClick={() => router.push('/input-store')}
+          >
+            <ShoppingBag className="mr-2 h-4 w-4" />
+            మందు కొనండి / ఇన్పుట్ స్టోర్
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="rounded-xl pr-12"
+            onClick={() => router.push('/crop-advisory')}
+          >
+            <Leaf className="mr-2 h-4 w-4" />
+            మండి రేట్లు / క్రాప్ సలహా
+          </Button>
+        </div>
       </CardContent>
     </Card>
   )
@@ -775,7 +1057,7 @@ const compressImageToBase64 = (file: File): Promise<string> =>
         return
       }
       ctx.drawImage(img, 0, 0, width, height)
-      resolve(canvas.toDataURL('image/jpeg', 0.85).replace(/^data:image\/\w+;base64,/, ''))
+      resolve(canvas.toDataURL('image/jpeg', 0.85).replace(/^data:image\/\\w+;base64,/, ''))
     }
     img.onerror = () => {
       URL.revokeObjectURL(url)
