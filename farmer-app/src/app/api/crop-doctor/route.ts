@@ -35,7 +35,7 @@ const RESPONSE_SCHEMA = {
     recommended_pesticide_te: { type: 'STRING' },
     dosage_per_liter: { type: 'STRING' },
     spray_timing_te: { type: 'STRING' },
-    immediate_steps_te: { type: 'STRING' },
+    immediate_steps_te: { type: 'ARRAY' },
     prevention_te: { type: 'STRING' },
   },
   required: [
@@ -66,8 +66,8 @@ const PROMPT = `You are an expert plant pathologist helping Indian farmers. Anal
 Rules:
 1. First decide if the image shows a plant leaf. If it is not a plant leaf (person, animal, object, fan, screen, scenery, drawing, toy, blurry/unclear), set is_valid_crop=false and explain why in Telugu in root_cause_te. Leave other fields empty strings and confidence 0.
 2. If it is a plant leaf, set is_valid_crop=true and provide a real diagnosis. Do not guess and do not give generic advice like 'check with an agriculture officer'. If you are not sure, set is_valid_crop=false with a clear Telugu reason asking for a clearer photo.
-3. Provide one crop name, one disease name, disease scientific name, one Telugu severity label, root cause in Telugu, one recommended pesticide in Telugu, dosage per litre in Telugu words, spray timing in Telugu, immediate steps in Telugu, and prevention steps in Telugu.
-4. Return ONLY valid JSON matching the schema. Do not wrap the JSON in markdown or extra text.`
+3. Provide one crop name in Telugu and English, one disease name in Telugu and its scientific name, one Telugu severity label among తక్కువ / మధ్యస్థం / ఎక్కువ, root cause in Telugu, one recommended pesticide in Telugu, dosage per litre AND per acre in Telugu, spray timing in Telugu, immediate steps as a short array of concise Telugu bullets, and prevention steps in Telugu.
+4. Return ONLY valid JSON matching the schema. For dosage_per_liter include both the per-litre dose and the per-acre dose in the same string. For immediate_steps_te return a JSON array of concise Telugu bullets, not a paragraph. Do not wrap the JSON in markdown or extra text.`
 
 export async function POST(req: NextRequest) {
   const apiKey = process.env.GEMINI_API_KEY
@@ -192,11 +192,11 @@ export async function POST(req: NextRequest) {
       recommended_pesticide_te: String(parsed.recommended_pesticide_te || ''),
       dosage_per_liter: String(parsed.dosage_per_liter || ''),
       spray_timing_te: String(parsed.spray_timing_te || ''),
-      immediate_steps_te: String(parsed.immediate_steps_te || ''),
+      immediate_steps_te: Array.isArray(parsed.immediate_steps_te) && parsed.immediate_steps_te.every((s: unknown) => typeof s === 'string') ? parsed.immediate_steps_te as readonly string[] : ([] as readonly string[]),
       prevention_te: String(parsed.prevention_te || ''),
     }
 
-    if (raw.is_valid_crop && (hasVagueFallback(raw.disease_te) || hasVagueFallback(raw.recommended_pesticide_te) || hasVagueFallback(raw.immediate_steps_te) || hasVagueFallback(raw.prevention_te))) {
+    if (raw.is_valid_crop && (hasVagueFallback(raw.disease_te) || hasVagueFallback(raw.recommended_pesticide_te) || hasVagueFallback(raw.spray_timing_te) || hasVagueFallback(raw.prevention_te) || raw.immediate_steps_te.some(hasVagueFallback))) {
       return reply({ ok: false, success: false, message: 'Diagnosis service returned generic advice. Please retry with a clearer leaf photo.' }, 502)
     }
 
