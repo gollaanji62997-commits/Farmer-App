@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next'
-import { Inter, Noto_Sans_Telugu } from 'next/font/google'
+import { Inter, Noto_Sans_Telugu, Mulish, Instrument_Sans, Spline_Sans_Mono } from 'next/font/google'
 import { I18nProvider } from '@/components/providers/i18n-provider'
 import ServiceWorkerRegister from '@/components/common/ServiceWorkerRegister'
 import InstallAppBanner from '@/components/common/InstallAppBanner'
@@ -8,6 +8,9 @@ import './globals.css'
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' })
 const notoTelugu = Noto_Sans_Telugu({ subsets: ['telugu'], weight: ['400', '500', '600', '700'], variable: '--font-noto-telugu' })
+const mulish = Mulish({ subsets: ['latin'], variable: '--font-mulish' })
+const instrumentSans = Instrument_Sans({ subsets: ['latin'], variable: '--font-instrument-sans' })
+const splineSansMono = Spline_Sans_Mono({ subsets: ['latin'], variable: '--font-spline-sans-mono' })
 
 export const metadata: Metadata = {
   title: 'FreshFarm AI — Farmer Portal',
@@ -50,7 +53,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className={`${inter.variable} ${notoTelugu.variable} ${inter.className} font-sans pb-28`}>
+      <body className={`${inter.variable} ${notoTelugu.variable} ${mulish.variable} ${instrumentSans.variable} ${splineSansMono.variable} ${inter.className} font-sans pb-28`}>
         <I18nProvider>{children}</I18nProvider>
         <InstallAppBanner />
         <ServiceWorkerRegister />

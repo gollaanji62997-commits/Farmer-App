@@ -34,6 +34,7 @@ export default function AdminCommandCenterPage() {
   const [tab, setTab] = useState<Tab>('overview')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [alertsOpen, setAlertsOpen] = useState(false)
+  const [accessDenied, setAccessDenied] = useState(false)
 
   const [authState, setAuthState] = useState<AuthState>('loading')
 
@@ -172,6 +173,22 @@ export default function AdminCommandCenterPage() {
   useEffect(() => {
     if (authState === 'admin') loadAll()
   }, [authState])
+
+  const toggleAdminDrawer = () => setDrawerOpen((v) => !v)
+  const toggleAlertsPanel = () => setAlertsOpen((v) => !v)
+  const switchAdminTab = (t: Tab) => setTab(t)
+  const lockAdminSession = () => {
+    lockAndLogout()
+  }
+  const unlockAdminSession = () => {
+    setAuthState('loading')
+    // Re-run the auth check by reloading the page state.
+    window.location.reload()
+  }
+  const toggleAccessDenied = () => setAccessDenied((v) => !v)
+  const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'success') => {
+    notify(msg, undefined, type === 'error' ? 'error' : 'success')
+  }
 
   const lockAndLogout = async () => {
     try {
@@ -371,13 +388,13 @@ export default function AdminCommandCenterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F1F5F9] text-gray-900">
+    <div className="min-h-screen bg-[#F1F5F9] text-gray-900 font-[family-name:var(--font-mulish)]">
       {/* Header */}
       <header className="fixed top-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-30 bg-[#0F172A] text-white">
         <div className="flex items-center justify-between px-4 py-3">
           <button
             type="button"
-            onClick={() => setDrawerOpen(true)}
+            onClick={() => toggleAdminDrawer()}
             className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 text-white"
             aria-label="Open menu"
           >
@@ -396,7 +413,7 @@ export default function AdminCommandCenterPage() {
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setAlertsOpen((v) => !v)}
+              onClick={() => toggleAlertsPanel()}
               className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 text-white relative"
               aria-label="Alerts"
             >
@@ -409,7 +426,7 @@ export default function AdminCommandCenterPage() {
             </button>
             <button
               type="button"
-              onClick={lockAndLogout}
+              onClick={() => lockAdminSession()}
               className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 text-white"
               aria-label="Lock and logout"
             >
@@ -417,15 +434,18 @@ export default function AdminCommandCenterPage() {
             </button>
           </div>
         </div>
+      </header>
 
-        {/* Slide-down Live Alerts panel */}
-        {alertsOpen && (
-          <div className="border-t border-white/10 bg-[#0F172A] px-4 py-3 space-y-3 max-h-72 overflow-y-auto">
+      {/* Floating Live Alerts popover */}
+      {alertsOpen && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 px-4">
+          <div className="absolute inset-0 bg-black/40" onClick={() => toggleAlertsPanel()} />
+          <div className="relative w-full max-w-[430px] rounded-2xl bg-[#0F172A] text-white p-4 space-y-3 max-h-[70vh] overflow-y-auto shadow-xl">
             <div className="flex items-center justify-between">
               <p className="text-xs font-extrabold text-white">Live Alerts</p>
               <button
                 type="button"
-                onClick={() => setAlertsOpen(false)}
+                onClick={() => toggleAlertsPanel()}
                 className="text-white/70"
                 aria-label="Close alerts"
               >
@@ -454,8 +474,8 @@ export default function AdminCommandCenterPage() {
               ) : (
                 pendingDealersList.map((i) => (
                   <div key={i.id} className="rounded-xl bg-white/10 px-3 py-2">
-                    <p className="text-xs font-bold text-white truncate">{i.name || 'Dealer'}</p>
-                    <p className="text-[10px] text-white/60 truncate">{i.category || '—'} · {i.approval_status || 'pending'}</p>
+                    <p className="text-xs font-bold text-white truncate">{i.shop_name || i.name || 'Dealer'}</p>
+                    <p className="text-[10px] text-white/60 truncate">{i.location || i.district || i.category || '—'} · {i.approval_status || 'pending'}</p>
                   </div>
                 ))
               )}
@@ -475,15 +495,15 @@ export default function AdminCommandCenterPage() {
               )}
             </div>
           </div>
+          </div>
         )}
-      </header>
 
       {/* Drawer */}
       {drawerOpen && (
         <div className="fixed inset-0 z-50">
           <div
             className="absolute inset-0 bg-black/40"
-            onClick={() => setDrawerOpen(false)}
+            onClick={() => toggleAdminDrawer()}
           />
           <aside className="absolute left-0 top-0 bottom-0 w-72 max-w-[85vw] bg-[#0F172A] text-white p-4 overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
@@ -540,8 +560,6 @@ export default function AdminCommandCenterPage() {
         {!loading && tab === 'overview' && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
-              <KpiCard label="Today's Orders" value={todayCount} icon={CalendarDays} />
-              <KpiCard label="This Week Orders" value={weekCount} icon={CalendarDays} />
               <KpiCard label="All Orders" value={allCount} icon={ShoppingBag} />
               <KpiCard label="Locked Escrow" value={`₹${escrowSum.toLocaleString('en-IN')}`} icon={IndianRupee} />
               <KpiCard label="Pending Dealers" value={pendingDealers} icon={Store} />
@@ -572,16 +590,13 @@ export default function AdminCommandCenterPage() {
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-bold text-gray-900 truncate">
-                          {r.commodity || 'Commodity'}
+                          {r.commodity || r.crop_name || r.crop || 'Commodity'} — {r.district || r.market || r.state || '—'} — ₹{Number(r.modal_price ?? r.min_price ?? 0).toLocaleString('en-IN')}
                         </p>
                         <p className="text-[10px] text-gray-500 truncate">
                           {r.market || r.district || r.state || '—'}
                           {r.arrival_date ? ` · ${r.arrival_date}` : ''}
                         </p>
                       </div>
-                      <p className="text-sm font-extrabold text-[#0F172A] shrink-0">
-                        ₹{Number(r.modal_price ?? r.min_price ?? 0).toLocaleString('en-IN')}
-                      </p>
                     </div>
                   ))}
                 </div>
@@ -792,7 +807,7 @@ export default function AdminCommandCenterPage() {
               <button
                 key={t.key}
                 type="button"
-                onClick={() => setTab(t.key)}
+                onClick={() => switchAdminTab(t.key)}
                 className={`relative flex flex-col items-center justify-center gap-1 py-2 text-[10px] font-bold ${
                   active ? 'text-[#0F172A]' : 'text-gray-500'
                 }`}
