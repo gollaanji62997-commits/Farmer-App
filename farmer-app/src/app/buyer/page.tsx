@@ -540,8 +540,8 @@ export default function BuyerPage() {
             <div className="rounded-2xl bg-white p-4 shadow-sm border border-[#E2E8F0] space-y-2">
               <p className="text-sm font-extrabold text-[#0F172A]">Support</p>
               <div className="flex gap-2">
-                <a href={`https://wa.me/${process.env.NEXT_PUBLIC_SUPPORT_PHONE || '919000000000'}`} className="flex-1 h-10 rounded-full bg-[#25D366] text-white text-xs font-bold inline-flex items-center justify-center">WhatsApp</a>
-                <a href={`tel:${process.env.NEXT_PUBLIC_SUPPORT_PHONE || '919000000000'}`} className="flex-1 h-10 rounded-full bg-[#1E3A8A] text-white text-xs font-bold inline-flex items-center justify-center">Call</a>
+                <a href={`https://wa.me/${process.env.NEXT_PUBLIC_SUPPORT_PHONE || '919000000000'}?text=${encodeURIComponent('నమస్కారం FreshFarm AI సపోర్ట్, నాకు సహాయం కావాలి.')}`} className="flex-1 h-10 rounded-full bg-[#25D366] text-white text-xs font-bold inline-flex items-center justify-center">WhatsApp</a>
+                <a href={`tel:+${process.env.NEXT_PUBLIC_SUPPORT_PHONE || '919000000000'}`} className="flex-1 h-10 rounded-full bg-[#1E3A8A] text-white text-xs font-bold inline-flex items-center justify-center">Call</a>
               </div>
             </div>
           </div>
