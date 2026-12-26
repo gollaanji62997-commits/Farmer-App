@@ -6,8 +6,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
-import { AccessDeniedScreen } from '@/components/auth/AuthGuardScreens'
-import { useAdminStore } from '@/stores/admin-store'
 import { CheckCircle, Loader2, Save, Settings } from 'lucide-react'
 
 interface AdminSettings {
@@ -55,8 +53,6 @@ function ToggleSwitch({
 }
 
 export default function AdminSettingsPage() {
-  const admin = useAdminStore((s) => s.admin)
-  const isAuthenticated = useAdminStore((s) => s.isAuthenticated)
   const [settings, setSettings] = useState<AdminSettings>(DEFAULT_SETTINGS)
   const [loaded, setLoaded] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -75,10 +71,6 @@ export default function AdminSettingsPage() {
     }
     setLoaded(true)
   }, [])
-
-  if (!isAuthenticated || !admin) {
-    return <AccessDeniedScreen requiredRole="ADMIN" />
-  }
 
   const handleSave = () => {
     setError(null)
