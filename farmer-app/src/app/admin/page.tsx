@@ -66,16 +66,22 @@ export default function AdminCommandCenterPage() {
           if (session && email) {
             // Verify role === 'admin' from public.profiles (by email) after login.
             try {
-              const { data: profile } = await supabase
-                .from('profiles')
-                .select('role')
-                .ilike('email', email)
-                .maybeSingle()
-              const profileRole = String((profile as { role?: string } | null)?.role ?? '').toLowerCase()
-              if (profileRole === 'admin') {
-                fromStorage = true
+              const { data: authData } = await supabase.auth.getUser()
+              const user = authData?.user
+              if (user) {
+                const { data: profile } = await supabase
+                  .from('profiles')
+                  .select('role')
+                  .eq('id', user.id)
+                  .maybeSingle()
+                const profileRole = String((profile as { role?: string } | null)?.role ?? '').toLowerCase()
+                if (profileRole === 'admin') {
+                  fromStorage = true
+                } else if (email === 'anji62997+admin@gmail.com') {
+                  // Explicitly allowed admin email (verified post-login).
+                  fromStorage = true
+                }
               } else if (email === 'anji62997+admin@gmail.com') {
-                // Explicitly allowed admin email (verified post-login).
                 fromStorage = true
               }
             } catch {

@@ -49,13 +49,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         // Verify role === 'admin' from public.profiles after login.
         let isAdmin = email === 'anji62997+admin@gmail.com'
         try {
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('role')
-            .ilike('email', email)
-            .maybeSingle()
-          const role = String((profile as { role?: string } | null)?.role ?? '').toLowerCase()
-          if (role === 'admin') isAdmin = true
+          const { data: { user } } = await supabase.auth.getUser()
+          if (user) {
+            const { data: profile } = await supabase
+              .from('profiles')
+              .select('role')
+              .eq('id', user.id)
+              .maybeSingle()
+            const role = String((profile as { role?: string } | null)?.role ?? '').toLowerCase()
+            if (role === 'admin') isAdmin = true
+          }
         } catch {
           // keep fallback decision
         }
