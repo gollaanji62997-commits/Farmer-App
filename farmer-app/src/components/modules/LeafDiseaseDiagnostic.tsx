@@ -13,7 +13,8 @@ import {
   AlertTriangle,
   Volume2,
 } from 'lucide-react'
-import { useRouter } from 'next/navigation'
+import Image from 'next/image'
+import Link from 'next/link'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { type LanguageCode } from '@/lib/translations'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
@@ -208,7 +209,6 @@ async function appendNewScan(
 }
 
 export default function LeafDiseaseDiagnostic() {
-  const router = useRouter()
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
@@ -293,22 +293,22 @@ export default function LeafDiseaseDiagnostic() {
     setSelectedImage(selected)
   }, [setSelectedImage])
 
-  const speakText = useCallback((text: string, langCode: LanguageCode) => {
+  const speakDiagnosis = useCallback((text: string) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
     const synth = window.speechSynthesis
     const clean = String(text).trim()
     if (!clean) return
     synth.cancel()
     const utterance = new SpeechSynthesisUtterance(clean)
-    utterance.lang = langCode === 'te' ? 'te-IN' : 'en-IN'
+    utterance.lang = 'te-IN'
     const voices = synth.getVoices()
-    const chosen = voices.find((v) => v.lang?.toLowerCase().startsWith(utterance.lang.toLowerCase()))
+    const chosen = voices.find((v) => v.lang?.toLowerCase().startsWith('te-in'))
     if (chosen) utterance.voice = chosen
     synth.speak(utterance)
   }, [])
 
   const startReadAloud = useCallback(() => {
-    if (!diagnosis || !selectedLanguage) return
+    if (!diagnosis) return
     if (diagnosis.is_valid_crop) {
       const crop = selectedLanguage === 'te' ? diagnosis.crop_te : diagnosis.crop_en
       const disease = selectedLanguage === 'te' ? diagnosis.disease_te : diagnosis.disease_scientific
@@ -319,11 +319,11 @@ export default function LeafDiseaseDiagnostic() {
       if (typeof diagnosis.confidence === 'number') parts.push(`నమ్మకం: ${diagnosis.confidence} శాతం.`)
       if (cause) parts.push(cause)
       if (prevention) parts.push(prevention)
-      speakText(parts.join(' '), selectedLanguage)
+      speakDiagnosis(parts.join(' '))
     } else {
-      speakText(diagnosis.root_cause_te || 'ఇది పంట ఆకు కాదు.', selectedLanguage)
+      speakDiagnosis(diagnosis.root_cause_te || 'ఇది పంట ఆకు కాదు.')
     }
-  }, [diagnosis, selectedLanguage, speakText])
+  }, [diagnosis, selectedLanguage, speakDiagnosis])
 
   const analyzeLeaf = useCallback(async () => {
     if (!file) return
@@ -351,7 +351,7 @@ export default function LeafDiseaseDiagnostic() {
         })
         const data = await res.json().catch(() => null)
         if (!res.ok || !data?.success) {
-          setError((data?.error || data?.message) ? String(data.error || data.message) : 'సేవ అందుబాటులో లేదు. దయచేసి మళ్లీ ప్రయత్నించండి.')
+          setError(String(data?.error || data?.message || 'సేవ అందుబాటులో లేదు. దయచేసి మళ్లీ ప్రయత్నించండి.'))
           return
         }
         const result = data as DiagnosisResult
@@ -435,9 +435,9 @@ export default function LeafDiseaseDiagnostic() {
       <div className="h-1.5 bg-gradient-to-r from-emerald-400 to-emerald-600" />
       <CardHeader className="pb-3">
         <div className="flex items-center gap-2">
-          <Button type="button" variant="ghost" className="rounded-xl -ml-2 text-gray-600 hover:bg-gray-100" onClick={() => router.back()}>
+          <Link href="/" className="inline-flex items-center rounded-xl text-gray-600 hover:bg-gray-100 transition-colors">
             <Scan className="mr-1 h-4 w-4" />
-          </Button>
+          </Link>
           <div>
             <CardTitle className="text-lg font-bold text-gray-900">AI Crop Doctor</CardTitle>
             <p className="text-xs text-gray-500">పంట వైద్యుడు — ఆకు ఫోటో తీసి స్కాన్ చేయండి</p>
@@ -462,9 +462,9 @@ export default function LeafDiseaseDiagnostic() {
       </CardHeader>
       <CardContent className="space-y-4">
         {error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <div id="scan-error-card" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
             <p className="font-semibold">లోపం / Error</p>
-            <p className="mt-0.5">{error}</p>
+            <p id="scan-error-text" className="mt-0.5 break-words">{error}</p>
           </div>
         )}
 
@@ -472,7 +472,7 @@ export default function LeafDiseaseDiagnostic() {
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
             <Camera className="h-6 w-6" />
           </div>
-          <p className="mt-2 text-sm font-semibold text-gray-800">ఒక ఆకుపై కెమెరా చూపించండి / Point the camera at one leaf</p>
+          <p className="mt-2 text-sm font-semibold text-gray-800">ఒక ఆకుపై కెమెరా చూపించండి</p>
           <p className="mt-0.5 text-xs text-gray-500">ఫ్రెయిమ్ నింపండి, వెలుగు పెరిగించండి, స్థిరంగా ఉంచండి.</p>
 
           <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:justify-center">
@@ -485,7 +485,7 @@ export default function LeafDiseaseDiagnostic() {
               id="crop-camera-input"
               disabled={isAnalyzing || !!file}
             />
-            <label htmlFor="crop-camera-input" className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed">
+            <label htmlFor="crop-camera-input" className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed flex-1">
               <Camera className="h-4 w-4" />
               కెమెరా
             </label>
@@ -498,7 +498,7 @@ export default function LeafDiseaseDiagnostic() {
               id="crop-gallery-input"
               disabled={isAnalyzing || !!file}
             />
-            <label htmlFor="crop-gallery-input" className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-5 py-2 text-sm font-semibold text-gray-700 shadow-sm transition-colors hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed">
+            <label htmlFor="crop-gallery-input" className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-5 py-2 text-sm font-semibold text-gray-700 shadow-sm transition-colors hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed flex-1">
               <Camera className="h-4 w-4" />
               గ్యాలరీ
             </label>
@@ -520,16 +520,16 @@ export default function LeafDiseaseDiagnostic() {
 
         {preview && (
           <div className="relative overflow-hidden rounded-xl border border-gray-100 shadow-sm">
-            <img src={preview} alt="Leaf photo preview" className="h-48 w-full object-cover" />
+            <Image src={preview} alt="Leaf photo preview" className="h-48 w-full object-cover" width={1024} height={576} />
             <button type="button" onClick={resetImage} className="absolute right-2 top-2 flex items-center gap-1 rounded-lg border border-gray-100 bg-white/90 px-2 py-1 text-xs font-medium text-gray-600 shadow backdrop-blur-sm transition-colors hover:bg-white">
               <X className="h-3.5 w-3.5" />
-              మార్చు / తొలగించు
+              తొలగించు
             </button>
           </div>
         )}
 
         <div className="space-y-2">
-          <p className="text-xs font-semibold text-gray-600">పంట ఎంచుకోండి / Select Crop</p>
+          <p className="text-xs font-semibold text-gray-600">పంట ఎంచుకోండి</p>
           <div className="flex flex-wrap gap-2">
             {(['Auto-Detect', 'శనగ', 'టమాటా', 'మిర్చి', 'వరి', 'పత్తి'] as const).map((crop) => (
               <button
@@ -651,12 +651,12 @@ export default function LeafDiseaseDiagnostic() {
                     వినండి
                   </Button>
 
-                  <Button type="button" className="rounded-xl" onClick={() => router.push('/input-store')}>
+                  <Button type="button" className="rounded-xl" onClick={() => window.location.href = '/input-store'}>
                     <ShoppingBag className="mr-2 h-4 w-4" />
                     మందు కొనండి
                   </Button>
 
-                  <Button type="button" variant="outline" className="rounded-xl" onClick={() => router.push('/mandi')}>
+                  <Button type="button" variant="outline" className="rounded-xl" onClick={() => window.location.href = '/mandi-rates'}>
                     <Leaf className="mr-2 h-4 w-4" />
                     మండి ధరలు
                   </Button>
@@ -678,7 +678,17 @@ export default function LeafDiseaseDiagnostic() {
                   className={`group rounded-xl border overflow-hidden text-left transition-colors ${openHistoryId === scan.id ? 'border-emerald-600 ring-2 ring-emerald-600 ring-offset-2' : 'border-gray-100 hover:border-gray-300'}`}
                 >
                   <div className="aspect-[4/3] bg-gray-50">
-                    <img src={scan.imageBase64 ? `data:${scan.mimeType};base64,${scan.imageBase64}` : ''} alt="scan preview" className="h-full w-full object-cover" />
+                    {scan.imageBase64 ? (
+                      <Image
+                        src={`data:${scan.mimeType};base64,${scan.imageBase64}`}
+                        alt="scan preview"
+                        className="h-full w-full object-cover"
+                        width={400}
+                        height={300}
+                      />
+                    ) : (
+                      <div className="h-full w-full bg-gray-100" />
+                    )}
                   </div>
                   <div className="p-2">
                     <p className="text-xs font-bold text-gray-900 truncate">{langIsTe ? scan.crop_te : scan.crop_en}</p>
@@ -692,16 +702,16 @@ export default function LeafDiseaseDiagnostic() {
         )}
 
         <div className="space-y-2 pr-12 pb-6">
-          <Button type="button" variant="outline" className="w-full rounded-xl" onClick={() => router.push('/')}>
+          <Link href="/" className="inline-flex items-center w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100">
             <Scan className="mr-2 h-4 w-4" />
             ← కొత్త స్కాన్
-          </Button>
+          </Link>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" className="flex-1 min-w-[140px] rounded-xl" onClick={() => router.push('/mandi')}>
+            <Button type="button" variant="outline" className="flex-1 min-w-[140px] rounded-xl" onClick={() => window.location.href = '/mandi-rates'}>
               <Leaf className="mr-2 h-4 w-4" />
               మండి ధరలు
             </Button>
-            <Button type="button" className="flex-1 min-w-[140px] rounded-xl" onClick={() => router.push('/input-store')}>
+            <Button type="button" className="flex-1 min-w-[140px] rounded-xl" onClick={() => window.location.href = '/input-store'}>
               <ShoppingBag className="mr-2 h-4 w-4" />
               మందు కొనండి
             </Button>
@@ -718,8 +728,9 @@ const fmtSize = (bytes: number): string => {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
 
+
 const compressImageToBase64 = (file: File): Promise<string> =>
-  new Promise((resolve, reject) => {
+  new Promise<string>((resolve: (value: string | PromiseLike<string>) => void, reject: (reason?: unknown) => void) => {
     const img = new Image()
     const url = URL.createObjectURL(file)
     img.onload = () => {
