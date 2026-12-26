@@ -6,7 +6,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { uploadCropImage } from '@/lib/crops'
 import { isValidUuid } from '@/lib/utils'
-import { Mic, Pause, RotateCcw, Check, Volume2, X, Image as ImageIcon } from 'lucide-react'
+import { Mic, Volume2, X, Image as ImageIcon, MapPin, Loader2 } from 'lucide-react'
 
 type Lang = 'te' | 'en'
 
@@ -38,46 +38,24 @@ const CROP_MAP: Record<string, string> = {
 }
 
 const NUMBER_WORDS: Record<string, string> = {
-  zero: '0',
-  one: '1',
-  two: '2',
-  three: '3',
-  four: '4',
-  five: '5',
-  six: '6',
-  seven: '7',
-  eight: '8',
-  nine: '9',
-  ten: '10',
-  twenty: '20',
-  thirty: '30',
-  forty: '40',
-  fifty: '50',
-  sixty: '60',
-  seventy: '70',
-  eighty: '80',
-  ninety: '90',
-  hundred: '100',
-  ఒకటి: '1',
-  రెండు: '2',
-  మూడు: '3',
-  నాలుగు: '4',
-  ఐదు: '5',
-  ఆరు: '6',
-  ఏడు: '7',
-  ఎనిమిది: '8',
-  తొమ్మిది: '9',
-  పది: '10',
-  ఇరవై: '20',
-  ముప్పై: '30',
-  నలభై: '40',
-  యాభై: '50',
-  అరవై: '60',
-  డెబ్బై: '70',
-  ఎనభై: '80',
-  తొంభై: '90',
-  వంద: '100',
+  zero: '0', one: '1', two: '2', three: '3', four: '4', five: '5',
+  six: '6', seven: '7', eight: '8', nine: '9', ten: '10',
+  twenty: '20', thirty: '30', forty: '40', fifty: '50', sixty: '60',
+  seventy: '70', eighty: '80', ninety: '90', hundred: '100',
+  ఒకటి: '1', రెండు: '2', మూడు: '3', నాలుగు: '4', ఐదు: '5',
+  ఆరు: '6', ఏడు: '7', ఎనిమిది: '8', తొమ్మిది: '9', పది: '10',
+  ఇరవై: '20', ముప్పై: '30', నలభై: '40', యాభై: '50', అరవై: '60',
+  డెబ్బై: '70', ఎనభై: '80', తొంభై: '90', వంద: '100',
 }
+
+const CROP_CHIPS = [
+  { te: 'టమోటా', en: 'Tomato' },
+  { te: 'ఉల్లి', en: 'Onion' },
+  { te: 'మిర్చి', en: 'Chilli' },
+  { te: 'వరి', en: 'Paddy' },
+  { te: 'పత్తి', en: 'Cotton' },
+  { te: 'బంగాళాదుంప', en: 'Potato' },
+]
 
 function normalizeTranscript(text: string): string {
   const tokens = text.trim().split(/\s+/).filter(Boolean)
@@ -87,7 +65,6 @@ function normalizeTranscript(text: string): string {
     if (prev && prev.toLowerCase() === tok.toLowerCase()) continue
     out.push(tok)
   }
-  // also dedup repeated syllables inside a token like "టమోటాటమోటా"
   return out.join(' ')
 }
 
@@ -118,7 +95,6 @@ function parseTranscript(transcript: string): {
     }
   }
 
-  // quantity: number followed by kg/kilo/కిలో or first number
   let quantityKg: number | undefined
   const qtyMatch =
     numericText.match(/(\d+(?:\.\d+)?)\s*(?:kg|kgs|kilos?|కిలో|కిలోలు|కేజీ)/i) ||
@@ -126,22 +102,18 @@ function parseTranscript(transcript: string): {
     numericText.match(/(\d+(?:\.\d+)?)\s*(?:కేజీలు)/i)
   if (qtyMatch && qtyMatch[1]) quantityKg = parseFloat(qtyMatch[1])
 
-  // price: number near price keywords
   let pricePerKg: number | undefined
   const priceMatch =
     numericText.match(/(?:rs|₹|price|rupees?|రూపాయలు|ధర)\s*(\d+(?:\.\d+)?)/i) ||
     numericText.match(/(\d+(?:\.\d+)?)\s*(?:rs|₹|\/kg|రూపాయలు|rupees?)/i)
   if (priceMatch && priceMatch[1]) pricePerKg = parseFloat(priceMatch[1])
 
-  // if only one number present and quantity missing, use it for quantity
   const nums = numericText.match(/\d+(?:\.\d+)?/g) || []
   if (quantityKg === undefined && nums.length > 0 && nums[0]) quantityKg = parseFloat(nums[0])
   if (pricePerKg === undefined && nums.length > 1 && nums[1]) pricePerKg = parseFloat(nums[1])
 
-  // village extraction: keyword before or after name
   let village: string | undefined
-  const villageMatch =
-    cleaned.match(/(?:village|గ్రామం|location|ప్రాంతం|ఊరు|place)\s+([A-Za-z\u0C00-\u0C7F]+)/i)
+  const villageMatch = cleaned.match(/(?:village|గ్రామం|location|ప్రాంతం|ఊరు|place)\s+([A-Za-z\u0C00-\u0C7F]+)/i)
   if (villageMatch && villageMatch[1]) village = villageMatch[1]
   else {
     const villageMatch2 = cleaned.match(/([A-Za-z\u0C00-\u0C7F]+)\s+(?:village|గ్రామం|ఊరు)/i)
@@ -156,7 +128,6 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
   const [lang, setLang] = useState<Lang>('te')
   const [supported, setSupported] = useState(true)
   const [listening, setListening] = useState(false)
-  const [paused, setPaused] = useState(false)
   const [transcript, setTranscript] = useState('')
   const [interim, setInterim] = useState('')
   const [reviewMode, setReviewMode] = useState(false)
@@ -173,11 +144,10 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [gpsLoading, setGpsLoading] = useState(false)
 
   const recognitionRef = useRef<any>(null)
-  const shouldListenRef = useRef(false)
   const transcriptRef = useRef('')
-  const sessionBaseRef = useRef('')
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -189,8 +159,7 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
     const rec = new SR()
     rec.continuous = true
     rec.interimResults = true
-    rec.lang = lang === 'te' ? 'te-IN' : 'en-IN'
-
+    rec.lang = 'te-IN'
     rec.onresult = (e: any) => {
       let currentFinal = ''
       let interimChunk = ''
@@ -199,172 +168,127 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
         if (res.isFinal) currentFinal += res[0].transcript + ' '
         else interimChunk += res[0].transcript
       }
-      const base = sessionBaseRef.current
-      transcriptRef.current = [base, currentFinal.trim()].filter(Boolean).join(' ').trim()
+      transcriptRef.current = currentFinal.trim()
       setTranscript(transcriptRef.current)
       setInterim(interimChunk.trim())
     }
-
     rec.onerror = (e: any) => {
       if (e?.error === 'not-allowed') {
-        setError(
-          lang === 'te'
-            ? 'మైక్రోఫోన్ అనుమతి లేదు. బ్రౌజర్ సెట్టింగ్స్ లో అనుమతి ఇవ్వండి.'
-            : 'Microphone permission denied. Please allow it in browser settings.',
-        )
+        setError(lang === 'te' ? 'మైక్రోఫోన్ అనుమతి లేదు.' : 'Microphone permission denied.')
       }
     }
-
     rec.onend = () => {
       setListening(false)
       setInterim('')
     }
-
     recognitionRef.current = rec
-
     return () => {
-      try {
-        rec.stop()
-      } catch {
-        // ignore
-      }
+      try { rec.stop() } catch { /* ignore */ }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lang])
+  }, [])
 
-  // keep rec.lang in sync
-  useEffect(() => {
-    if (recognitionRef.current) {
-      recognitionRef.current.lang = lang === 'te' ? 'te-IN' : 'en-IN'
-    }
-  }, [lang])
-
-  const startListening = () => {
+  const simulateSpeakAgain = () => {
     setError('')
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel()
-      } catch {
-        // ignore
-      }
-    }
-    sessionBaseRef.current = transcriptRef.current
-    setInterim('')
-    setListening(true)
-    try {
-      recognitionRef.current?.start()
-    } catch {
-      setListening(false)
-    }
-  }
-
-  const pauseListening = () => {
-    setListening(false)
-    try {
-      recognitionRef.current?.stop()
-    } catch {
-      // ignore
-    }
-  }
-
-  const resumeListening = () => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel()
-      } catch {
-        // ignore
-      }
-    }
-    sessionBaseRef.current = transcriptRef.current
-    setInterim('')
-    setListening(true)
-    try {
-      recognitionRef.current?.start()
-    } catch {
-      setListening(false)
-    }
-  }
-
-  const retryListening = () => {
-    transcriptRef.current = ''
-    sessionBaseRef.current = ''
-    setTranscript('')
-    setInterim('')
-    setCrop('')
-    setQuantityKg('')
-    setPricePerKg('')
-    setVillage('')
-    setImageFile(null)
-    setImagePreview(null)
-    setReviewMode(false)
-    setSaved(false)
-    setError('')
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel()
-      } catch {
-        // ignore
-      }
-    }
-    try {
-      recognitionRef.current?.stop()
-    } catch {
-      // ignore
-    }
-    setTimeout(() => {
-      sessionBaseRef.current = ''
-      setListening(true)
-      try {
-        recognitionRef.current?.start()
-      } catch {
-        setListening(false)
-      }
-    }, 200)
-  }
-
-  const stopAndDone = async () => {
-    setListening(false)
-    setInterim('')
-    try {
-      recognitionRef.current?.stop()
-    } catch {
-      // ignore
-    }
-    const fullTranscript = transcriptRef.current.trim()
-    if (!fullTranscript) {
-      setReviewMode(true)
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    if (!SR) {
+      setSupported(false)
       return
     }
-    setParsing(true)
-    try {
-      const res = await fetch('/api/parse-voice-listing', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transcript: fullTranscript }),
-      })
-      const data = await res.json().catch(() => null)
-      if (res.ok && data) {
-        if (data.cropName) setCrop(data.cropName)
-        if (data.quantity !== null && data.quantity !== undefined) setQuantityKg(String(data.quantity))
-        if (data.pricePerUnit !== null && data.pricePerUnit !== undefined) setPricePerKg(String(data.pricePerUnit))
-        if (data.village) setVillage(data.village)
+    setListening(true)
+    setInterim('')
+    const rec = new SR()
+    rec.lang = 'te-IN'
+    rec.continuous = false
+    rec.interimResults = true
+    let finalText = ''
+    rec.onresult = (e: any) => {
+      let interimChunk = ''
+      for (let i = 0; i < e.results.length; i++) {
+        const res = e.results[i]
+        if (res.isFinal) finalText += res[0].transcript + ' '
+        else interimChunk += res[0].transcript
       }
-    } catch {
-      // ignore parsing errors; user can edit manually
-    } finally {
-      setParsing(false)
-      setConfirmed(false)
+      setTranscript(finalText.trim())
+      setInterim(interimChunk.trim())
+    }
+    rec.onerror = (e: any) => {
+      if (e?.error === 'not-allowed') {
+        setError(lang === 'te' ? 'మైక్రోఫోన్ అనుమతి లేదు.' : 'Microphone permission denied.')
+      }
+    }
+    rec.onend = () => {
+      setListening(false)
+      setInterim('')
+      const parsed = parseTranscript(finalText || transcript)
+      if (parsed.crop) setCrop(parsed.crop)
+      if (parsed.quantityKg !== undefined) setQuantityKg(String(parsed.quantityKg))
+      if (parsed.pricePerKg !== undefined) setPricePerKg(String(parsed.pricePerKg))
+      if (parsed.village) setVillage(parsed.village)
       setReviewMode(true)
+    }
+    try {
+      rec.start()
+    } catch {
+      setListening(false)
     }
   }
 
-  const appendSpeak = () => {
-    // allow speaking again without losing fields
-    setReviewMode(false)
-    startListening()
+  const fillGpsLocation = () => {
+    setError('')
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setError(lang === 'te' ? 'GPS మద్దతు లేదు.' : 'Geolocation not supported.')
+      return
+    }
+    setGpsLoading(true)
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const { latitude, longitude } = pos.coords
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`,
+          )
+          const data = await res.json().catch(() => null)
+          const addr = (data?.address ?? {}) as Record<string, string>
+          const name =
+            addr.village || addr.town || addr.city || addr.suburb || addr.hamlet || addr.county || ''
+          if (name) setVillage(name)
+          else setError(lang === 'te' ? 'ఊరు కనుగొనబడలేదు.' : 'Could not find village.')
+        } catch {
+          setError(lang === 'te' ? 'ఊరు పొందడంలో లోపం.' : 'Could not fetch location.')
+        } finally {
+          setGpsLoading(false)
+        }
+      },
+      (err) => {
+        setGpsLoading(false)
+        setError(err?.message || (lang === 'te' ? 'GPS లోపం.' : 'GPS error.'))
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    )
   }
 
-  const handleSave = async () => {
+  const readBack = () => {
+    const q = parseFloat(quantityKg) || 0
+    const p = parseFloat(pricePerKg) || 0
+    const total = q * p
+    const text =
+      lang === 'te'
+        ? `${crop}. పరిమాణం ${q} కిలోలు. ధర ${p} రూపాయలు. గ్రామం ${village}. మొత్తం ${total} రూపాయలు.`
+        : `${crop}. Quantity ${q} kg. Price ${p} rupees per kg. Village ${village}. Total ${total} rupees.`
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel()
+        const u = new SpeechSynthesisUtterance(text)
+        u.lang = lang === 'te' ? 'te-IN' : 'en-IN'
+        window.speechSynthesis.speak(u)
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  const submitCropListing = async () => {
     setError('')
     const q = parseFloat(quantityKg)
     const p = parseFloat(pricePerKg)
@@ -423,7 +347,6 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
         if (imageUrl) cropPayload.image_url = imageUrl
         if (farmerId && isValidUuid(farmerId)) cropPayload.farmer_id = farmerId
 
-        // Insert, retrying without any column the database does not have.
         let cropData: any = null
         let cropError: any = null
         let currentCropPayload: Record<string, unknown> = { ...cropPayload }
@@ -507,42 +430,20 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
     }
   }
 
-  const readBack = () => {
-    const q = parseFloat(quantityKg) || 0
-    const p = parseFloat(pricePerKg) || 0
-    const total = q * p
-    const text =
-      lang === 'te'
-        ? `${crop}. పరిమాణం ${q} కిలోలు. ధర ${p} రూపాయలు. గ్రామం ${village}. మొత్తం ${total} రూపాయలు.`
-        : `${crop}. Quantity ${q} kg. Price ${p} rupees per kg. Village ${village}. Total ${total} rupees.`
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel()
-        const u = new SpeechSynthesisUtterance(text)
-        u.lang = lang === 'te' ? 'te-IN' : 'en-IN'
-        window.speechSynthesis.speak(u)
-      } catch {
-        // ignore
-      }
-    }
-  }
-
   if (!open) return null
 
   const total = (parseFloat(quantityKg) || 0) * (parseFloat(pricePerKg) || 0)
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-lg rounded-2xl bg-white shadow-lg border border-gray-100 p-5 space-y-4 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <p className="text-lg font-extrabold text-gray-900">
-            🎙️ {lang === 'te' ? 'మాట్లాడి అమ్మండి' : 'Speak to Sell'}
-          </p>
+      <div className="w-full max-w-lg rounded-2xl bg-white shadow-lg border border-gray-100 overflow-hidden max-h-[90vh] overflow-y-auto">
+        <div className="bg-[#1B4D3E] text-white px-4 py-3 flex items-center justify-between">
+          <p className="text-lg font-extrabold">🎙️ మాట్లాడి అమ్మండి</p>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setLang((l) => (l === 'te' ? 'en' : 'te'))}
-              className="h-8 px-3 rounded-full border border-gray-200 text-xs font-bold"
+              className="h-8 px-3 rounded-full bg-white/20 text-xs font-bold"
             >
               {lang === 'te' ? 'EN' : 'TE'}
             </button>
@@ -550,7 +451,7 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
               <button
                 type="button"
                 onClick={onClose}
-                className="h-8 w-8 inline-flex items-center justify-center rounded-full border border-gray-200"
+                className="h-8 w-8 inline-flex items-center justify-center rounded-full bg-white/20"
                 aria-label="Close"
               >
                 <X className="h-4 w-4" />
@@ -559,215 +460,179 @@ export default function VoiceSellModal({ open = true, onClose, onSaved }: VoiceS
           </div>
         </div>
 
-        {!supported && (
-          <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-800">
-            {lang === 'te'
-              ? 'ఈ బ్రౌజర్ వాయిస్ గుర్తింపును సపోర్ట్ చేయదు. దయచేసి క్రింద మాన్యువల్‌గా వేయండి.'
-              : 'This browser does not support voice recognition. Please enter details manually below.'}
+        <div className="p-4 space-y-4">
+          {!supported && (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-800">
+              {lang === 'te'
+                ? 'ఈ బ్రౌజర్ వాయిస్ గుర్తింపును సపోర్ట్ చేయదు.'
+                : 'This browser does not support voice recognition.'}
+            </div>
+          )}
+
+          {/* 4-field voice summary grid */}
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl bg-gray-50 border border-gray-100 p-2">
+              <p className="text-[10px] text-gray-500">{lang === 'te' ? 'పంట' : 'Crop'}</p>
+              <p className="text-sm font-bold text-gray-900 truncate">{crop || '—'}</p>
+            </div>
+            <div className="rounded-xl bg-gray-50 border border-gray-100 p-2">
+              <p className="text-[10px] text-gray-500">{lang === 'te' ? 'పరిమాణం' : 'Qty (kg)'}</p>
+              <p className="text-sm font-bold text-gray-900 truncate">{quantityKg ? `${quantityKg} kg` : '—'}</p>
+            </div>
+            <div className="rounded-xl bg-gray-50 border border-gray-100 p-2">
+              <p className="text-[10px] text-gray-500">{lang === 'te' ? 'ధర' : 'Price'}</p>
+              <p className="text-sm font-bold text-gray-900 truncate">{pricePerKg ? `₹${pricePerKg}/kg` : '—'}</p>
+            </div>
+            <div className="rounded-xl bg-gray-50 border border-gray-100 p-2">
+              <p className="text-[10px] text-gray-500">{lang === 'te' ? 'ఊరు' : 'Village'}</p>
+              <p className="text-sm font-bold text-gray-900 truncate">{village || '—'}</p>
+            </div>
           </div>
-        )}
 
-        {supported && !reviewMode && (
-          <>
-            <div className="rounded-xl bg-gray-50 border border-gray-100 p-3 min-h-[80px] text-sm text-gray-700">
-              {transcript || interim ? (
-                <>
-                  <span>{transcript}</span>{' '}
-                  <span className="text-gray-400 italic">{interim}</span>
-                </>
-              ) : (
-                <span className="text-gray-400">
-                  {lang === 'te' ? 'మాట్లాడండి... (ఇక్కడ కనిపిస్తుంది)' : 'Start speaking... (text appears here)'}
-                </span>
-              )}
+          {/* inline amber missing-village warning */}
+          {!village && (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 p-2 text-xs text-amber-800">
+              {lang === 'te' ? 'ఊరు లేదు — GPS ఉపయోగించండి లేదా మాన్యువల్‌గా వేయండి.' : 'Village missing — use GPS or enter manually.'}
             </div>
+          )}
 
-            {!listening ? (
-              <button
-                type="button"
-                onClick={startListening}
-                className="w-full h-12 rounded-full bg-[#16A34A] text-white font-bold inline-flex items-center justify-center gap-2"
-              >
-                <Mic className="h-5 w-5" />
-                🎙️ {lang === 'te' ? 'మాట్లాడండి' : 'Start Speaking'}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={stopAndDone}
-                disabled={parsing}
-                className="w-full h-12 rounded-full bg-amber-500 text-white font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                <Check className="h-5 w-5" />
-                {parsing ? (lang === 'te' ? 'పార్స్ చేస్తున్నాం...' : 'Parsing...') : (lang === 'te' ? 'పూర్తి అయింది - నింపు' : 'Done / Stop')}
-              </button>
-            )}
-
-            {listening && (
-              <p className="text-xs text-center text-emerald-600 font-bold animate-pulse">
-                🔴 {lang === 'te' ? 'వింటోంది... (మీరు ఆపే వరకు ఆగదు)' : 'Listening... (will not auto-stop)'}
-              </p>
-            )}
-          </>
-        )}
-
-        {reviewMode && (
-          <div className="space-y-3">
-            <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 space-y-2">
-              <p className="text-sm font-bold text-gray-900">
-                {lang === 'te' ? 'సరిచూడండి (పంట, బరువు, ధర, ఊరు)' : 'Review (Crop, Weight, Price, Village)'}
-              </p>
-              <div className="grid gap-1 text-sm">
-                <div className={`rounded-lg px-3 py-2 ${!crop ? 'bg-amber-100 text-amber-800' : 'bg-white text-gray-800'}`}>
-                  {lang === 'te' ? 'పంట' : 'Crop'}: {crop || (lang === 'te' ? 'లేదు' : 'missing')}
-                </div>
-                <div className={`rounded-lg px-3 py-2 ${!quantityKg ? 'bg-amber-100 text-amber-800' : 'bg-white text-gray-800'}`}>
-                  {lang === 'te' ? 'బరువు' : 'Weight'}: {quantityKg ? `${quantityKg} kg` : (lang === 'te' ? 'లేదు' : 'missing')}
-                </div>
-                <div className={`rounded-lg px-3 py-2 ${!pricePerKg ? 'bg-amber-100 text-amber-800' : 'bg-white text-gray-800'}`}>
-                  {lang === 'te' ? 'ధర' : 'Price'}: {pricePerKg ? `₹${pricePerKg}/kg` : (lang === 'te' ? 'లేదు' : 'missing')}
-                </div>
-                <div className={`rounded-lg px-3 py-2 ${!village ? 'bg-amber-100 text-amber-800' : 'bg-white text-gray-800'}`}>
-                  {lang === 'te' ? 'ఊరు' : 'Village'}: {village || (lang === 'te' ? 'లేదు' : 'missing')}
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setConfirmed(true)}
-                  className="rounded-xl bg-[#16A34A] text-white px-3 py-2 text-xs font-bold"
-                >
-                  {lang === 'te' ? 'సరిగ్గా ఉంది (Confirm & Fill Form)' : 'Confirm & Fill Form (సరిగ్గా ఉంది)'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmed(true)}
-                  className="rounded-xl bg-gray-200 text-gray-800 px-3 py-2 text-xs font-bold"
-                >
-                  {lang === 'te' ? 'మార్చు (Edit Manually)' : 'Edit Manually (మార్చు)'}
-                </button>
-                <button
-                  type="button"
-                  onClick={retryListening}
-                  className="rounded-xl bg-amber-500 text-white px-3 py-2 text-xs font-bold"
-                >
-                  {lang === 'te' ? 'మళ్లీ చెప్పు (Speak Again)' : 'Speak Again (మళ్లీ చెప్పు)'}
-                </button>
-              </div>
-              {confirmed && (
-                <p className="text-xs text-emerald-700 font-bold">{lang === 'te' ? 'ధృవీకరించబడింది. క్రింద సవరించి సేవ్ చేయండి.' : 'Confirmed. Edit below and save.'}</p>
-              )}
+          {/* transcript */}
+          {(transcript || interim) && (
+            <div className="rounded-xl bg-gray-50 border border-gray-100 p-3 min-h-[60px] text-sm text-gray-700">
+              <span>{transcript}</span>{' '}
+              <span className="text-gray-400 italic">{interim}</span>
             </div>
-            <p className="text-sm font-bold text-gray-900">
-              {lang === 'te' ? 'సరిచూడండి & సవరించండి' : 'Review & Edit'}
-            </p>
-            <div className="grid gap-3">
-              <label className="text-xs font-bold text-gray-700">
-                {lang === 'te' ? 'పంట' : 'Crop'}
-                <input
-                  value={crop}
-                  onChange={(e) => setCrop(e.target.value)}
-                  className="mt-1 w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900"
-                />
-              </label>
-              <label className="text-xs font-bold text-gray-700">
-                {lang === 'te' ? 'పరిమాణం (kg)' : 'Quantity (kg)'}
-                <input
-                  type="number"
-                  value={quantityKg}
-                  onChange={(e) => setQuantityKg(e.target.value)}
-                  className="mt-1 w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900"
-                />
-              </label>
-              <label className="text-xs font-bold text-gray-700">
-                {lang === 'te' ? 'ధర (₹/kg)' : 'Price (₹/kg)'}
-                <input
-                  type="number"
-                  value={pricePerKg}
-                  onChange={(e) => setPricePerKg(e.target.value)}
-                  className="mt-1 w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900"
-                />
-              </label>
-              <label className="text-xs font-bold text-gray-700">
-                {lang === 'te' ? 'గ్రామం' : 'Village'}
-                <input
-                  value={village}
-                  onChange={(e) => setVillage(e.target.value)}
-                  className="mt-1 w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900"
-                />
-              </label>
-              <label className="text-xs font-bold text-gray-700">
-                {lang === 'te' ? 'చిత్రం (ఐచ్ఛికం)' : 'Image (optional)'}
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0] ?? null
-                    setImageFile(file)
-                    if (file) setImagePreview(URL.createObjectURL(file))
-                    else setImagePreview(null)
-                  }}
-                  className="mt-1 w-full text-sm text-gray-700"
-                />
-              </label>
-              {imagePreview && (
-                <div className="relative">
-                  <img src={imagePreview} alt="preview" className="h-32 w-full rounded-xl object-cover border border-gray-200" />
-                  <button
-                    type="button"
-                    onClick={() => { setImageFile(null); setImagePreview(null) }}
-                    className="absolute top-2 right-2 rounded-full bg-white/80 p-1 text-gray-700"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
-              <div className="rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-800">
-                {lang === 'te' ? 'అంచనా మొత్తం' : 'Estimated Total'}: ₹{total.toFixed(0)}
-              </div>
-            </div>
+          )}
 
+          {/* Speak button */}
+          <button
+            type="button"
+            onClick={simulateSpeakAgain}
+            disabled={listening}
+            className="w-full h-12 rounded-full bg-[#1B4D3E] text-white font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            <Mic className="h-5 w-5" />
+            {listening
+              ? (lang === 'te' ? 'వింటోంది...' : 'Listening...')
+              : (lang === 'te' ? 'మాట్లాడండి' : 'Speak')}
+          </button>
+
+          {/* quick-tap Telugu crop chips */}
+          <div>
+            <p className="text-xs font-bold text-gray-700 mb-1">{lang === 'te' ? 'పంట ఎంచుకోండి' : 'Quick crops'}</p>
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={readBack}
-                className="inline-flex items-center gap-2 text-sm font-bold text-[#16A34A]"
-              >
-                <Volume2 className="h-4 w-4" /> 🔊 {lang === 'te' ? 'వినండి' : 'Read Back'}
-              </button>
-              <button
-                type="button"
-                onClick={appendSpeak}
-                className="inline-flex items-center gap-2 text-sm font-bold text-gray-700"
-              >
-                <Mic className="h-4 w-4" /> {lang === 'te' ? 'మళ్లీ చెప్పు (జోడించు)' : 'Speak Again (Append)'}
-              </button>
+              {CROP_CHIPS.map((c) => (
+                <button
+                  key={c.en}
+                  type="button"
+                  onClick={() => setCrop(c.en)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold border ${
+                    crop === c.en ? 'bg-[#1B4D3E] text-white border-[#1B4D3E]' : 'bg-white text-gray-700 border-gray-200'
+                  }`}
+                >
+                  {c.te}
+                </button>
+              ))}
             </div>
-
-            {error && <p className="text-sm text-red-600">{error}</p>}
-
-            {saved ? (
-              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-sm font-bold text-emerald-700">
-                ✅ {lang === 'te' ? 'పంట విజయవంతంగా లిస్ట్ చేయబడింది!' : 'Listing saved successfully!'}
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSave}
-                disabled={saving}
-                className="w-full h-12 rounded-full bg-[#16A34A] text-white font-bold disabled:opacity-50"
-              >
-                {saving
-                  ? lang === 'te'
-                    ? 'సేవ్ చేస్తున్నాం...'
-                    : 'Saving...'
-                  : lang === 'te'
-                  ? 'పంటను లిస్ట్ చేయి'
-                  : 'Save Listing'}
-              </button>
-            )}
           </div>
-        )}
+
+          {/* 2-column qty/price inputs */}
+          <div className="grid grid-cols-2 gap-3">
+            <label className="text-xs font-bold text-gray-700">
+              {lang === 'te' ? 'పరిమాణం (kg)' : 'Quantity (kg)'}
+              <input
+                type="number"
+                value={quantityKg}
+                onChange={(e) => setQuantityKg(e.target.value)}
+                className="mt-1 w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900"
+              />
+            </label>
+            <label className="text-xs font-bold text-gray-700">
+              {lang === 'te' ? 'ధర (₹/kg)' : 'Price (₹/kg)'}
+              <input
+                type="number"
+                value={pricePerKg}
+                onChange={(e) => setPricePerKg(e.target.value)}
+                className="mt-1 w-full h-11 rounded-xl border border-gray-200 px-3 text-gray-900"
+              />
+            </label>
+          </div>
+
+          {/* village input + GPS */}
+          <div className="flex gap-2">
+            <input
+              value={village}
+              onChange={(e) => setVillage(e.target.value)}
+              placeholder={lang === 'te' ? 'ఊరు' : 'Village'}
+              className="flex-1 h-11 rounded-xl border border-gray-200 px-3 text-gray-900"
+            />
+            <button
+              type="button"
+              onClick={fillGpsLocation}
+              disabled={gpsLoading}
+              className="h-11 px-3 rounded-xl bg-gray-100 text-gray-800 font-bold inline-flex items-center gap-1 disabled:opacity-50"
+            >
+              {gpsLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <MapPin className="h-4 w-4" />}
+              GPS
+            </button>
+          </div>
+
+          {/* dashed photo upload card */}
+          <label className="block border-2 border-dashed border-gray-300 rounded-xl p-4 text-center cursor-pointer">
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null
+                setImageFile(file)
+                if (file) setImagePreview(URL.createObjectURL(file))
+                else setImagePreview(null)
+              }}
+            />
+            {imagePreview ? (
+              <img src={imagePreview} alt="preview" className="h-32 w-full rounded-xl object-cover" />
+            ) : (
+              <div className="flex flex-col items-center gap-1 text-gray-500">
+                <ImageIcon className="h-6 w-6" />
+                <span className="text-xs font-bold">{lang === 'te' ? 'ఫోటో అప్లోడ్ (ఐచ్ఛికం)' : 'Upload photo (optional)'}</span>
+              </div>
+            )}
+          </label>
+
+          {/* live estimated total */}
+          <div className="rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-800">
+            {lang === 'te' ? 'అంచనా మొత్తం' : 'Estimated Total'}: ₹{total.toFixed(0)}
+          </div>
+
+          {/* Read Aloud button */}
+          <button
+            type="button"
+            onClick={readBack}
+            className="inline-flex items-center gap-2 text-sm font-bold text-[#1B4D3E]"
+          >
+            <Volume2 className="h-4 w-4" /> 🔊 {lang === 'te' ? 'వినండి (Read Aloud)' : 'Read Aloud'}
+          </button>
+
+          {error && <p className="text-sm text-red-600">{error}</p>}
+
+          {saved ? (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-sm font-bold text-emerald-700">
+              ✅ {lang === 'te' ? 'పంట విజయవంతంగా లిస్ట్ చేయబడింది!' : 'Listing saved successfully!'}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={submitCropListing}
+              disabled={saving}
+              className="w-full h-12 rounded-full bg-[#16A34A] text-white font-bold disabled:opacity-50"
+            >
+              {saving
+                ? (lang === 'te' ? 'సేవ్ చేస్తున్నాం...' : 'Saving...')
+                : (lang === 'te' ? 'పంటను లిస్ట్ చేయి' : 'Save Listing')}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   )
