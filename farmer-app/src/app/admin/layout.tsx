@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { useAdminStore } from '@/stores/admin-store'
+import { supabase } from '@/lib/supabase'
 import AppSplash from '@/components/common/AppSplash'
 import NotificationBell from '@/components/common/NotificationBell'
 import { Toaster } from '@/components/ui/toaster'
@@ -30,23 +31,52 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [sessionOk, setSessionOk] = useState<boolean | null>(null)
 
   useEffect(() => {
-    try {
-      const session = localStorage.getItem('ff_admin_session') === 'true'
-      const email = (localStorage.getItem('ff_admin_email') || '').toLowerCase()
-      const allowed = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || 'admin@freshfarm.ai').trim().toLowerCase()
-      if (session && email && email === allowed) {
-        setSessionOk(true)
-      } else {
-        try {
-          localStorage.removeItem('ff_admin_session')
-          localStorage.removeItem('ff_admin_email')
-        } catch {
-          // ignore
+    let active = true
+    const check = async () => {
+      try {
+        const session = localStorage.getItem('ff_admin_session') === 'true'
+        const email = (localStorage.getItem('ff_admin_email') || '').toLowerCase().trim()
+        if (!session || !email) {
+          try {
+            localStorage.removeItem('ff_admin_session')
+            localStorage.removeItem('ff_admin_email')
+          } catch {
+            // ignore
+          }
+          if (active) setSessionOk(false)
+          return
         }
-        setSessionOk(false)
+        // Verify role === 'admin' from public.profiles after login.
+        let isAdmin = email === 'anji62997+admin@gmail.com'
+        try {
+          const { data: profile } = await supabase
+            .from('profiles')
+            .select('role')
+            .ilike('email', email)
+            .maybeSingle()
+          const role = String((profile as { role?: string } | null)?.role ?? '').toLowerCase()
+          if (role === 'admin') isAdmin = true
+        } catch {
+          // keep fallback decision
+        }
+        if (!isAdmin) {
+          try {
+            localStorage.removeItem('ff_admin_session')
+            localStorage.removeItem('ff_admin_email')
+          } catch {
+            // ignore
+          }
+          if (active) setSessionOk(false)
+          return
+        }
+        if (active) setSessionOk(true)
+      } catch {
+        if (active) setSessionOk(false)
       }
-    } catch {
-      setSessionOk(false)
+    }
+    check()
+    return () => {
+      active = false
     }
   }, [])
 
@@ -59,6 +89,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   if (pathname === '/admin/login') {
     return <>{children}</>
+  }
+
+  // The /admin Command Center handles its own RBAC gate and 403 screen.
+  if (pathname === '/admin') {
+    return (
+      <>
+        {children}
+        <Toaster />
+      </>
+    )
   }
 
   if (sessionOk === null) {
@@ -81,15 +121,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     { name: 'Analytics', href: '/admin/analytics', icon: BarChart3 },
     { name: 'Settings', href: '/admin/settings', icon: Settings },
   ]
-
-  if (pathname === '/admin') {
-    return (
-      <>
-        {children}
-        <Toaster />
-      </>
-    )
-  }
 
   return (
     <div className="min-h-screen bg-[#F5F3FF]">

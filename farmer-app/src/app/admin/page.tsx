@@ -9,11 +9,11 @@ import {
   Bell,
   LayoutDashboard,
   Users,
-  ShieldCheck,
   CreditCard,
   FileText,
   Settings,
   LogOut,
+  Lock,
   RefreshCw,
   Loader2,
   CheckCircle2,
@@ -22,19 +22,20 @@ import {
   ShoppingBag,
   IndianRupee,
   CalendarDays,
-  MapPin,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { notify } from '@/lib/notify'
-import { Toaster } from '@/components/ui/toaster'
-import NotificationBell from '@/components/common/NotificationBell'
 
 type Tab = 'overview' | 'dealers' | 'disputes' | 'analytics'
+type AuthState = 'loading' | 'admin' | 'denied'
 
 export default function AdminCommandCenterPage() {
   const router = useRouter()
   const [tab, setTab] = useState<Tab>('overview')
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [alertsOpen, setAlertsOpen] = useState(false)
+
+  const [authState, setAuthState] = useState<AuthState>('loading')
 
   const [orders, setOrders] = useState<any[]>([])
   const [disputes, setDisputes] = useState<any[]>([])
@@ -52,15 +53,68 @@ export default function AdminCommandCenterPage() {
   >(null)
   const [acting, setActing] = useState(false)
 
-  const logout = () => {
-    try {
-      localStorage.removeItem('ff_admin_session')
-      localStorage.removeItem('ff_admin_email')
-    } catch {
-      // ignore
+  // Strict RBAC: verify Supabase user role === 'admin'.
+  useEffect(() => {
+    let active = true
+    const check = async () => {
+      try {
+        // OTP-based admin session (admin login page).
+        let fromStorage = false
+        try {
+          const session = localStorage.getItem('ff_admin_session') === 'true'
+          const email = (localStorage.getItem('ff_admin_email') || '').toLowerCase().trim()
+          if (session && email) {
+            // Verify role === 'admin' from public.profiles (by email) after login.
+            try {
+              const { data: profile } = await supabase
+                .from('profiles')
+                .select('role')
+                .ilike('email', email)
+                .maybeSingle()
+              const profileRole = String((profile as { role?: string } | null)?.role ?? '').toLowerCase()
+              if (profileRole === 'admin') {
+                fromStorage = true
+              } else if (email === 'anji62997+admin@gmail.com') {
+                // Explicitly allowed admin email (verified post-login).
+                fromStorage = true
+              }
+            } catch {
+              // Fall back to the explicitly allowed admin email.
+              if (email === 'anji62997+admin@gmail.com') fromStorage = true
+            }
+          }
+        } catch {
+          // ignore
+        }
+        if (fromStorage) {
+          if (active) setAuthState('admin')
+          return
+        }
+
+        const { data: authData } = await supabase.auth.getUser()
+        const user = authData?.user
+        if (!user) {
+          if (active) setAuthState('denied')
+          return
+        }
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', user.id)
+          .maybeSingle()
+        const role = String(
+          (profile as { role?: string } | null)?.role ?? user.user_metadata?.role ?? '',
+        ).toLowerCase()
+        if (active) setAuthState(role === 'admin' ? 'admin' : 'denied')
+      } catch {
+        if (active) setAuthState('denied')
+      }
     }
-    router.replace('/admin/login')
-  }
+    check()
+    return () => {
+      active = false
+    }
+  }, [])
 
   const loadAll = async () => {
     setLoading(true)
@@ -111,15 +165,30 @@ export default function AdminCommandCenterPage() {
   }
 
   useEffect(() => {
-    loadAll()
-  }, [])
+    if (authState === 'admin') loadAll()
+  }, [authState])
+
+  const lockAndLogout = async () => {
+    try {
+      await supabase.auth.signOut()
+    } catch {
+      // ignore
+    }
+    try {
+      localStorage.removeItem('ff_admin_session')
+      localStorage.removeItem('ff_admin_email')
+    } catch {
+      // ignore
+    }
+    router.replace('/admin/login')
+  }
 
   const isEscrowHold = (o: any) => {
     const status = String(o?.status ?? '').toLowerCase()
     const payment = String(o?.payment_status ?? '').toLowerCase()
     return (
       payment === 'escrow_held' ||
-      payment.includes('escrow') && payment.includes('held') ||
+      (payment.includes('escrow') && payment.includes('held')) ||
       status === 'escrow protected' ||
       status === 'locked' ||
       status.includes('escrow hold') ||
@@ -154,6 +223,26 @@ export default function AdminCommandCenterPage() {
   const activeDisputes = disputes.filter(
     (d) => String(d?.status ?? '').toLowerCase() === 'open',
   ).length
+
+  const openDisputesList = disputes.filter(
+    (d) => String(d?.status ?? '').toLowerCase() === 'open',
+  )
+
+  const pendingDealersList = inputs.filter(
+    (i) => String(i?.approval_status ?? '').toLowerCase() === 'pending',
+  )
+
+  // Detect unusual mandi price drops from real mandi_rates rows.
+  const mandiDrops = mandi.filter((r) => {
+    const change = r?.price_change ?? r?.change ?? r?.change_percent ?? r?.percent_change
+    if (typeof change === 'number') return change < 0
+    if (typeof change === 'string') {
+      const n = Number(change)
+      if (!isNaN(n)) return n < 0
+    }
+    const trend = String(r?.trend ?? r?.direction ?? '').toLowerCase()
+    return trend === 'down' || trend === 'drop' || trend === 'falling'
+  })
 
   const updateInputStatus = async (id: string, status: string) => {
     try {
@@ -234,10 +323,10 @@ export default function AdminCommandCenterPage() {
 
   const drawerItems = [
     { label: 'Dashboard', icon: LayoutDashboard, href: '/admin/dashboard' },
-    { label: 'User & KYC', icon: Users, href: '/admin/users' },
+    { label: 'User & KYC Management', icon: Users, href: '/admin/users' },
     { label: 'Escrow Ledger', icon: CreditCard, href: '/admin/escrow' },
     { label: 'Audit Logs', icon: FileText, href: '/admin/reports' },
-    { label: 'Settings', icon: Settings, href: '/admin/settings' },
+    { label: 'System Settings', icon: Settings, href: '/admin/settings' },
   ]
 
   const bottomTabs = [
@@ -246,6 +335,35 @@ export default function AdminCommandCenterPage() {
     { key: 'disputes' as Tab, label: 'Disputes', icon: AlertTriangle, badge: activeDisputes },
     { key: 'analytics' as Tab, label: 'Analytics', icon: IndianRupee, badge: 0 },
   ]
+
+  // 403 screen
+  if (authState === 'loading') {
+    return (
+      <div className="min-h-screen bg-[#0F172A] flex items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-white" />
+      </div>
+    )
+  }
+
+  if (authState === 'denied') {
+    return (
+      <div className="min-h-screen bg-[#0F172A] text-white flex flex-col items-center justify-center px-6 text-center">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/10 border border-white/20 mb-4">
+          <Lock className="h-8 w-8 text-red-400" />
+        </div>
+        <p className="text-2xl font-extrabold">403 • Access Denied</p>
+        <p className="mt-2 text-sm text-white/70">Admin Only • Restricted Route</p>
+        <p className="mt-1 text-xs text-white/50">You do not have permission to view this page.</p>
+        <button
+          type="button"
+          onClick={() => router.replace('/')}
+          className="mt-6 h-11 px-6 rounded-full bg-white text-[#0F172A] text-sm font-bold"
+        >
+          Return Home
+        </button>
+      </div>
+    )
+  }
 
   return (
     <div className="min-h-screen bg-[#F1F5F9] text-gray-900">
@@ -261,24 +379,98 @@ export default function AdminCommandCenterPage() {
             <Menu className="h-5 w-5" />
           </button>
           <div className="text-center">
-            <p className="text-sm font-extrabold">Admin Command Center</p>
+            <p className="text-sm font-extrabold flex items-center justify-center gap-1.5">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+              Admin Command Center
+            </p>
             <p className="text-[10px] text-white/70 flex items-center justify-center gap-1">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-              Madanapalle, AP
+              RBAC: Ops Admin • Restricted
             </p>
           </div>
           <div className="flex items-center gap-1">
-            <NotificationBell role="admin" href="/admin/orders" />
             <button
               type="button"
-              onClick={logout}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 text-white"
-              aria-label="Logout"
+              onClick={() => setAlertsOpen((v) => !v)}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 text-white relative"
+              aria-label="Alerts"
             >
-              <LogOut className="h-5 w-5" />
+              <Bell className="h-5 w-5" />
+              {(openDisputesList.length + pendingDealersList.length + mandiDrops.length) > 0 && (
+                <span className="absolute -top-1 -right-1 h-4 min-w-4 px-1 rounded-full bg-red-500 text-[9px] font-bold flex items-center justify-center">
+                  {openDisputesList.length + pendingDealersList.length + mandiDrops.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={lockAndLogout}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 text-white"
+              aria-label="Lock and logout"
+            >
+              <Lock className="h-5 w-5" />
             </button>
           </div>
         </div>
+
+        {/* Slide-down Live Alerts panel */}
+        {alertsOpen && (
+          <div className="border-t border-white/10 bg-[#0F172A] px-4 py-3 space-y-3 max-h-72 overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-extrabold text-white">Live Alerts</p>
+              <button
+                type="button"
+                onClick={() => setAlertsOpen(false)}
+                className="text-white/70"
+                aria-label="Close alerts"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[10px] font-bold text-white/60 uppercase tracking-widest">Open Disputes</p>
+              {openDisputesList.length === 0 ? (
+                <p className="text-xs text-white/50">No open disputes.</p>
+              ) : (
+                openDisputesList.map((d) => (
+                  <div key={d.id} className="rounded-xl bg-white/10 px-3 py-2">
+                    <p className="text-xs font-bold text-white truncate">{d.subject || 'Dispute'} · #{d.order_id || d.id}</p>
+                    <p className="text-[10px] text-white/60 truncate">{d.reporter_name || 'Reporter'} · {d.status || 'open'}</p>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[10px] font-bold text-white/60 uppercase tracking-widest">Pending Dealers</p>
+              {pendingDealersList.length === 0 ? (
+                <p className="text-xs text-white/50">No pending dealers.</p>
+              ) : (
+                pendingDealersList.map((i) => (
+                  <div key={i.id} className="rounded-xl bg-white/10 px-3 py-2">
+                    <p className="text-xs font-bold text-white truncate">{i.name || 'Dealer'}</p>
+                    <p className="text-[10px] text-white/60 truncate">{i.category || '—'} · {i.approval_status || 'pending'}</p>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[10px] font-bold text-white/60 uppercase tracking-widest">Mandi Price Drops</p>
+              {mandiDrops.length === 0 ? (
+                <p className="text-xs text-white/50">No unusual mandi price drops detected.</p>
+              ) : (
+                mandiDrops.map((r) => (
+                  <div key={r.id} className="rounded-xl bg-white/10 px-3 py-2">
+                    <p className="text-xs font-bold text-white truncate">{r.commodity || 'Commodity'}</p>
+                    <p className="text-[10px] text-white/60 truncate">{r.market || r.district || '—'} · ₹{Number(r.modal_price ?? 0).toLocaleString('en-IN')}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Drawer */}
@@ -316,12 +508,12 @@ export default function AdminCommandCenterPage() {
                 type="button"
                 onClick={() => {
                   setDrawerOpen(false)
-                  logout()
+                  lockAndLogout()
                 }}
                 className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-red-300 hover:bg-white/10"
               >
                 <LogOut className="h-5 w-5" />
-                Logout
+                Lock &amp; Logout
               </button>
             </nav>
           </aside>
@@ -654,8 +846,6 @@ export default function AdminCommandCenterPage() {
           </div>
         </div>
       )}
-
-      <Toaster />
     </div>
   )
 }

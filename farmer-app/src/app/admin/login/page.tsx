@@ -4,17 +4,6 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Shield, Mail, ArrowRight, RefreshCw } from 'lucide-react'
 
-function getAllowedAdminEmail(): string {
-  const single = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || '').trim().toLowerCase()
-  if (single) return single
-  const plural = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || '').trim()
-  if (plural) {
-    const first = plural.split(',')[0]?.trim().toLowerCase()
-    if (first) return first
-  }
-  return 'admin@freshfarm.ai'
-}
-
 export default function AdminLoginPage() {
   const router = useRouter()
   const [step, setStep] = useState<'email' | 'otp'>('email')
@@ -47,12 +36,6 @@ export default function AdminLoginPage() {
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       setError('Enter a valid email. / చెల్లుబాటు అయ్యే ఇమెయిల్ వేయండి.')
-      return
-    }
-
-    const allowed = getAllowedAdminEmail()
-    if (trimmedEmail !== allowed) {
-      setError('Unauthorized admin email. / అనుమతి లేని admin email.')
       return
     }
 
@@ -121,8 +104,6 @@ export default function AdminLoginPage() {
     }
   }
 
-  const allowedEmail = getAllowedAdminEmail()
-
   return (
     <div className="min-h-screen bg-[#F4F7F5] flex items-center justify-center px-4 py-8">
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-sm border border-gray-100">
@@ -146,7 +127,7 @@ export default function AdminLoginPage() {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={allowedEmail}
+                  placeholder="anji62997+admin@gmail.com"
                   className="w-full h-12 rounded-xl border border-gray-200 bg-white focus:border-[#16A34A] focus:ring-2 focus:ring-emerald-100 outline-none text-gray-900 pl-10 pr-3"
                 />
               </div>
