@@ -72,7 +72,7 @@ Rules:
 export async function POST(req: NextRequest) {
   const apiKey = process.env.GEMINI_API_KEY
   if (!apiKey || !apiKey.trim()) {
-    return reply({ ok: false, success: false, message: 'AI diagnosis service is not configured. Please contact support.' }, 503)
+    return reply({ ok: false, success: false, error: 'AI diagnosis service is not configured. Please contact support.', message: 'AI diagnosis service is not configured. Please contact support.' }, 503)
   }
 
   let base64 = ''
@@ -85,13 +85,13 @@ export async function POST(req: NextRequest) {
       const form = await req.formData()
       const file = form.get('image') || form.get('file')
       if (!(file instanceof File)) {
-        return reply({ ok: false, success: false, message: 'No image file provided.' }, 400)
+        return reply({ ok: false, success: false, error: 'No image file provided.', message: 'No image file provided.' }, 400)
       }
       if (file.size === 0) {
-        return reply({ ok: false, success: false, message: 'Selected file is empty.' }, 400)
+        return reply({ ok: false, success: false, error: 'Selected file is empty.', message: 'Selected file is empty.' }, 400)
       }
       if (file.size > 8 * 1024 * 1024) {
-        return reply({ ok: false, success: false, message: 'Image is too large. Please choose an image under 8 MB.' }, 413)
+        return reply({ ok: false, success: false, error: 'Image is too large. Please choose an image under 8 MB.', message: 'Image is too large. Please choose an image under 8 MB.' }, 413)
       }
       if (!ALLOWED_MIME.includes(file.type)) {
         return reply({ ok: false, success: false, message: 'Unsupported image type. Please upload JPEG/PNG/WebP.' }, 400)
@@ -103,18 +103,18 @@ export async function POST(req: NextRequest) {
     } else {
       const body = await req.json().catch(() => null)
       if (!body || typeof body !== 'object') {
-        return reply({ ok: false, success: false, message: 'Invalid request body.' }, 400)
+        return reply({ ok: false, success: false, error: 'Invalid request body.', message: 'Invalid request body.' }, 400)
       }
       const image = (body as any).imageBase64 || (body as any).image
       if (!image || typeof image !== 'string') {
-        return reply({ ok: false, success: false, message: 'No image provided. Please upload a leaf photo.' }, 400)
+        return reply({ ok: false, success: false, error: 'No image provided. Please upload a leaf photo.', message: 'No image provided. Please upload a leaf photo.' }, 400)
       }
       base64 = stripDataUrlPrefix(image)
       if (!base64) {
-        return reply({ ok: false, success: false, message: 'Invalid image data.' }, 400)
+        return reply({ ok: false, success: false, error: 'Invalid image data.', message: 'Invalid image data.' }, 400)
       }
       if (base64.length > 4_000_000) {
-        return reply({ ok: false, success: false, message: 'Image is too large. Please choose a smaller photo.' }, 413)
+        return reply({ ok: false, success: false, error: 'Image is too large. Please choose a smaller photo.', message: 'Image is too large. Please choose a smaller photo.' }, 413)
       }
       const mt = (body as any).mimeType
       if (mt && typeof mt === 'string' && mt.trim()) {
@@ -128,7 +128,7 @@ export async function POST(req: NextRequest) {
     }
   } catch (err) {
     console.error('crop-doctor: request parse error', err)
-    return reply({ ok: false, success: false, message: 'Invalid request. Please retry.' }, 400)
+            return reply({ ok: false, success: false, error: 'Invalid request. Please retry.', message: 'Invalid request. Please retry.' }, 400)
   }
 
   const langHint =
@@ -155,7 +155,7 @@ export async function POST(req: NextRequest) {
     if (!res.ok) {
       const text = await res.text().catch(() => '')
       console.error('crop-doctor: gemini error', res.status, text)
-      return reply({ ok: false, success: false, message: 'Diagnosis service unavailable. Please retry.' }, 502)
+      return reply({ ok: false, success: false, error: 'Diagnosis service unavailable. Please retry.', message: 'Diagnosis service unavailable. Please retry.' }, 502)
     }
 
     const data = await res.json()
@@ -165,7 +165,7 @@ export async function POST(req: NextRequest) {
         .map((p: any) => p?.text || '')
         .join('') ?? ''
     if (!text) {
-      return reply({ ok: false, success: false, message: 'No diagnosis returned. Please retry.' }, 502)
+      return reply({ ok: false, success: false, error: 'No diagnosis returned. Please retry.', message: 'No diagnosis returned. Please retry.' }, 502)
     }
 
     let parsed: any
@@ -197,12 +197,12 @@ export async function POST(req: NextRequest) {
     }
 
     if (raw.is_valid_crop && (hasVagueFallback(raw.disease_te) || hasVagueFallback(raw.recommended_pesticide_te) || hasVagueFallback(raw.spray_timing_te) || hasVagueFallback(raw.prevention_te) || raw.immediate_steps_te.some(hasVagueFallback))) {
-      return reply({ ok: false, success: false, message: 'Diagnosis service returned generic advice. Please retry with a clearer leaf photo.' }, 502)
+      return reply({ ok: false, success: false, error: 'Diagnosis service returned generic advice. Please retry with a clearer leaf photo.', message: 'Diagnosis service returned generic advice. Please retry with a clearer leaf photo.' }, 502)
     }
 
     return reply({ ok: true, success: true, ...raw })
   } catch (err) {
     console.error('crop-doctor: exception', err)
-    return reply({ ok: false, success: false, message: 'Diagnosis service failed. Please retry.' }, 502)
+    return reply({ ok: false, success: false, error: 'Diagnosis service failed. Please retry.', message: 'Diagnosis service failed. Please retry.' }, 502)
   }
 }
