@@ -143,10 +143,11 @@ export default function MarketplacePage() {
   const [buyerCoords, setBuyerCoords] = useState<BuyerCoords>(null)
 
   const [directOrderCrop, setDirectOrderCrop] = useState<MarketplaceCrop | null>(null)
+  const [orderReceipt, setOrderReceipt] = useState<{ id: string; code: string } | null>(null)
   const [orderQty, setOrderQty] = useState('1')
   const [placingOrder, setPlacingOrder] = useState(false)
 
-  const loadCrops = useCallback(async () => {
+  const loadLiveMarketplace = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
@@ -161,8 +162,8 @@ export default function MarketplacePage() {
   }, [])
 
   useEffect(() => {
-    loadCrops()
-  }, [loadCrops])
+    loadLiveMarketplace()
+  }, [loadLiveMarketplace])
 
   // Real-time updates for the crops table.
   useEffect(() => {
@@ -170,13 +171,13 @@ export default function MarketplacePage() {
     const channel = supabase
       .channel('marketplace-crops')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'crops' }, () => {
-        loadCrops()
+        loadLiveMarketplace()
       })
       .subscribe()
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [loadCrops])
+  }, [loadLiveMarketplace])
 
   // Load live mandi wholesale prices (Agmarknet route).
   useEffect(() => {
@@ -266,7 +267,7 @@ export default function MarketplacePage() {
     }
   }
 
-  const placeDirectOrder = async () => {
+  const placeRealOrder = async () => {
     if (!directOrderCrop) return
     const crop = directOrderCrop
     const qty = Math.max(1, parseFloat(orderQty) || 1)
@@ -301,7 +302,7 @@ export default function MarketplacePage() {
         quantity_kg: qty,
         total_price: price * qty,
         total_amount: price * qty,
-        status: 'pending',
+        status: 'Pending',
         delivery_address: crop.village || '',
         crop_name: crop.crop_name,
         farmer_name: crop.farmer_display_name,
@@ -328,6 +329,15 @@ export default function MarketplacePage() {
         throw new Error(data?.error || 'Could not place order')
       }
 
+      const dbOrder = Array.isArray(data.orders) ? data.orders[0] : null
+      const shortCode = dbOrder?.order_code
+        ? `#${dbOrder.order_code}`
+        : dbOrder?.id
+        ? `#FF-2026-${String(dbOrder.id).slice(-4).toUpperCase()}`
+        : ''
+
+      setOrderReceipt({ id: String(dbOrder?.id || ''), code: shortCode })
+
       notify(
         lang === 'te' ? 'ఆర్డర్ ప్లేస్ అయ్యింది' : 'Order placed',
         lang === 'te'
@@ -336,7 +346,6 @@ export default function MarketplacePage() {
         'success',
       )
       setDirectOrderCrop(null)
-      window.location.href = '/orders'
     } catch (err) {
       console.error('Direct order error:', err)
       notify(
@@ -402,7 +411,7 @@ export default function MarketplacePage() {
           <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">{t('marketplace')}</h1>
           <p className="text-muted-foreground">{t('discoverFreshProduce')}</p>
         </div>
-        <Button variant="outline" size="sm" onClick={loadCrops} disabled={loading}>
+        <Button variant="outline" size="sm" onClick={loadLiveMarketplace} disabled={loading}>
           <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
           {lang === 'te' ? 'రిఫ్రెష్' : 'Refresh'}
         </Button>
@@ -466,7 +475,7 @@ export default function MarketplacePage() {
       {!loading && error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 flex items-center justify-between gap-3 flex-wrap">
           <span>{error}</span>
-          <Button variant="outline" size="sm" onClick={loadCrops}>
+          <Button variant="outline" size="sm" onClick={loadLiveMarketplace}>
             {lang === 'te' ? 'మళ్లీ ప్రయత్నించండి' : 'Try again'}
           </Button>
         </div>
@@ -803,7 +812,7 @@ export default function MarketplacePage() {
               <Button
                 type="button"
                 className="w-full"
-                onClick={placeDirectOrder}
+                onClick={placeRealOrder}
                 disabled={placingOrder}
               >
                 {placingOrder
@@ -818,6 +827,22 @@ export default function MarketplacePage() {
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Order confirmation modal */}
+      {orderReceipt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white shadow-lg border border-gray-100 p-5 space-y-3">
+            <p className="text-sm font-extrabold text-gray-900">{lang === 'te' ? 'ఆర్డర్ కన్ఫర్మేషన్' : 'Order Confirmation'}</p>
+            <p className="text-xs text-gray-600">Order ID: {orderReceipt.code}</p>
+            <button type="button" onClick={() => { window.location.href = '/orders' }} className="w-full h-10 rounded-full bg-[#1B4D3E] text-white text-xs font-bold">
+              {lang === 'te' ? 'My Orders లో చూడండి' : 'View in My Orders'}
+            </button>
+            <button type="button" onClick={() => setOrderReceipt(null)} className="w-full h-10 rounded-full border border-gray-200 text-gray-700 text-xs font-bold">
+              {lang === 'te' ? 'సరే' : 'OK'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
