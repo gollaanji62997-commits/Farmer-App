@@ -25,6 +25,7 @@ type TimelineEntry = { status: string; timestamp: string; note: string }
 
 type Order = {
   id: string
+  orderCode?: string
   buyerId: string
   farmerId: string
   escrowRefId: string
@@ -100,6 +101,7 @@ function mapRow(
   locationMap: Map<string, string> = new Map(),
 ): Order {
   const id = String(r.id ?? '')
+  const orderCode = typeof r.order_code === 'string' ? r.order_code : (typeof r.orderCode === 'string' ? r.orderCode : '')
   const cropId = r.crop_id === null || r.crop_id === undefined ? '' : String(r.crop_id)
   const cropName =
     (typeof r.crop_name === 'string' && r.crop_name) ||
@@ -149,6 +151,7 @@ function mapRow(
   const timeline: TimelineEntry[] = [{ status: 'Placed', timestamp: createdAt, note: 'Order loaded from database.' }]
   return {
     id,
+    orderCode,
     buyerId,
     farmerId,
     escrowRefId,
@@ -192,6 +195,7 @@ export default function OrdersPage() {
   const [expanded, setExpanded] = useState<string | null>(null)
 
   const [toast, setToast] = useState<string | null>(null)
+  const [refreshKey, setRefreshKey] = useState(0)
 
   const t = (te: string, en: string) => (lang === 'te' ? te : en)
 
@@ -223,7 +227,7 @@ export default function OrdersPage() {
       return
     }
     let active = true
-    const load = async () => {
+    const loadLiveOrders = async () => {
       setLoading(true)
       try {
         let uid = authUser?.id
@@ -305,11 +309,11 @@ export default function OrdersPage() {
         if (active) setLoading(false)
       }
     }
-    load()
+    void loadLiveOrders()
     return () => {
       active = false
     }
-  }, [authUser?.id, userId])
+  }, [authUser?.id, userId, refreshKey])
 
   useEffect(() => {
     if (!toast) return
@@ -333,6 +337,18 @@ export default function OrdersPage() {
     } catch (err) {
       console.error('order status update error:', err)
     }
+  }
+
+  const cancelOrder = async (orderId: string) => {
+    if (!isSupabaseConfigured) return
+    if (!isValidUuid(orderId)) return
+    try {
+      await supabase.from('orders').update({ status: 'Cancelled' }).eq('id', orderId)
+    } catch (err) {
+      console.error('order cancel error:', err)
+    }
+    setToast(t('ఆర్డర్ రద్దు చేయబడింది.', 'Order cancelled.'))
+    setRefreshKey((k) => k + 1)
   }
 
   const updateStatus = (orderId: string, newStatus: Order['status'], note: string) => {
@@ -505,7 +521,7 @@ export default function OrdersPage() {
 
   return (
     <div className="min-h-screen bg-[#F4F7F5] text-gray-900">
-      <header className="sticky top-0 z-30 bg-white border-b border-gray-100">
+      <header className="sticky top-0 z-30 bg-[#1B4D3E] text-white border-b border-[#1B4D3E]">
         <div className="flex items-center justify-between px-4 py-3 max-w-3xl mx-auto">
           <button
             type="button"
@@ -575,7 +591,7 @@ export default function OrdersPage() {
             <div key={o.id} className="rounded-2xl bg-white p-4 shadow-sm border border-gray-100 space-y-3">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm font-extrabold text-gray-900">#{o.id.slice(0, 6).toUpperCase()}</p>
+                  <p className="text-sm font-extrabold text-gray-900">#{o.orderCode || `FF-2026-${o.id.slice(-4).toUpperCase()}`}</p>
                   <p className="text-xs text-gray-500">{o.crop} • {o.quantityKg} kg • {o.village}</p>
                   <p className="text-[10px] text-gray-400">{o.farmerName} → {o.buyerName}</p>
                 </div>
@@ -610,8 +626,9 @@ export default function OrdersPage() {
               </div>
 
               {o.status === 'In Transit' && isBuyerView && (
-                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-sm font-extrabold text-[#16A34A]">
-                  {t('డెలివరీ OTP', 'Delivery OTP')}: {o.deliveryOtp}
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-sm font-extrabold text-[#16A34A] flex items-center justify-between gap-2">
+                  <span>{t('డెలివరీ OTP', 'Delivery OTP')}: {o.deliveryOtp}</span>
+                  <button type="button" onClick={() => { try { navigator.clipboard.writeText(o.deliveryOtp) } catch {} }} className="text-xs font-bold text-[#16A34A] border border-emerald-300 rounded-full px-2 py-1 bg-white">Copy</button>
                 </div>
               )}
               {o.status === 'In Transit' && !isBuyerView && (
@@ -628,13 +645,22 @@ export default function OrdersPage() {
 
               {/* Actions */}
               {o.status === 'Placed' && (
-                <button
-                  type="button"
-                  onClick={() => lockEscrow(o)}
-                  className="w-full h-10 rounded-full bg-[#7C3AED] text-white text-xs font-bold inline-flex items-center justify-center gap-1"
-                >
-                  <Lock className="h-3 w-3" /> {t('Escrow లో లాక్ చేయండి', 'Lock Payment in Escrow')}
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => lockEscrow(o)}
+                    className="flex-1 h-10 rounded-full bg-[#7C3AED] text-white text-xs font-bold inline-flex items-center justify-center gap-1"
+                  >
+                    <Lock className="h-3 w-3" /> {t('Escrow లో లాక్ చేయండి', 'Lock Payment in Escrow')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => cancelOrder(o.id)}
+                    className="flex-1 h-10 rounded-full border-2 border-red-500 text-red-600 text-xs font-bold"
+                  >
+                    {t('రద్దు చేయండి', 'Cancel Order')}
+                  </button>
+                </div>
               )}
               {o.status === 'Escrow Protected' && (
                 <div className="flex gap-2">
@@ -739,7 +765,7 @@ export default function OrdersPage() {
               </button>
             </div>
             <div className="rounded-xl bg-gray-50 p-3 space-y-1">
-              <p className="text-xs font-bold text-gray-900">Order ID: #{otpModal.id.slice(0, 6).toUpperCase()}</p>
+              <p className="text-xs font-bold text-gray-900">Order ID: #{otpModal.orderCode || `FF-2026-${otpModal.id.slice(-4).toUpperCase()}`}</p>
               <p className="text-xs text-gray-600">Crop: {otpModal.crop}</p>
             </div>
             <p className="text-xs text-gray-500">{t('4-అంకెల OTP వేయండి', 'Enter 4-digit OTP')}</p>
@@ -834,7 +860,7 @@ export default function OrdersPage() {
               </button>
             </div>
             <div className="text-xs space-y-1">
-              <p>Order ID: #{printOrder.id.slice(0, 6).toUpperCase()}</p>
+              <p>Order ID: #{printOrder.orderCode || `FF-2026-${printOrder.id.slice(-4).toUpperCase()}`}</p>
               <p>Crop: {printOrder.crop}</p>
               <p>Quantity: {printOrder.quantityKg} kg</p>
               <p>Price/kg: ₹{printOrder.pricePerKg}</p>
