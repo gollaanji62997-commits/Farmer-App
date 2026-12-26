@@ -590,13 +590,16 @@ export default function AdminCommandCenterPage() {
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-bold text-gray-900 truncate">
-                          {r.commodity || r.crop_name || r.crop || 'Commodity'} — {r.district || r.market || r.state || '—'} — ₹{Number(r.modal_price ?? r.min_price ?? 0).toLocaleString('en-IN')}
+                          {r.commodity || r.crop_name || r.crop || 'Commodity'}
                         </p>
                         <p className="text-[10px] text-gray-500 truncate">
-                          {r.market || r.district || r.state || '—'}
+                          {r.district || r.market || r.state || '—'}
                           {r.arrival_date ? ` · ${r.arrival_date}` : ''}
                         </p>
                       </div>
+                      <p className="text-sm font-extrabold text-[#0F172A] shrink-0">
+                        ₹{Number(r.modal_price ?? r.min_price ?? 0).toLocaleString('en-IN')}
+                      </p>
                     </div>
                   ))}
                 </div>
