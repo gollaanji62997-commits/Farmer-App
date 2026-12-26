@@ -58,7 +58,7 @@ function resolveIntent(message: string, language: AgentLanguageCode): { reply: s
   if (lower.includes('scan') || lower.includes('disease') || lower.includes('రోగ') || lower.includes('leaf') || lower.includes('ఆకు')) {
     return {
       reply: te ? 'AI స్కానర్‌తో ఆకు వ్యాధిని స్కాన్ చేయండి.' : 'Scan leaf disease with the AI scanner.',
-      actionButton: { label: 'AI స్కానర్ ఓపెన్ చేయండి (Open Scanner)', route: '/disease-scanner' },
+      actionButton: { label: 'AI స్కానర్ ఓపెన్ చేయండి (Open Scanner)', route: '/crop-doctor' },
     }
   }
   if (lower.includes('sell') || lower.includes('అమ్మ') || lower.includes('listing')) {
@@ -92,7 +92,7 @@ Write the reply in ${languageName} (${languageName} script). Keep it short, simp
 
 You know these app routes and features:
 - Selling crops / creating a listing -> route "/sell" (Farmer dashboard "Sell Crop").
-- Scanning leaf disease with AI camera -> route "/disease-scanner" (AI Scanner).
+- Scanning leaf disease with AI camera -> route "/crop-doctor" (AI Scanner).
 - Live APMC mandi rates / market prices -> route "/mandi".
 - Shared transport pooling / booking transport -> route "/transport".
 - Orders / live orders -> route "/orders".

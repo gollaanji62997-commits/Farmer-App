@@ -722,7 +722,7 @@ export default function MandiRates() {
           {[
             { key: 'home', label: 'Home / ఇల్లు', href: '/' },
             { key: 'mandi', label: 'Mandi / మండి', href: '/mandi', active: true },
-            { key: 'scan', label: 'AI Scan / వ్యాధి స్కానర్', href: '/disease-scanner' },
+                          { key: 'scan', label: 'AI Scan / వ్యాధి స్కానర్', href: '/crop-doctor' },
             { key: 'sell', label: 'Sell Crop / అమ్మకం', href: '/sell' },
             { key: 'profile', label: 'Profile / ప్రొఫైల్', href: '/profile' },
           ].map((tab) => (

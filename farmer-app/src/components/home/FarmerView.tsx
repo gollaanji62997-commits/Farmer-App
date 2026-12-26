@@ -143,7 +143,7 @@ export default function FarmerView() {
 
         {/* Hero AI Crop Doctor Banner */}
         <Link
-          href="/disease-scanner"
+          href="/crop-doctor"
           className="block rounded-2xl bg-gradient-to-r from-[#16A34A] to-emerald-600 text-white shadow-sm p-4"
         >
           <div className="flex items-center gap-3">
