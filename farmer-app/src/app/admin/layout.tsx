@@ -56,8 +56,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               .select('role')
               .eq('id', user.id)
               .maybeSingle()
-            const role = String((profile as { role?: string } | null)?.role ?? '').toLowerCase()
-            if (role === 'admin') isAdmin = true
+            if ((profile as { role?: string } | null)?.role?.toLowerCase() === 'admin') isAdmin = true
           }
         } catch {
           // keep fallback decision

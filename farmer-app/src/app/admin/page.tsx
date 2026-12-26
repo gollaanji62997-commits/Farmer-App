@@ -74,8 +74,7 @@ export default function AdminCommandCenterPage() {
                   .select('role')
                   .eq('id', user.id)
                   .maybeSingle()
-                const profileRole = String((profile as { role?: string } | null)?.role ?? '').toLowerCase()
-                if (profileRole === 'admin') {
+                if ((profile as { role?: string } | null)?.role?.toLowerCase() === 'admin') {
                   fromStorage = true
                 } else if (email === 'anji62997+admin@gmail.com') {
                   // Explicitly allowed admin email (verified post-login).
